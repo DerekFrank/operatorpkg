@@ -51,10 +51,11 @@ func BenchmarkFeedIndexed(b *testing.B) {
 	for _, c := range []struct{ indexed, moved bool }{{false, true}, {true, true}, {true, false}} {
 		indexed, moved := c.indexed, c.moved
 		b.Run(fmt.Sprintf("indexed=%t/moved=%t", indexed, moved), func(b *testing.B) {
-			pods := NewStore[types.NamespacedName, testPod, struct{}]()
+			var opts []StoreOption
 			if indexed {
-				NewIndex(pods, mountsPVC)
+				opts = append(opts, WithIndex(IndexOn(mountsPVC)))
 			}
+			pods := NewStore[types.NamespacedName, testPod, struct{}](opts...)
 			names := make([]types.NamespacedName, 1000)
 			objects := [2][]testPod{make([]testPod, len(names)), make([]testPod, len(names))}
 			for i := range names {
@@ -81,8 +82,7 @@ func BenchmarkFeedIndexed(b *testing.B) {
 // BenchmarkSelectorRelabel relabels one of 5000 targets that 20 label selectors select among, moving it between pools:
 // the registry re-checks the target alone against the selectors on the label keys it moved.
 func BenchmarkSelectorRelabel(b *testing.B) {
-	sources, targets, idx := newSelected()
-	DeriveFrom(EntrySubset(sources.Reader), targets, labelSelected(idx), selectingUsage, usageField)
+	sources, targets, _ := newSelected(labelUsage)
 	for i := range 20 {
 		var sel string
 		switch i % 4 {

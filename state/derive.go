@@ -56,7 +56,8 @@ type Contribution[F, C any] interface {
 }
 
 // DerivedField keeps one field of the Derived fields of a store's entries up to date from the subsets of another store's
-// entries. Make one with DeriveFrom, or HeldField.
+// entries, or of its own. Make one with DerivedFieldOf, DeriveFromSelf or HeldField, and build it into its store with
+// WithDerived; until then, it holds nothing, and its holds panic.
 type DerivedField[K1, K2 comparable, O2, D2, C any] struct {
 	// update writes next in place of prev to the field the DeriveFrom names.
 	update func(fields *D2, next, prev C)
@@ -100,6 +101,10 @@ type DerivedField[K1, K2 comparable, O2, D2, C any] struct {
 
 	swept       atomic.Bool
 	unsubscribe func()
+
+	// bindTo builds the DerivedField into its store, which bind does once, as built records.
+	bindTo func(*Store[K2, O2, D2])
+	built  atomic.Bool
 }
 
 // record is what a source contributes: value, to key for a DerivedField keyed by one, or to each of keys for a DerivedField
@@ -287,6 +292,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) stop() {
 // whose configuration is replaced. The target forgets the DerivedField, so a DerivedField built and removed leaves nothing
 // behind. A removed DerivedField grants nothing.
 func (d *DerivedField[K1, K2, O2, D2, C]) Remove() {
+	d.target()
 	d.unsubscribe()
 	d.to.lock()
 	d.removed = true

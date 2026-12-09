@@ -148,7 +148,8 @@ func newCore[K comparable, O, D any](clk clock.WithDelayedExecution) *core[K, O,
 // singleton Cluster{} or a NodePool's unhealthy Node counts: an entry exists while a feed reports its object (Feed) or something
 // contributes to it, a DerivedField or a hold. An entry that exists only by its contributions holds the zero O, so its
 // reader reads its key. Its holds expire on the clock WithClock gives, or on the real clock;
-// Feed compares objects by WithEqual's func, or by reflect.DeepEqual. It takes no other option, and panics naming one. An O that's a client.Object panics: an API object's store is an
+// Feed compares objects by WithEqual's func, or by reflect.DeepEqual. WithIndex and WithDerived build indexes and
+// DerivedFields into it as it's built. It takes no other option, and panics naming one. An O that's a client.Object panics: an API object's store is an
 // object store, and a NewStore object never reaches a client write.
 func NewStore[K comparable, O, D any](opts ...StoreOption) *Store[K, O, D] {
 	if t := reflect.TypeFor[O](); t.Implements(reflect.TypeFor[client.Object]()) {
@@ -156,7 +157,11 @@ func NewStore[K comparable, O, D any](opts ...StoreOption) *Store[K, O, D] {
 	}
 	var clk clock.WithDelayedExecution = clock.RealClock{}
 	var equal func(a, b O) bool
+	var b bindings[K, O, D]
 	for _, opt := range opts {
+		if b.add(opt) {
+			continue
+		}
 		switch o := opt.(type) {
 		case clockOption:
 			clk = o.clock
@@ -170,7 +175,10 @@ func NewStore[K comparable, O, D any](opts ...StoreOption) *Store[K, O, D] {
 	if equal != nil {
 		c.equal = equal
 	}
-	return &Store[K, O, D]{Reader[K, O, D]{c}}
+	b.index(c)
+	s := &Store[K, O, D]{Reader[K, O, D]{c}}
+	b.derive(s)
+	return s
 }
 
 // Get returns key's entry, and whether it exists. An entry that doesn't exist can hold Derived contributions waiting

@@ -29,11 +29,12 @@ import (
 )
 
 // Index relates each value of type V that an entry of a store returns to the keys of the entries that return it, such
-// as the pods that mount each PVC. Make one with NewIndex.
+// as the pods that mount each PVC. Make one with IndexOn, IndexOnSubset or OrderedIndexOn, and build it into its store
+// with WithIndex.
 type Index[K comparable, O, D any, V comparable] struct {
 	s *core[K, O, D]
 	// values returns an entry's values, and false, with no values, for one whose values can't have moved since they were
-	// last computed: an index from NewIndexFrom's, whose subset is equal to the one they were computed from.
+	// last computed: an index from IndexOnSubset's, whose subset is equal to the one they were computed from.
 	values func(K, Entry[O, D]) ([]V, bool)
 	// forget drops what values keeps of key, once its entry stops existing, and is nil for an index that keeps nothing.
 	forget func(K)
@@ -44,7 +45,7 @@ type Index[K comparable, O, D any, V comparable] struct {
 	keys sync.Map // V -> *indexKeys[K]
 	// seq orders the keys a value's persistent Map holds by when they were added, under the store's lock.
 	seq uint64
-	// cmp orders each value's keys, for an index from NewOrderedIndex, and is nil for one whose keys are unordered.
+	// cmp orders each value's keys, for an index from OrderedIndexOn, and is nil for one whose keys are unordered.
 	cmp func(a, b K) int
 }
 
@@ -55,27 +56,25 @@ type indexer[K comparable, O, D any] interface {
 	updateLocked(key K, next *slot[O, D], touched *[]Term)
 }
 
-// NewIndex indexes s's entries by the values values returns of each, such as the pods by each Node they're bound to,
-// so that List returns the entries that return a value. The store keeps it under its lock on every change of an entry:
-// an entry that exists is indexed under each of its values, and one that stops existing leaves every value. NewIndex
-// indexes the entries s holds before it returns. values runs under the store's lock, so it's pure, cheap and never
-// blocks; it may return a value more than once.
-func NewIndex[K comparable, O, D any, V comparable](s *Store[K, O, D], values func(K, Entry[O, D]) []V) *Index[K, O, D, V] {
-	return newIndex(s.s, entryValues(values), nil, nil)
+// IndexOn is an index of a store's entries by the values values returns of each, such as the pods by each Node they're
+// bound to, so that List returns the entries that return a value. It's unbound: WithIndex builds it into one store,
+// from its first entry, so it never indexes entries a store held before it; a second WithIndex of it panics, and List
+// of it before panics. The store keeps it under its lock on every change of an entry: an entry that exists is indexed
+// under each of its values, and one that stops existing leaves every value. values runs under the store's lock, so
+// it's pure, cheap and never blocks; it may return a value more than once.
+func IndexOn[K comparable, O, D any, V comparable](values func(K, Entry[O, D]) []V) *Index[K, O, D, V] {
+	return newIndex(entryValues(values), nil, nil)
 }
 
-// NewIndexFrom is NewIndex of a Subset of s's entries: values sees only the subset, and runs only when an entry's subset
-// isn't Equal to the one its values were last computed from, so that a write that leaves the subset, such as a
-// DerivedField's write of the entry's Derived or a status patch, computes and allocates nothing for the index, as a
-// DeriveFrom recomputes nothing. sub is a Subset of s, or NewIndexFrom panics. The index keeps each entry's subset, under
-// the store's lock, until the entry stops existing.
-func NewIndexFrom[K comparable, O, D any, T Equaler[T], V comparable](s *Store[K, O, D], sub *Subset[K, O, D, T], values func(K, T) []V) *Index[K, O, D, V] {
-	if sub.store.s != s.s {
-		panic("NewIndexFrom of a Subset of another store")
-	}
+// IndexOnSubset is IndexOn of the subset fn picks out of each entry: values sees only the subset, and runs only when an
+// entry's subset isn't Equal to the one its values were last computed from, so that a write that leaves the subset,
+// such as a DerivedField's write of the entry's Derived or a status patch, computes and allocates nothing for the
+// index, as a DerivedField recomputes nothing. The index keeps each entry's subset, under the store's lock, until the
+// entry stops existing.
+func IndexOnSubset[K comparable, O, D any, T Equaler[T], V comparable](fn func(K, Entry[O, D]) T, values func(K, T) []V) *Index[K, O, D, V] {
 	subsets := map[K]T{} // under the store's lock
-	return newIndex(s.s, func(k K, e Entry[O, D]) ([]V, bool) {
-		t := sub.fn(k, e)
+	return newIndex(func(k K, e Entry[O, D]) ([]V, bool) {
+		t := fn(k, e)
 		if prev, ok := subsets[k]; ok && prev.Equal(t) {
 			return nil, false
 		}
@@ -84,11 +83,11 @@ func NewIndexFrom[K comparable, O, D any, T Equaler[T], V comparable](s *Store[K
 	}, func(k K) { delete(subsets, k) }, nil)
 }
 
-// NewOrderedIndex is NewIndex whose List returns each value's entries ordered by their keys, by cmp, such as a
+// OrderedIndexOn is IndexOn whose List returns each value's entries ordered by their keys, by cmp, such as a
 // NodeClass's instance types by name: each write that moves a key into a value inserts it in order, which costs what
-// NewIndex's append does, so a reader that wants the order doesn't sort on every read.
-func NewOrderedIndex[K comparable, O, D any, V comparable](s *Store[K, O, D], values func(K, Entry[O, D]) []V, cmp func(a, b K) int) *Index[K, O, D, V] {
-	return newIndex(s.s, entryValues(values), nil, cmp)
+// IndexOn's append does, so a reader that wants the order doesn't sort on every read.
+func OrderedIndexOn[K comparable, O, D any, V comparable](values func(K, Entry[O, D]) []V, cmp func(a, b K) int) *Index[K, O, D, V] {
+	return newIndex(entryValues(values), nil, cmp)
 }
 
 // entryValues is the values of an index of whole entries, which runs on every change of one.
@@ -96,29 +95,38 @@ func entryValues[K comparable, O, D any, V comparable](values func(K, Entry[O, D
 	return func(k K, e Entry[O, D]) ([]V, bool) { return values(k, e), true }
 }
 
-func newIndex[K comparable, O, D any, V comparable](c *core[K, O, D], values func(K, Entry[O, D]) ([]V, bool), forget func(K), cmp func(a, b K) int) *Index[K, O, D, V] {
-	x := &Index[K, O, D, V]{s: c, values: values, forget: forget, of: map[K][]V{}, cmp: cmp}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.slots.Range(func(k, v any) bool {
-		x.updateLocked(k.(K), v.(*slot[O, D]), nil)
-		return true
-	})
+func newIndex[K comparable, O, D any, V comparable](values func(K, Entry[O, D]) ([]V, bool), forget func(K), cmp func(a, b K) int) *Index[K, O, D, V] {
+	return &Index[K, O, D, V]{values: values, forget: forget, of: map[K][]V{}, cmp: cmp}
+}
+
+// bindLocked builds the index into c, a store being built, which holds no entry yet.
+func (x *Index[K, O, D, V]) bindLocked(c *core[K, O, D]) {
+	if x.s != nil {
+		panic(fmt.Sprintf("WithIndex of an Index of %s built into a store already", reflect.TypeFor[O]()))
+	}
+	x.s = c
 	c.indexes = append(slices.Clip(c.indexes), x)
-	return x
+}
+
+// store returns the store the index is built into, and panics if it's built into none.
+func (x *Index[K, O, D, V]) store() *core[K, O, D] {
+	if x.s == nil {
+		panic(fmt.Sprintf("an Index of %s read before WithIndex built it into a store", reflect.TypeFor[O]()))
+	}
+	return x.s
 }
 
 // List returns the entries that exist and that return v, in no particular order, or ordered by key for an index from
-// NewOrderedIndex, such as the pods bound to a Node:
+// OrderedIndexOn, such as the pods bound to a Node:
 // matching a field is the index's List, where the client's would take client.MatchingFields. It reads v's keys without
 // a lock, then Gets each, so it skips a key whose entry has since gone, and each entry is from one moment, as
 // Reader.List's are; an entry that changed since the keys were read may no longer return v, so a reader re-checks it.
 // It takes the options listOptionsOf parses, and copies each entry as Reader.List does.
 func (x *Index[K, O, D, V]) List(v V, opts ...client.ListOption) iter.Seq2[K, Entry[O, D]] {
 	o := listOptionsOf[O](opts)
+	r := Reader[K, O, D]{x.store()}
 	keys, _ := x.keys.Load(v)
 	ks, _ := keys.(*indexKeys[K])
-	r := Reader[K, O, D]{x.s}
 	return func(yield func(K, Entry[O, D]) bool) {
 		for k := range ks.list() {
 			e, ok := r.get(k)

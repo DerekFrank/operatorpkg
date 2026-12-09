@@ -17,8 +17,10 @@ limitations under the License.
 package state
 
 import (
+	"fmt"
 	"iter"
 	"maps"
+	"reflect"
 	"slices"
 
 	"k8s.io/apimachinery/pkg/labels"
@@ -27,7 +29,7 @@ import (
 
 // LabelIndex holds a store's entries by their labels, for label selectors: the postings of each label key, and of each
 // key=value, kept only for the label keys some selector references, and maintained on every write that relabels an
-// entry. Make one with NewLabelIndex.
+// entry. Make one with LabelIndexOn.
 type LabelIndex[K comparable, O, D any] struct {
 	s        *core[K, O, D]
 	labelsOf func(K, Entry[O, D]) map[string]string
@@ -50,20 +52,28 @@ type labelPair struct{ Key, Value string }
 // everyEntry is the Term value of every entry, which an entry appearing or going touches.
 type everyEntry struct{}
 
-// NewLabelIndex indexes s's entries by the labels labelsOf returns of each, which it reads and never changes. labelsOf
-// runs under the store's lock on every write, as an Index's values do.
-func NewLabelIndex[K comparable, O, D any](s *Store[K, O, D], labelsOf func(K, Entry[O, D]) map[string]string) *LabelIndex[K, O, D] {
-	x := &LabelIndex[K, O, D]{s: s.s, labelsOf: labelsOf, labels: map[K]map[string]string{}, watched: map[string]int{},
+// LabelIndexOn is an index of an object store's entries by their objects' labels, GetLabels, which it reads and never
+// changes, for MatchingLabels. It's unbound, as IndexOn is: WithIndex builds it into one store of K, O and D, whose O
+// has GetLabels, or panics. It reads the labels under the store's lock on every write, as an Index's values do.
+func LabelIndexOn[K comparable, O, D any]() *LabelIndex[K, O, D] {
+	return &LabelIndex[K, O, D]{labels: map[K]map[string]string{}, watched: map[string]int{},
 		byKey: map[string]map[K]struct{}{}, byPair: map[labelPair]map[K]struct{}{}}
-	c := s.s
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.slots.Range(func(k, v any) bool {
-		x.updateLocked(k.(K), v.(*slot[O, D]), nil)
-		return true
-	})
+}
+
+// labeled is an object with labels, as every API object is.
+type labeled interface{ GetLabels() map[string]string }
+
+// bindLocked builds the index into c, a store being built, which holds no entry yet.
+func (x *LabelIndex[K, O, D]) bindLocked(c *core[K, O, D]) {
+	if x.s != nil {
+		panic(fmt.Sprintf("WithIndex of a LabelIndex of %s built into a store already", reflect.TypeFor[O]()))
+	}
+	if !reflect.TypeFor[O]().Implements(reflect.TypeFor[labeled]()) {
+		panic(fmt.Sprintf("WithIndex of a LabelIndex of %s, which has no GetLabels", reflect.TypeFor[O]()))
+	}
+	x.s = c
+	x.labelsOf = func(_ K, e Entry[O, D]) map[string]string { return any(e.Object).(labeled).GetLabels() }
 	c.indexes = append(slices.Clip(c.indexes), x)
-	return x
 }
 
 // LabelKeyTerm is the Term of the entries with label key, of any value.

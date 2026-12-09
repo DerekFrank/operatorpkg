@@ -83,8 +83,7 @@ var _ = ginkgo.Describe("ObjectStore", func() {
 	ginkgo.BeforeEach(func() {
 		objects = statetest.NewObjects()
 		nodeClaims = newObjectNodeClaims(objects)
-		s = newPools()
-		DeriveFrom(EntrySubset(nodeClaims.Reader), s, poolOf, usageOf, usageField)
+		s = newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, usageOf, usageField)))
 	})
 
 	ginkgo.It("should apply the newest version on each notification, and drop the entry once it's gone", func() {
@@ -101,11 +100,10 @@ var _ = ginkgo.Describe("ObjectStore", func() {
 	ginkgo.It("should do nothing for a duplicate delivery", func() {
 		var changes, dispatched int
 		nodeClaims.subscribe(func(Change[types.NamespacedName, *corev1.Node, struct{}]) { changes++ })
-		counts := NewStore[string, string, dispatchFields]()
-		DeriveFrom(EntrySubset(nodeClaims.Reader), counts, poolOf, func(_ types.NamespacedName, e nodeClaimEntry) counted {
+		counts := NewStore[string, string, dispatchFields](WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, func(_ types.NamespacedName, e nodeClaimEntry) counted {
 			dispatched++
 			return counted{Name: e.Object.Name, CPU: e.Object.Status.Capacity.Cpu().Value()}
-		}, dispatchesField)
+		}, dispatchesField)))
 		nc := nodeClaim("a", "x", 1, "2")
 		objects.Put(nc)
 		Expect(changes).To(Equal(1))
@@ -280,10 +278,9 @@ var _ = ginkgo.Describe("ObjectStore", func() {
 	})
 	ginkgo.It("should hold Derived for a key until its object arrives", func() {
 		nodeClaims := newNodeClaims()
-		byName := objectStore[types.NamespacedName, *corev1.Node, poolFields]()
-		DeriveFrom(EntrySubset(nodeClaims.Reader), byName, func(_ types.NamespacedName, e nodeClaimEntry) types.NamespacedName {
+		byName := objectStore[types.NamespacedName, *corev1.Node, poolFields](WithDerived(DerivedFieldOf[types.NamespacedName, *corev1.Node](EntrySubset(nodeClaims.Reader), func(_ types.NamespacedName, e nodeClaimEntry) types.NamespacedName {
 			return types.NamespacedName{Name: e.Object.Labels[poolLabel]}
-		}, usageOf, usageField)
+		}, usageOf, usageField)))
 		var notes int
 		byName.subscribe(func(Change[types.NamespacedName, *corev1.Node, poolFields]) { notes++ })
 		put(nodeClaims, nodeClaim("a", "b", 1, "2"))
@@ -309,10 +306,9 @@ var _ = ginkgo.Describe("ObjectStore over the overlay", func() {
 		objects = statetest.NewObjects()
 		kubeClient = objects.Client(&corev1.Node{})
 		nodeClaims = newObjectNodeClaims(objects)
-		s = newPools()
-		DeriveFrom(EntrySubset(nodeClaims.Reader), s, poolOf, func(_ types.NamespacedName, e nodeClaimEntry) usage {
+		s = newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, func(_ types.NamespacedName, e nodeClaimEntry) usage {
 			return usage{CPU: lo.Ternary[int64](e.Object.DeletionTimestamp.IsZero(), 0, 1), Count: 1}
-		}, usageField)
+		}, usageField)))
 		nc = nodeClaim("a", "x", 0, "1")
 		nc.ResourceVersion, nc.UID = "", "a-1"
 		Expect(kubeClient.Create(ctx, nc)).To(Succeed())
@@ -411,13 +407,11 @@ var _ = ginkgo.Describe("ObjectStore sweep", func() {
 		from := statetest.NewUnsyncedObjects()
 		nodeClaims := newObjectNodeClaims(from)
 		ginkgo.DeferCleanup(nodeClaims.Close)
-		pools := NewStore[string, string, poolFields]()
-		ginkgo.DeferCleanup(pools.Close)
 		// The first recompute, on the goroutine whose notification commits the NodeClaim, blocks until the spec
 		// releases it, as a delivery still pending on another goroutine would be.
 		release := make(chan struct{})
 		var calls atomic.Int32
-		DeriveFrom(EntrySubset(nodeClaims.Reader), pools,
+		pools := NewStore[string, string, poolFields](WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader),
 			func(types.NamespacedName, Entry[*corev1.Node, struct{}]) string { return "pool" },
 			func(types.NamespacedName, Entry[*corev1.Node, struct{}]) Count {
 				if calls.Add(1) == 1 {
@@ -425,7 +419,8 @@ var _ = ginkgo.Describe("ObjectStore sweep", func() {
 				}
 				return 1
 			},
-			func(f *poolFields) *int { return &f.Reserved })
+			func(f *poolFields) *int { return &f.Reserved })))
+		ginkgo.DeferCleanup(pools.Close)
 		ginkgo.DeferCleanup(func() { close(release) })
 
 		go from.Put(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "nc", UID: "uid"}})

@@ -52,11 +52,11 @@ var _ = ginkgo.Describe("Contributions", func() {
 		Expect(Value[[]string]{}.Covers(Value[[]string]{V: []string{"a"}})).To(BeFalse(), "the zero value covered a hold")
 	})
 	ginkgo.It("should write only the field its Derive names", func() {
-		nodeClaims, s := newNodeClaims(), newPools()
-		DeriveFrom(EntrySubset(nodeClaims.Reader), s, poolOf, func(types.NamespacedName, nodeClaimEntry) Count { return 1 },
-			func(f *poolFields) *int { return &f.Count })
-		DeriveFrom(EntrySubset(nodeClaims.Reader), s, poolOf, func(k types.NamespacedName, e nodeClaimEntry) Count { return Count(usageOf(k, e).CPU) },
-			func(f *poolFields) *int { return &f.Reserved })
+		nodeClaims := newNodeClaims()
+		s := newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, func(types.NamespacedName, nodeClaimEntry) Count { return 1 },
+			func(f *poolFields) *int { return &f.Count })),
+			WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, func(k types.NamespacedName, e nodeClaimEntry) Count { return Count(usageOf(k, e).CPU) },
+				func(f *poolFields) *int { return &f.Reserved })))
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		put(nodeClaims, nodeClaim("b", "x", 1, "4"))
 		Expect(fields(s, "x")).To(Equal(poolFields{poolUsage: poolUsage{Count: 2}, Reserved: 6}))
@@ -66,9 +66,9 @@ var _ = ginkgo.Describe("Contributions", func() {
 	// A Value keeps the laws one contribution at a time, yet folds two sources into one key wrong: the first to leave
 	// zeroes what the other still contributes. A many-to-one fold is a Count, a Sum or a contribution of its own.
 	ginkgo.It("should break with two contributors to one key", func() {
-		nodeClaims, s := newNodeClaims(), NewStore[string, string, linked]()
-		DeriveFrom(EntrySubset(nodeClaims.Reader), s, poolOf,
-			func(k types.NamespacedName, _ nodeClaimEntry) Value[string] { return Value[string]{V: k.Name} }, linkedField)
+		nodeClaims := newNodeClaims()
+		s := NewStore[string, string, linked](WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf,
+			func(k types.NamespacedName, _ nodeClaimEntry) Value[string] { return Value[string]{V: k.Name} }, linkedField)))
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		put(nodeClaims, nodeClaim("b", "x", 1, "2"))
 		Expect(fields(s, "x").Node).To(Equal("b"), "the last to contribute overwrote the first")

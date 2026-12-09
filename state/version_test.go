@@ -58,8 +58,8 @@ var _ = ginkgo.Describe("Field versions", func() {
 			To(Equal(Versioned[poolUsage]{Version: second, Value: poolUsage{CPU: 2, Count: 1}}))
 	})
 	ginkgo.It("should keep a field's version across writes of the entry's object and its other fields", func() {
-		nodeClaims, s, _ := newStores()
-		reserved := HeldField(s, func(f *poolFields) *int { return &f.Reserved })
+		reserved := HeldField[string, string](func(f *poolFields) *int { return &f.Reserved })
+		nodeClaims, s, _ := newStores(WithDerived(reserved))
 		put(nodeClaims, nodeClaim("a", "x", 1, "1"))
 		usageAt := versionOf(s, "x", usageVersion)
 
@@ -151,8 +151,8 @@ func TestVersionOfAllocatesNothing(t *testing.T) {
 var _ = ginkgo.Describe("SetAt", func() {
 	admitAll := func(string, Entry[string, poolFields]) bool { return true }
 	ginkgo.It("should set at the version the caller read, and reject a write whose field moved since with a Conflict", func() {
-		s := newPools()
-		reserved := HeldField(s, func(f *poolFields) *int { return &f.Reserved })
+		reserved := HeldField[string, string](func(f *poolFields) *int { return &f.Reserved })
+		s := newPools(WithDerived(reserved))
 		s.Feed("x", "pool x")
 		e, _ := s.Get("x")
 		read := reserved.Version(e)
@@ -178,8 +178,8 @@ var _ = ginkgo.Describe("SetAt", func() {
 		Expect(fields(s, "x").Reserved).To(Equal(2))
 	})
 	ginkgo.It("should not conflict on a write of the entry's object or its other fields since the read", func() {
-		nodeClaims, s, _ := newStores()
-		reserved := HeldField(s, func(f *poolFields) *int { return &f.Reserved })
+		reserved := HeldField[string, string](func(f *poolFields) *int { return &f.Reserved })
+		nodeClaims, s, _ := newStores(WithDerived(reserved))
 		s.Feed("x", "pool x")
 		e, _ := s.Get("x")
 		put(nodeClaims, nodeClaim("a", "x", 1, "1"))
@@ -189,16 +189,16 @@ var _ = ginkgo.Describe("SetAt", func() {
 		Expect(ok).To(BeTrue())
 	})
 	ginkgo.It("should return the key that refused, and no Conflict, for a write its admit refuses", func() {
-		s := newPools()
-		reserved := HeldField(s, func(f *poolFields) *int { return &f.Reserved })
+		reserved := HeldField[string, string](func(f *poolFields) *int { return &f.Reserved })
+		newPools(WithDerived(reserved))
 		refused, ok, err := reserved.SetAt(0, "x", []string{"x"}, Value[int]{V: 1}, 0, func(string, Entry[string, poolFields]) bool { return false })
 		Expect(err).ToNot(HaveOccurred())
 		Expect(ok).To(BeFalse())
 		Expect(refused).To(Equal("x"))
 	})
 	ginkgo.It("should let exactly one of concurrent writers from one read apply", func() {
-		s := newPools()
-		reserved := HeldField(s, func(f *poolFields) *int { return &f.Reserved })
+		reserved := HeldField[string, string](func(f *poolFields) *int { return &f.Reserved })
+		s := newPools(WithDerived(reserved))
 		s.Feed("x", "pool x")
 		for round := range 100 {
 			e, _ := s.Get("x")

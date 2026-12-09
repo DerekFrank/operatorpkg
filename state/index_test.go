@@ -66,8 +66,8 @@ func pod(name string) types.NamespacedName { return types.NamespacedName{Namespa
 func pvc(name string) types.NamespacedName { return types.NamespacedName{Namespace: "ns", Name: name} }
 
 func newTestPods() (*testPods, *podIndex) {
-	pods := NewStore[types.NamespacedName, testPod, struct{}]()
-	return pods, NewIndex(pods, mountsPVC)
+	mounts := IndexOn(mountsPVC)
+	return NewStore[types.NamespacedName, testPod, struct{}](WithIndex(mounts)), mounts
 }
 
 // keysOf returns the keys of the entries idx lists under v.
@@ -82,8 +82,8 @@ func keysOf[K comparable, O, D any, V comparable](idx *Index[K, O, D, V], v V) [
 var _ = ginkgo.Describe("Index", func() {
 	ginkgo.It("should list what a recount holds as a value's keys grow past a slice's and shrink back, leaving each earlier read as it was", func() {
 		r := rand.New(rand.NewPCG(5, 5)) //nolint:gosec // a seeded source makes failures reproducible
-		pods := NewStore[types.NamespacedName, testPod, struct{}]()
-		byPVC := NewIndex(pods, mountsPVC)
+		byPVC := IndexOn(mountsPVC)
+		pods := NewStore[types.NamespacedName, testPod, struct{}](WithIndex(byPVC))
 		want := sets.New[string]()
 		type read struct {
 			keys keySet[types.NamespacedName]
@@ -204,8 +204,8 @@ var _ = ginkgo.Describe("Index", func() {
 		}
 	})
 	ginkgo.It("should List an ordered index's entries in key order as keys come, move and go", func() {
-		pods := NewStore[types.NamespacedName, testPod, struct{}]()
-		mounts := NewOrderedIndex(pods, mountsPVC, func(a, b types.NamespacedName) int { return strings.Compare(a.Name, b.Name) })
+		mounts := OrderedIndexOn(mountsPVC, func(a, b types.NamespacedName) int { return strings.Compare(a.Name, b.Name) })
+		pods := NewStore[types.NamespacedName, testPod, struct{}](WithIndex(mounts))
 		for _, name := range []string{"d", "b", "e", "a", "c"} {
 			pods.Feed(pod(name), testPod{PVCs: []string{"x"}})
 		}
@@ -218,10 +218,10 @@ var _ = ginkgo.Describe("Index", func() {
 		Expect(keysOf(mounts, pvc("x"))).To(Equal([]types.NamespacedName{pod("a"), pod("b"), pod("c"), pod("d"), pod("e")}), "x once a came back and c moved back")
 	})
 	ginkgo.It("should follow an object store's objects and their removal", func() {
-		nodeClaims := newNodeClaims()
-		pool := NewIndex(nodeClaims, func(_ types.NamespacedName, e nodeClaimEntry) []string {
+		pool := IndexOn(func(_ types.NamespacedName, e nodeClaimEntry) []string {
 			return []string{e.Object.Labels[poolLabel]}
 		})
+		nodeClaims := objectStore[types.NamespacedName, *corev1.Node, struct{}](WithIndex(pool))
 		put(nodeClaims, nodeClaim("a", "x", 1, "1"))
 		Expect(keysOf(pool, "x")).To(ConsistOf(types.NamespacedName{Name: "a"}))
 		put(nodeClaims, nodeClaim("a", "y", 2, "1"))
@@ -231,10 +231,10 @@ var _ = ginkgo.Describe("Index", func() {
 		Expect(keysOf(pool, "y")).To(BeEmpty(), "y once a is gone")
 	})
 	ginkgo.It("should follow Derived changes, and drop an entry that stops existing", func() {
-		nodeClaims, pools, _ := newStores()
-		cpu := NewIndex(pools, func(_ string, e Entry[string, poolFields]) []int64 {
+		cpu := IndexOn(func(_ string, e Entry[string, poolFields]) []int64 {
 			return []int64{e.Derived.CPU}
 		})
+		nodeClaims, _, _ := newStores(WithIndex(cpu))
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		Expect(keysOf(cpu, 2)).To(ConsistOf("x"))
 		put(nodeClaims, nodeClaim("a", "x", 2, "3"))
@@ -244,15 +244,15 @@ var _ = ginkgo.Describe("Index", func() {
 		Expect(keysOf(cpu, 0)).To(BeEmpty(), "an entry that stopped existing, want it in no value")
 		Expect(keysOf(cpu, 3)).To(BeEmpty())
 	})
-	ginkgo.It("should map an index of a Subset's values only when the subset changes, and follow it as NewIndex does", func() {
-		nodeClaims, pools, _ := newStores()
+	ginkgo.It("should map an index of a Subset's values only when the subset changes, and follow it as IndexOn does", func() {
 		var mapped atomic.Int64
-		big := NewIndexFrom(pools, SubsetOf(pools.Reader, func(_ string, e Entry[string, poolFields]) bigSubset {
+		big := IndexOnSubset(func(_ string, e Entry[string, poolFields]) bigSubset {
 			return bigSubset{big: e.Derived.CPU >= 3}
-		}), func(_ string, t bigSubset) []bool {
+		}, func(_ string, t bigSubset) []bool {
 			mapped.Add(1)
 			return []bool{t.big}
 		})
+		nodeClaims, _, _ := newStores(WithIndex(big))
 		put(nodeClaims, nodeClaim("a", "x", 1, "1"))
 		Expect(keysOf(big, false)).To(ConsistOf("x"))
 		Expect(mapped.Load()).To(BeEquivalentTo(1))
@@ -268,40 +268,37 @@ var _ = ginkgo.Describe("Index", func() {
 		put(nodeClaims, nodeClaim("a", "x", 4, "4"))
 		Expect(keysOf(big, true)).To(ConsistOf("x"), "an entry back with the subset it left with, want it mapped again")
 		Expect(mapped.Load()).To(BeEquivalentTo(3))
-		ofPools := SubsetOf(pools.Reader, func(string, Entry[string, poolFields]) bigSubset { return bigSubset{} })
-		Expect(func() { NewIndexFrom(newPools(), ofPools, func(string, bigSubset) []bool { return nil }) }).
-			To(PanicWith(ContainSubstring("another store")))
+		Expect(func() { newPools(WithIndex(big)) }).To(PanicWith(ContainSubstring("built into a store already")))
 	})
 	ginkgo.It("should not index Derived waiting for an object", func() {
 		nodeClaims := newNodeClaims()
-		nodes := objectStore[types.NamespacedName, *corev1.Node, poolFields]()
-		cpu := NewIndex(nodes, func(_ types.NamespacedName, e Entry[*corev1.Node, poolFields]) []int64 {
+		cpu := IndexOn(func(_ types.NamespacedName, e Entry[*corev1.Node, poolFields]) []int64 {
 			return []int64{e.Derived.CPU}
 		})
-		DeriveFrom(EntrySubset(nodeClaims.Reader), nodes, func(types.NamespacedName, nodeClaimEntry) types.NamespacedName {
+		nodes := objectStore[types.NamespacedName, *corev1.Node, poolFields](WithIndex(cpu), WithDerived(DerivedFieldOf[types.NamespacedName, *corev1.Node](EntrySubset(nodeClaims.Reader), func(types.NamespacedName, nodeClaimEntry) types.NamespacedName {
 			return types.NamespacedName{Name: "n"}
-		}, usageOf, usageField)
+		}, usageOf, usageField)))
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		Expect(keysOf(cpu, 2)).To(BeEmpty(), "Derived waiting for its object, want it unindexed")
 		put(nodes, nodeClaim("n", "x", 1, "0"))
 		Expect(keysOf(cpu, 2)).To(ConsistOf(types.NamespacedName{Name: "n"}), "once its object arrives")
 	})
-	ginkgo.It("should index the entries a store holds when it's added", func() {
-		pods := NewStore[types.NamespacedName, testPod, struct{}]()
+	ginkgo.It("should bind an index to one store, and panic on a read before it's bound", func() {
+		mounts := IndexOn(mountsPVC)
+		Expect(func() { keysOf(mounts, pvc("x")) }).To(PanicWith(ContainSubstring("before WithIndex built it into a store")))
+		pods := NewStore[types.NamespacedName, testPod, struct{}](WithIndex(mounts))
 		pods.Feed(pod("a"), testPod{PVCs: []string{"x"}})
-		pods.Feed(pod("b"), testPod{PVCs: []string{"x"}})
-		pods.Feed(pod("c"), testPod{PVCs: []string{"x"}})
-		pods.Feed(pod("c"), testPod{})
-		mounts := NewIndex(pods, mountsPVC)
-		Expect(keysOf(mounts, pvc("x"))).To(ConsistOf(pod("a"), pod("b")))
-		pods.Feed(pod("a"), testPod{})
-		Expect(keysOf(mounts, pvc("x"))).To(ConsistOf(pod("b")), "once a is removed")
+		Expect(keysOf(mounts, pvc("x"))).To(ConsistOf(pod("a")))
+		Expect(func() { NewStore[types.NamespacedName, testPod, struct{}](WithIndex(mounts)) }).
+			To(PanicWith(ContainSubstring("built into a store already")))
+		Expect(func() { NewStore[string, testPod, struct{}](WithIndex(mounts)) }).
+			To(PanicWith(ContainSubstring("doesn't configure a store")))
 	})
 	ginkgo.It("should List the entries that return a value, filtered by a label selector", func() {
-		nodeClaims := newNodeClaims()
-		cpu := NewIndex(nodeClaims, func(_ types.NamespacedName, e nodeClaimEntry) []int64 {
+		cpu := IndexOn(func(_ types.NamespacedName, e nodeClaimEntry) []int64 {
 			return []int64{e.Object.Status.Capacity.Cpu().Value()}
 		})
+		nodeClaims := objectStore[types.NamespacedName, *corev1.Node, struct{}](WithIndex(cpu))
 		put(nodeClaims, nodeClaim("a", "x", 1, "1"))
 		put(nodeClaims, nodeClaim("b", "y", 1, "1"))
 		put(nodeClaims, nodeClaim("c", "x", 1, "2"))
@@ -322,14 +319,15 @@ var _ = ginkgo.Describe("Index", func() {
 		Expect(list()).To(ConsistOf("b"), "once a is gone")
 	})
 	ginkgo.It("should panic on a List option it doesn't take", func() {
-		nodeClaims, pools, _ := newStores()
-		byPool := NewIndex(nodeClaims, func(_ types.NamespacedName, e nodeClaimEntry) []string {
+		byPool := IndexOn(func(_ types.NamespacedName, e nodeClaimEntry) []string {
 			return []string{poolOf(types.NamespacedName{}, e)}
 		})
+		byCPU := IndexOn(func(_ string, e Entry[string, poolFields]) []int64 { return []int64{e.Derived.CPU} })
+		objectStore[types.NamespacedName, *corev1.Node, struct{}](WithIndex(byPool))
+		newPools(WithIndex(byCPU))
 		Expect(func() { byPool.List("x", client.MatchingFields{"pool": "x"}) }).
 			To(PanicWith(ContainSubstring("doesn't take a client.MatchingFields")))
 		Expect(func() { byPool.List("x", client.InNamespace("ns")) }).To(PanicWith(ContainSubstring("doesn't take a client.InNamespace")))
-		byCPU := NewIndex(pools, func(_ string, e Entry[string, poolFields]) []int64 { return []int64{e.Derived.CPU} })
 		Expect(func() { byCPU.List(1, client.MatchingLabels{"a": "b"}) }).
 			To(PanicWith(ContainSubstring("a label selector on a store of string")))
 	})
@@ -387,16 +385,16 @@ var _ = ginkgo.Describe("DeriveFrom ObjectSubset", func() {
 	ginkgo.It("should recompute a source only on a change of its object, and an EntrySubset's on every change", func() {
 		nodeClaims := newNodeClaims()
 		var byObject, plain atomic.Int64
-		DeriveFrom(ObjectSubset(nodeClaims.Reader), newPools(), func(k types.NamespacedName, o Object[*corev1.Node]) string {
+		newPools(WithDerived(DerivedFieldOf[string, string](ObjectSubset(nodeClaims.Reader), func(k types.NamespacedName, o Object[*corev1.Node]) string {
 			return poolOf(k, nodeClaimEntry{Object: o.Object})
 		}, func(k types.NamespacedName, o Object[*corev1.Node]) usage {
 			byObject.Add(1)
 			return usageOf(k, nodeClaimEntry{Object: o.Object})
-		}, usageField)
-		DeriveFrom(EntrySubset(nodeClaims.Reader), newPools(), poolOf, func(k types.NamespacedName, e nodeClaimEntry) usage {
+		}, usageField)))
+		newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, func(k types.NamespacedName, e nodeClaimEntry) usage {
 			plain.Add(1)
 			return usageOf(k, e)
-		}, usageField)
+		}, usageField)))
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		Expect([]int64{byObject.Load(), plain.Load()}).To(Equal([]int64{1, 1}))
 		// A new slot of the same object, as a sweep stores: an EntrySubset isn't compared, so only it recomputes.

@@ -19,6 +19,7 @@ package state
 import (
 	"fmt"
 	"iter"
+	"reflect"
 	"slices"
 	"time"
 
@@ -120,7 +121,7 @@ func (h *Hold) Release() {
 // moves its expiry to ttl from now, and writes and notifies nothing. A removed DerivedField grants nothing.
 func (d *DerivedField[K1, K2, O2, D2, C]) Reserve(source K1, keys []K2, value func(real C, exists bool) C, ttl time.Duration,
 	replacing []K1, admit func(key K2, e Entry[O2, D2]) bool) (*Hold, K2, bool) {
-	store := d.to
+	store := d.target()
 	expires := d.expiresAt(ttl)
 	store.lock()
 	defer store.unlock()
@@ -139,7 +140,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) Reserve(source K1, keys []K2, value fu
 // holds, and one that holds what it holds, to the same keys, only moves its expiry to ttl from now, writing and
 // notifying nothing.
 func (d *DerivedField[K1, K2, O2, D2, C]) Set(source K1, keys []K2, value C, ttl time.Duration, admit func(key K2, e Entry[O2, D2]) bool) (K2, bool) {
-	store := d.to
+	store := d.target()
 	expires := d.expiresAt(ttl)
 	store.lock()
 	defer store.unlock()
@@ -155,7 +156,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) Set(source K1, keys []K2, value C, ttl
 // refused, and nil.
 func (d *DerivedField[K1, K2, O2, D2, C]) SetAt(version uint64, source K1, keys []K2, value C, ttl time.Duration,
 	admit func(key K2, e Entry[O2, D2]) bool) (K2, bool, error) {
-	store := d.to
+	store := d.target()
 	expires := d.expiresAt(ttl)
 	store.lock()
 	defer store.unlock()
@@ -186,7 +187,7 @@ func (c *Conflict) Error() string {
 // each counted.
 func (d *DerivedField[K1, K2, O2, D2, C]) ReserveEach(sources iter.Seq[K1], keys []K2, value func(real C, exists bool) C, ttl time.Duration,
 	replacing []K1, admit func(key K2, e Entry[O2, D2]) bool) []*Hold {
-	store := d.to
+	store := d.target()
 	expires := d.expiresAt(ttl)
 	store.lock()
 	defer store.unlock()
@@ -199,6 +200,14 @@ func (d *DerivedField[K1, K2, O2, D2, C]) ReserveEach(sources iter.Seq[K1], keys
 		holds = append(holds, hold)
 	}
 	return holds
+}
+
+// target returns the store d is built into, and panics if it's built into none.
+func (d *DerivedField[K1, K2, O2, D2, C]) target() *core[K2, O2, D2] {
+	if d.to == nil {
+		panic(fmt.Sprintf("a hold of a DerivedField into %s before WithDerived built it into a store", reflect.TypeFor[D2]()))
+	}
+	return d.to
 }
 
 // expiresAt returns when a hold reserved now for ttl expires, or the zero time, never, for a ttl that isn't positive.
@@ -352,7 +361,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) endLocked(s *sourceSlot[K2, C]) {
 // each other, such as a NodePool's drift back-off, which each failure re-reserves at its next level. Release of a source
 // that holds nothing does nothing.
 func (d *DerivedField[K1, K2, O2, D2, C]) Release(source K1) {
-	d.to.lock()
+	d.target().lock()
 	defer d.to.unlock()
 	if held := d.slots[source].held; held != nil {
 		d.releaseLocked(source, held)
@@ -419,14 +428,15 @@ func (d *DerivedField[K1, K2, O2, D2, C]) mayHoldFor(source K1) bool {
 	return ok
 }
 
-// HeldField builds a held-only field of store's entries: a DeriveFrom of the store onto itself that no entry
+// HeldField is a held-only field of the entries of the store WithDerived builds it into: a DeriveFromSelf that no entry
 // contributes to, so that only what's Set for an entry, under its own key, sets it. It's how a record about an object,
 // such as a NodePool's drift back-off or what the pod metrics have seen of a pod, lives on the object's entry rather
 // than in a store of its own: what's Set is bound to the object Set sees, so it goes with the entry, or once another
 // UID replaces it, and nothing has to drop it. The field wakes only as an entry's object appears, goes, or is replaced
-// under another UID, so a change of the object, or of the entry's other Derived fields, recomputes nothing.
-func HeldField[K comparable, O, D, V any](store *Store[K, O, D], field func(*D) *V) *DerivedField[K, K, O, D, Value[V]] {
-	return DeriveFrom(SubsetOf(store.Reader, identityOf[K, O, D]), store, func(K, identity) K {
+// under another UID, so a change of the object, or of the entry's other Derived fields, recomputes nothing. K, O and D
+// are the store's, which the caller names.
+func HeldField[K comparable, O, D, V any](field func(*D) *V) *DerivedField[K, K, O, D, Value[V]] {
+	return DeriveFromSelf(identityOf[K, O, D], func(K, identity) K {
 		var none K
 		return none
 	}, func(K, identity) Value[V] { return Value[V]{} }, field)

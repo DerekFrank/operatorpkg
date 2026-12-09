@@ -31,8 +31,77 @@ import (
 	"github.com/awslabs/operatorpkg/state/overlay"
 )
 
-// StoreOption configures a store: WithClock, WithEqual for a store from NewStore, and WithFilter for an object store.
+// StoreOption configures a store as it's built: WithClock, WithIndex, WithDerived, WithEqual for a store from NewStore,
+// and WithFilter for an object store. An option is type-checked when the store is built: one of another store's types,
+// or one the store doesn't take, panics naming it.
 type StoreOption interface{ storeOption() }
+
+// storeIndex is an index WithIndex builds into a store of K, O and D: an Index or a LabelIndex.
+type storeIndex[K comparable, O, D any] interface {
+	bindLocked(c *core[K, O, D])
+}
+
+type indexOption[K comparable, O, D any] struct{ index storeIndex[K, O, D] }
+
+func (indexOption[K, O, D]) storeOption() {}
+
+// WithIndex builds idx, an IndexOn, IndexOnSubset, OrderedIndexOn or LabelIndexOn, into the store, which keeps it from
+// its first entry: an index is bound only as its store is built, so nothing backfills it. An index is built into one
+// store; a second panics.
+func WithIndex[K comparable, O, D any](idx storeIndex[K, O, D]) StoreOption {
+	return indexOption[K, O, D]{index: idx}
+}
+
+// storeDerived is a DerivedField WithDerived builds into a store of K, O and D.
+type storeDerived[K comparable, O, D any] interface {
+	bind(s *Store[K, O, D])
+}
+
+type derivedOption[K comparable, O, D any] struct{ derived storeDerived[K, O, D] }
+
+func (derivedOption[K, O, D]) storeOption() {}
+
+// WithDerived builds df, a DerivedFieldOf or a DeriveFromSelf, into the store: the store follows df's source from the
+// moment it's built, after its indexes, in the order of its options, so nothing attaches to a store once it's built. A
+// DerivedField is built into one store; a second panics.
+func WithDerived[K comparable, O, D any](df storeDerived[K, O, D]) StoreOption {
+	return derivedOption[K, O, D]{derived: df}
+}
+
+// bindings are the indexes and DerivedFields a store's options build into it.
+type bindings[K comparable, O, D any] struct {
+	indexes []storeIndex[K, O, D]
+	derived []storeDerived[K, O, D]
+}
+
+// add adds opt to b, if it's an index or a DerivedField of a store of K, O and D, and returns whether it is one.
+func (b *bindings[K, O, D]) add(opt StoreOption) bool {
+	switch o := opt.(type) {
+	case indexOption[K, O, D]:
+		b.indexes = append(b.indexes, o.index)
+	case derivedOption[K, O, D]:
+		b.derived = append(b.derived, o.derived)
+	default:
+		return false
+	}
+	return true
+}
+
+// index builds b's indexes into c, which holds no entry yet.
+func (b *bindings[K, O, D]) index(c *core[K, O, D]) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, idx := range b.indexes {
+		idx.bindLocked(c)
+	}
+}
+
+// derive builds b's DerivedFields into s, in order.
+func (b *bindings[K, O, D]) derive(s *Store[K, O, D]) {
+	for _, df := range b.derived {
+		df.bind(s)
+	}
+}
 
 type clockOption struct{ clock clock.WithDelayedExecution }
 
@@ -86,12 +155,17 @@ func keyOf[K comparable]() func(types.NamespacedName) K {
 // the entry once from no longer holds it, so a version from skips, repeats or delivers late never reaches it. A new UID
 // under a name replaces the object, which ends the holds on its entry. It's synced once from is and it has applied every
 // key from held then; Start waits for that, as a manager runnable. A nil from is a kind the client doesn't overlay, such
-// as one whose CRD only a feature gate installs: the store holds nothing, and is synced.
+// as one whose CRD only a feature gate installs: the store holds nothing, and is synced. It builds the indexes and
+// DerivedFields of opts into the store before it follows from.
 func NewObjectStore[K comparable, S client.Object, D any](from *overlay.Source, opts ...StoreOption) *Store[K, S, D] {
 	key := keyOf[K]()
 	in := func(S) bool { return true }
 	var clk clock.WithDelayedExecution = clock.RealClock{}
+	var b bindings[K, S, D]
 	for _, opt := range opts {
+		if b.add(opt) {
+			continue
+		}
 		switch o := opt.(type) {
 		case filterOption[S]:
 			in = o.in
@@ -104,15 +178,18 @@ func NewObjectStore[K comparable, S client.Object, D any](from *overlay.Source, 
 	c := newCore[K, S, D](clk)
 	n := &objects[K, S, D]{core: c, from: from, key: key, in: in, unsubscribe: func() {}}
 	c.objects = n
+	b.index(c)
+	s := &Store[K, S, D]{Reader[K, S, D]{c}}
+	b.derive(s)
 	if from == nil {
 		n.swept.Store(true)
-		return &Store[K, S, D]{Reader[K, S, D]{c}}
+		return s
 	}
 	n.unsubscribe = from.Subscribe(n.apply)
 	if from.HasSynced() {
 		n.sweep()
 	}
-	return &Store[K, S, D]{Reader[K, S, D]{c}}
+	return s
 }
 
 // Start waits for an object store's source to sync, then applies every object it holds, until ctx is done. It
