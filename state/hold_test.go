@@ -65,9 +65,9 @@ func fitsHold(_ string, e Entry[string, poolFields]) bool {
 
 // newHolds returns a store of NodeClaims, and a Derive of their launch usage onto a store of NodePools on clk, keyed by
 // their NodePool label, which counts each expired hold in expired.
-func newHolds(clk *clocktesting.FakeClock, expired *atomic.Int32) (*nodeClaimStore, *pools, *Derivation[types.NamespacedName, string, string, poolFields, launchUsage]) {
+func newHolds(clk *clocktesting.FakeClock, expired *atomic.Int32) (*nodeClaimStore, *pools, *DerivedField[types.NamespacedName, string, string, poolFields, launchUsage]) {
 	nodeClaims, s := newNodeClaims(), NewStore[string, string, poolFields](WithClock(clk))
-	return nodeClaims, s, DeriveFrom(EntryTile(nodeClaims.Reader), s, poolOf, launchUsageOf, usageField, OnExpire(func() { expired.Add(1) }))
+	return nodeClaims, s, DeriveFrom(EntrySubset(nodeClaims.Reader), s, poolOf, launchUsageOf, usageField, OnExpire(func() { expired.Add(1) }))
 }
 
 var _ = ginkgo.Describe("Hold", func() {
@@ -75,7 +75,7 @@ var _ = ginkgo.Describe("Hold", func() {
 	var expired atomic.Int32
 	var nodeClaims *nodeClaimStore
 	var s *pools
-	var d *Derivation[types.NamespacedName, string, string, poolFields, launchUsage]
+	var d *DerivedField[types.NamespacedName, string, string, poolFields, launchUsage]
 	ginkgo.BeforeEach(func() {
 		clk = clocktesting.NewFakeClock(time.Now())
 		expired.Store(0)
@@ -104,7 +104,7 @@ var _ = ginkgo.Describe("Hold", func() {
 	})
 	ginkgo.It("should hold all of a set of keys or none", func() {
 		nodeClaims, s = newNodeClaims(), NewStore[string, string, poolFields](WithClock(clk))
-		d = DeriveFrom(EntryTile(nodeClaims.Reader), s, poolsOf, launchUsageOf, usageField)
+		d = DeriveFrom(EntrySubset(nodeClaims.Reader), s, poolsOf, launchUsageOf, usageField)
 		put(nodeClaims, pooledNodeClaim("a", "y", 1, "38"))
 		_, refused, ok := d.Reserve(key("h"), []string{"x", "y"}, cpu(4), time.Minute, nil, fitsHold)
 		Expect(ok).To(BeFalse())
@@ -197,7 +197,7 @@ var _ = ginkgo.Describe("Hold", func() {
 		Expect(clk.HasWaiters()).To(BeFalse(), "kept a timer once the hold ended")
 
 		nodeClaims, s = newNodeClaims(), NewStore[string, string, poolFields](WithClock(clk))
-		d = DeriveFrom(EntryTile(nodeClaims.Reader), s, poolsOf, launchUsageOf, usageField)
+		d = DeriveFrom(EntrySubset(nodeClaims.Reader), s, poolsOf, launchUsageOf, usageField)
 		s.Feed("x", "pool-x")
 		s.Feed("y", "pool-y")
 		hold, _, ok := d.Reserve(key("h"), []string{"x", "y"}, cpu(4), time.Minute, nil, fitsHold)
@@ -244,7 +244,7 @@ var _ = ginkgo.Describe("Hold", func() {
 		held := func(n int64) launchUsage { return launchUsage{usage: usage{CPU: n, Count: 1}} }
 		ginkgo.It("should set all of a set of keys or none", func() {
 			nodeClaims, s = newNodeClaims(), NewStore[string, string, poolFields](WithClock(clk))
-			d = DeriveFrom(EntryTile(nodeClaims.Reader), s, poolsOf, launchUsageOf, usageField)
+			d = DeriveFrom(EntrySubset(nodeClaims.Reader), s, poolsOf, launchUsageOf, usageField)
 			put(nodeClaims, pooledNodeClaim("a", "y", 1, "38"))
 			refused, ok := d.Set(key("h"), []string{"x", "y"}, held(4), time.Minute, fitsHold)
 			Expect(ok).To(BeFalse())
@@ -419,30 +419,30 @@ var _ = ginkgo.Describe("Hold", func() {
 		Expect(ok).To(BeFalse(), "held over the limit")
 		Expect(fields(s, "x")).To(cpuAndCount(70, 2), "the credit changed the fields")
 	})
-	ginkgo.It("should end every hold and grant nothing once the Derivation is removed", func() {
+	ginkgo.It("should end every hold and grant nothing once the DerivedField is removed", func() {
 		put(nodeClaims, nodeClaim("a", "x", 1, "0"))
 		_, ok := reserve("b", 4)
 		Expect(ok).To(BeTrue())
 		_, ok = reserve("a", 8)
 		Expect(ok).To(BeTrue())
 		d.Remove()
-		Expect(fields(s, "x")).To(cpuAndCount(0, 0), "fields once the Derivation is removed")
+		Expect(fields(s, "x")).To(cpuAndCount(0, 0), "fields once the DerivedField is removed")
 		_, exists := s.Get("x")
 		Expect(exists).To(BeFalse(), "x is held once nothing contributes")
-		Expect(clk.HasWaiters()).To(BeFalse(), "kept a timer once the Derivation is removed")
+		Expect(clk.HasWaiters()).To(BeFalse(), "kept a timer once the DerivedField is removed")
 		_, ok = reserve("c", 4)
-		Expect(ok).To(BeFalse(), "held against a removed Derivation")
+		Expect(ok).To(BeFalse(), "held against a removed DerivedField")
 		put(nodeClaims, nodeClaim("b", "x", 1, "4"))
-		Expect(fields(s, "x")).To(cpuAndCount(0, 0), "a removed Derivation counted a new source")
+		Expect(fields(s, "x")).To(cpuAndCount(0, 0), "a removed DerivedField counted a new source")
 	})
-	ginkgo.It("should never expire a hold once the Derivation stops", func() {
+	ginkgo.It("should never expire a hold once the DerivedField stops", func() {
 		_, ok := reserve("a", 4)
 		Expect(ok).To(BeTrue())
 		d.stop()
-		Expect(clk.HasWaiters()).To(BeFalse(), "kept a timer once the Derivation stopped")
+		Expect(clk.HasWaiters()).To(BeFalse(), "kept a timer once the DerivedField stopped")
 		_, ok = reserve("b", 4)
 		Expect(ok).To(BeTrue())
-		Expect(clk.HasWaiters()).To(BeFalse(), "armed a timer after the Derivation stopped")
+		Expect(clk.HasWaiters()).To(BeFalse(), "armed a timer after the DerivedField stopped")
 		clk.Step(time.Hour)
 		Expect(fields(s, "x")).To(cpuAndCount(8, 2))
 		Expect(expired.Load()).To(BeZero())

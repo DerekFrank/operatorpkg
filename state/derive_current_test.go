@@ -31,7 +31,7 @@ func pooled(s *pools) map[string]poolFields {
 }
 
 // staleRead reads key as an apply does, and returns whether the commit of that read, run later, commits.
-func staleRead[K1, K2 comparable, O2, D2, C any](d *Derivation[K1, K2, O2, D2, C], key K1) func() bool {
+func staleRead[K1, K2 comparable, O2, D2, C any](d *DerivedField[K1, K2, O2, D2, C], key K1) func() bool {
 	return d.recompute(key)
 }
 
@@ -57,7 +57,7 @@ var _ = ginkgo.Describe("Derive commit-if-current", func() {
 	ginkgo.It("should apply a key that drops and reappears in a derived store, and refuse a recompute from before it dropped", func() {
 		nodeClaims, pools, _ := newStores()
 		totals := newPools()
-		d := DeriveFrom(EntryTile(pools.Reader), totals, func(string, Entry[string, poolFields]) string { return "all" },
+		d := DeriveFrom(EntrySubset(pools.Reader), totals, func(string, Entry[string, poolFields]) string { return "all" },
 			func(_ string, e Entry[string, poolFields]) usage {
 				return usage{CPU: e.Derived.CPU, Count: 1}
 			}, usageField)

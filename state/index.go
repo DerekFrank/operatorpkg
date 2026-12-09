@@ -33,7 +33,7 @@ import (
 type Index[K comparable, O, D any, V comparable] struct {
 	s *core[K, O, D]
 	// values returns an entry's values, and false, with no values, for one whose values can't have moved since they were
-	// last computed: an index from NewIndexFrom's, whose tile is equal to the one they were computed from.
+	// last computed: an index from NewIndexFrom's, whose subset is equal to the one they were computed from.
 	values func(K, Entry[O, D]) ([]V, bool)
 	// forget drops what values keeps of key, once its entry stops existing, and is nil for an index that keeps nothing.
 	forget func(K)
@@ -64,24 +64,24 @@ func NewIndex[K comparable, O, D any, V comparable](s *Store[K, O, D], values fu
 	return newIndex(s.s, entryValues(values), nil, nil)
 }
 
-// NewIndexFrom is NewIndex of a Tile of s's entries: values sees only the tile, and runs only when an entry's tile
-// isn't Equal to the one its values were last computed from, so that a write that leaves the tile, such as a
-// Derivation's write of the entry's Derived or a status patch, computes and allocates nothing for the index, as a
-// DeriveFrom recomputes nothing. tile is a Tile of s, or NewIndexFrom panics. The index keeps each entry's tile, under
+// NewIndexFrom is NewIndex of a Subset of s's entries: values sees only the subset, and runs only when an entry's subset
+// isn't Equal to the one its values were last computed from, so that a write that leaves the subset, such as a
+// DerivedField's write of the entry's Derived or a status patch, computes and allocates nothing for the index, as a
+// DeriveFrom recomputes nothing. sub is a Subset of s, or NewIndexFrom panics. The index keeps each entry's subset, under
 // the store's lock, until the entry stops existing.
-func NewIndexFrom[K comparable, O, D any, T Equaler[T], V comparable](s *Store[K, O, D], tile *Tile[K, O, D, T], values func(K, T) []V) *Index[K, O, D, V] {
-	if tile.store.s != s.s {
-		panic("NewIndexFrom of a Tile of another store")
+func NewIndexFrom[K comparable, O, D any, T Equaler[T], V comparable](s *Store[K, O, D], sub *Subset[K, O, D, T], values func(K, T) []V) *Index[K, O, D, V] {
+	if sub.store.s != s.s {
+		panic("NewIndexFrom of a Subset of another store")
 	}
-	tiles := map[K]T{} // under the store's lock
+	subsets := map[K]T{} // under the store's lock
 	return newIndex(s.s, func(k K, e Entry[O, D]) ([]V, bool) {
-		t := tile.fn(k, e)
-		if prev, ok := tiles[k]; ok && prev.Equal(t) {
+		t := sub.fn(k, e)
+		if prev, ok := subsets[k]; ok && prev.Equal(t) {
 			return nil, false
 		}
-		tiles[k] = t
+		subsets[k] = t
 		return values(k, t), true
-	}, func(k K) { delete(tiles, k) }, nil)
+	}, func(k K) { delete(subsets, k) }, nil)
 }
 
 // NewOrderedIndex is NewIndex whose List returns each value's entries ordered by their keys, by cmp, such as a
@@ -194,7 +194,7 @@ func (x *Index[K, O, D, V]) lookup(v V) keySet[K] {
 }
 
 // indexLocked moves key in each index to the values of next, the slot about to be stored under it from cur, and returns
-// the Terms the move touched, for the store's selector Derivations: none while it has none, and none of an index none
+// the Terms the move touched, for the store's selector DerivedFields: none while it has none, and none of an index none
 // of them registers on.
 func (c *core[K, O, D]) indexLocked(key K, cur, next *slot[O, D]) []Term {
 	if len(c.listeners) == 0 || len(c.watched) == 0 {

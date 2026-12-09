@@ -53,9 +53,9 @@ var _ = ginkgo.Describe("Contributions", func() {
 	})
 	ginkgo.It("should write only the field its Derive names", func() {
 		nodeClaims, s := newNodeClaims(), newPools()
-		DeriveFrom(EntryTile(nodeClaims.Reader), s, poolOf, func(types.NamespacedName, nodeClaimEntry) Count { return 1 },
+		DeriveFrom(EntrySubset(nodeClaims.Reader), s, poolOf, func(types.NamespacedName, nodeClaimEntry) Count { return 1 },
 			func(f *poolFields) *int { return &f.Count })
-		DeriveFrom(EntryTile(nodeClaims.Reader), s, poolOf, func(k types.NamespacedName, e nodeClaimEntry) Count { return Count(usageOf(k, e).CPU) },
+		DeriveFrom(EntrySubset(nodeClaims.Reader), s, poolOf, func(k types.NamespacedName, e nodeClaimEntry) Count { return Count(usageOf(k, e).CPU) },
 			func(f *poolFields) *int { return &f.Reserved })
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		put(nodeClaims, nodeClaim("b", "x", 1, "4"))
@@ -67,7 +67,7 @@ var _ = ginkgo.Describe("Contributions", func() {
 	// zeroes what the other still contributes. A many-to-one fold is a Count, a Sum or a contribution of its own.
 	ginkgo.It("should break with two contributors to one key", func() {
 		nodeClaims, s := newNodeClaims(), NewStore[string, string, linked]()
-		DeriveFrom(EntryTile(nodeClaims.Reader), s, poolOf,
+		DeriveFrom(EntrySubset(nodeClaims.Reader), s, poolOf,
 			func(k types.NamespacedName, _ nodeClaimEntry) Value[string] { return Value[string]{V: k.Name} }, linkedField)
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		put(nodeClaims, nodeClaim("b", "x", 1, "2"))

@@ -28,23 +28,23 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/source"
 )
 
-// Source is the store as a controller-runtime source narrowed to a Tile of its entries: it enqueues a request for every
-// entry the store holds, then for each key that appears, disappears, or whose tile of Old and of New differ, by the
-// tile's Equal. A nil tile is every change of an entry. The tile runs twice on every change of the store, and is a Tile
+// Source is the store as a controller-runtime source narrowed to a Subset of its entries: it enqueues a request for every
+// entry the store holds, then for each key that appears, disappears, or whose subset of Old and of New differ, by the
+// subset's Equal. A nil subset is every change of an entry. The subset runs twice on every change of the store, and is a Subset
 // of this store, or Source panics, so a controller's wake and a DeriveFrom can share one. The request names the object
 // the key is: a key is a name, or a types.NamespacedName. A store keyed by anything else, such as the synthetic
 // Cluster{}, is a source only under Wake, which enqueues one empty request.
-func (r Reader[K, O, D]) Source(tile StoreTile[K, O, D]) source.SyncingSource {
-	if tile != nil && tile.reader().s != r.s {
-		panic(fmt.Sprintf("Source of a store of %s narrowed to a Tile of another", reflect.TypeFor[O]()))
+func (r Reader[K, O, D]) Source(sub subset[K, O, D]) source.SyncingSource {
+	if sub != nil && sub.reader().s != r.s {
+		panic(fmt.Sprintf("Source of a store of %s narrowed to a Subset of another", reflect.TypeFor[O]()))
 	}
-	return storeSource[K, O, D]{store: r, tile: tile}
+	return storeSource[K, O, D]{store: r, subset: sub}
 }
 
 type storeSource[K comparable, O, D any] struct {
 	store Reader[K, O, D]
-	// tile, if set, narrows the source to the changes of its tile.
-	tile StoreTile[K, O, D]
+	// subset, if set, narrows the source to the changes of its subset.
+	subset subset[K, O, D]
 }
 
 func (src storeSource[K, O, D]) Start(ctx context.Context, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
@@ -78,10 +78,10 @@ func (src storeSource[K, O, D]) wake(ctx context.Context, fn func()) {
 }
 
 func (src storeSource[K, O, D]) changed(c Change[K, O, D]) bool {
-	if src.tile == nil || c.Existed != c.Exists {
+	if src.subset == nil || c.Existed != c.Exists {
 		return true
 	}
-	return !src.tile.same(c)
+	return !src.subset.same(c)
 }
 
 func request(key any) (reconcile.Request, bool) {

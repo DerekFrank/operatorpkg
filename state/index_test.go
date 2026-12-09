@@ -56,10 +56,10 @@ func mountsPVC(k types.NamespacedName, e testPodEntry) []types.NamespacedName {
 	return values
 }
 
-// bigTile is the tile of a NodePool's fields an index reads: whether it uses 3 cpu or more.
-type bigTile struct{ big bool }
+// bigSubset is the subset of a NodePool's fields an index reads: whether it uses 3 cpu or more.
+type bigSubset struct{ big bool }
 
-func (t bigTile) Equal(o bigTile) bool { return t == o }
+func (t bigSubset) Equal(o bigSubset) bool { return t == o }
 
 func pod(name string) types.NamespacedName { return types.NamespacedName{Namespace: "ns", Name: name} }
 
@@ -244,12 +244,12 @@ var _ = ginkgo.Describe("Index", func() {
 		Expect(keysOf(cpu, 0)).To(BeEmpty(), "an entry that stopped existing, want it in no value")
 		Expect(keysOf(cpu, 3)).To(BeEmpty())
 	})
-	ginkgo.It("should map an index of a Tile's values only when the tile changes, and follow it as NewIndex does", func() {
+	ginkgo.It("should map an index of a Subset's values only when the subset changes, and follow it as NewIndex does", func() {
 		nodeClaims, pools, _ := newStores()
 		var mapped atomic.Int64
-		big := NewIndexFrom(pools, TileOf(pools.Reader, func(_ string, e Entry[string, poolFields]) bigTile {
-			return bigTile{big: e.Derived.CPU >= 3}
-		}), func(_ string, t bigTile) []bool {
+		big := NewIndexFrom(pools, SubsetOf(pools.Reader, func(_ string, e Entry[string, poolFields]) bigSubset {
+			return bigSubset{big: e.Derived.CPU >= 3}
+		}), func(_ string, t bigSubset) []bool {
 			mapped.Add(1)
 			return []bool{t.big}
 		})
@@ -258,18 +258,18 @@ var _ = ginkgo.Describe("Index", func() {
 		Expect(mapped.Load()).To(BeEquivalentTo(1))
 		put(nodeClaims, nodeClaim("a", "x", 2, "2"))
 		Expect(keysOf(big, false)).To(ConsistOf("x"))
-		Expect(mapped.Load()).To(BeEquivalentTo(1), "a Derived change that leaves the tile, want nothing mapped")
+		Expect(mapped.Load()).To(BeEquivalentTo(1), "a Derived change that leaves the subset, want nothing mapped")
 		put(nodeClaims, nodeClaim("a", "x", 3, "3"))
-		Expect(keysOf(big, false)).To(BeEmpty(), "false once x's tile changed")
+		Expect(keysOf(big, false)).To(BeEmpty(), "false once x's subset changed")
 		Expect(keysOf(big, true)).To(ConsistOf("x"))
 		Expect(mapped.Load()).To(BeEquivalentTo(2))
 		remove(nodeClaims, types.NamespacedName{Name: "a"})
 		Expect(keysOf(big, true)).To(BeEmpty(), "an entry that stopped existing, want it in no value")
 		put(nodeClaims, nodeClaim("a", "x", 4, "4"))
-		Expect(keysOf(big, true)).To(ConsistOf("x"), "an entry back with the tile it left with, want it mapped again")
+		Expect(keysOf(big, true)).To(ConsistOf("x"), "an entry back with the subset it left with, want it mapped again")
 		Expect(mapped.Load()).To(BeEquivalentTo(3))
-		ofPools := TileOf(pools.Reader, func(string, Entry[string, poolFields]) bigTile { return bigTile{} })
-		Expect(func() { NewIndexFrom(newPools(), ofPools, func(string, bigTile) []bool { return nil }) }).
+		ofPools := SubsetOf(pools.Reader, func(string, Entry[string, poolFields]) bigSubset { return bigSubset{} })
+		Expect(func() { NewIndexFrom(newPools(), ofPools, func(string, bigSubset) []bool { return nil }) }).
 			To(PanicWith(ContainSubstring("another store")))
 	})
 	ginkgo.It("should not index Derived waiting for an object", func() {
@@ -278,7 +278,7 @@ var _ = ginkgo.Describe("Index", func() {
 		cpu := NewIndex(nodes, func(_ types.NamespacedName, e Entry[*corev1.Node, poolFields]) []int64 {
 			return []int64{e.Derived.CPU}
 		})
-		DeriveFrom(EntryTile(nodeClaims.Reader), nodes, func(types.NamespacedName, nodeClaimEntry) types.NamespacedName {
+		DeriveFrom(EntrySubset(nodeClaims.Reader), nodes, func(types.NamespacedName, nodeClaimEntry) types.NamespacedName {
 			return types.NamespacedName{Name: "n"}
 		}, usageOf, usageField)
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
@@ -383,25 +383,25 @@ var _ = ginkgo.Describe("Index", func() {
 	})
 })
 
-var _ = ginkgo.Describe("DeriveFrom ObjectTile", func() {
-	ginkgo.It("should recompute a source only on a change of its object, and an EntryTile's on every change", func() {
+var _ = ginkgo.Describe("DeriveFrom ObjectSubset", func() {
+	ginkgo.It("should recompute a source only on a change of its object, and an EntrySubset's on every change", func() {
 		nodeClaims := newNodeClaims()
 		var byObject, plain atomic.Int64
-		DeriveFrom(ObjectTile(nodeClaims.Reader), newPools(), func(k types.NamespacedName, o Object[*corev1.Node]) string {
+		DeriveFrom(ObjectSubset(nodeClaims.Reader), newPools(), func(k types.NamespacedName, o Object[*corev1.Node]) string {
 			return poolOf(k, nodeClaimEntry{Object: o.Object})
 		}, func(k types.NamespacedName, o Object[*corev1.Node]) usage {
 			byObject.Add(1)
 			return usageOf(k, nodeClaimEntry{Object: o.Object})
 		}, usageField)
-		DeriveFrom(EntryTile(nodeClaims.Reader), newPools(), poolOf, func(k types.NamespacedName, e nodeClaimEntry) usage {
+		DeriveFrom(EntrySubset(nodeClaims.Reader), newPools(), poolOf, func(k types.NamespacedName, e nodeClaimEntry) usage {
 			plain.Add(1)
 			return usageOf(k, e)
 		}, usageField)
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		Expect([]int64{byObject.Load(), plain.Load()}).To(Equal([]int64{1, 1}))
-		// A new slot of the same object, as a sweep stores: an EntryTile isn't compared, so only it recomputes.
+		// A new slot of the same object, as a sweep stores: an EntrySubset isn't compared, so only it recomputes.
 		nodeClaims.s.touch(types.NamespacedName{Name: "a"})
-		Expect([]int64{byObject.Load(), plain.Load()}).To(Equal([]int64{1, 2}), "want only the EntryTile recomputed")
+		Expect([]int64{byObject.Load(), plain.Load()}).To(Equal([]int64{1, 2}), "want only the EntrySubset recomputed")
 		put(nodeClaims, nodeClaim("a", "x", 2, "4"))
 		Expect([]int64{byObject.Load(), plain.Load()}).To(Equal([]int64{2, 3}))
 	})

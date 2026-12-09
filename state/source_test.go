@@ -86,10 +86,10 @@ var _ = ginkgo.Describe("Store Source", func() {
 		store := NewStore[string, fields, struct{}]()
 		set(store, "held", fields{Narrow: 1})
 		queue := newQueue()
-		narrow := TileOf(store.Reader, func(_ string, e Entry[fields, struct{}]) volumeSize {
+		narrow := SubsetOf(store.Reader, func(_ string, e Entry[fields, struct{}]) volumeSize {
 			return volumeSize(e.Object.Narrow)
 		})
-		Expect(func() { NewStore[string, fields, struct{}]().Source(narrow) }).To(PanicWith(ContainSubstring("a Tile of another")))
+		Expect(func() { NewStore[string, fields, struct{}]().Source(narrow) }).To(PanicWith(ContainSubstring("a Subset of another")))
 		Expect(store.Source(narrow).Start(ctx, queue)).To(Succeed())
 		Expect(drain(queue)).To(Equal([]string{"held"}), "want every key held at Start")
 
@@ -113,7 +113,7 @@ var _ = ginkgo.Describe("Store Source", func() {
 		nodes := NewStore[string, usage, struct{}]()
 		type podCount struct{ Pods int }
 		pods := NewStore[string, string, podCount]()
-		DeriveFrom(EntryTile(nodes.Reader), pods, func(key string, e Entry[usage, struct{}]) string {
+		DeriveFrom(EntrySubset(nodes.Reader), pods, func(key string, e Entry[usage, struct{}]) string {
 			return lo.Ternary(e.Object.Pods > 0, key, "")
 		},
 			func(_ string, e Entry[usage, struct{}]) Value[int] { return Value[int]{V: e.Object.Pods} },
@@ -132,7 +132,7 @@ var _ = ginkgo.Describe("Store Source", func() {
 		from := statetest.NewUnsyncedObjects()
 		nodeClaims := NewObjectStore[types.NamespacedName, *corev1.Node, struct{}](from.Source(&corev1.Node{}))
 		pools := newPools()
-		DeriveFrom(EntryTile(nodeClaims.Reader), pools, poolOf, usageOf, usageField)
+		DeriveFrom(EntrySubset(nodeClaims.Reader), pools, poolOf, usageOf, usageField)
 		waitCtx, waitCancel := context.WithTimeout(ctx, 100*time.Millisecond)
 		defer waitCancel()
 		Expect(pools.Source(nil).WaitForSync(waitCtx)).ToNot(Succeed(), "WaitForSync returned before the store its fields derive from synced")

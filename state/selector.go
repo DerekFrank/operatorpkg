@@ -34,7 +34,7 @@ type Term struct {
 type anyValue struct{}
 
 // GenericSelector is a source's reference to the entries of a target store: the keys it names now, resolved through
-// the target store's indexes. A Derivation whose key returns one contributes to each key it resolves to, and keeps that
+// the target store's indexes. A DerivedField whose key returns one contributes to each key it resolves to, and keeps that
 // set current as the source changes its selector and as the target's entries change the index values it reads.
 //
 // Resolve, Terms and Equal are pure and cheap, never block and do no I/O: Resolve runs under the target store's lock.
@@ -52,7 +52,7 @@ type GenericSelector[K comparable] interface {
 // KeyMatcher is a GenericSelector whose answer for one key reads only that key's entry and its index values, such as a
 // label selector: Matches returns whether Resolve would return key. A target write re-checks only the key it wrote, in
 // place of a whole Resolve, which a selector without it runs on every touch of one of its Terms. Matches agrees with
-// Resolve, or the Derivation's keys drift from Resolve's.
+// Resolve, or the DerivedField's keys drift from Resolve's.
 type KeyMatcher[K comparable] interface {
 	Matches(l Lookup[K], key K) bool
 }
@@ -172,7 +172,7 @@ type exact[K comparable] struct{ key K }
 
 // Exact is the selector of key alone, the zero key naming nothing. It resolves through no index and registers no Term,
 // so a target write never re-resolves it, and its contribution waits for an entry that doesn't exist yet, as a
-// Derivation's key does. A Derivation's key func(K1, T) K2 is this selector's fast path.
+// DerivedField's key does. A DerivedField's key func(K1, T) K2 is this selector's fast path.
 func Exact[K comparable](key K) GenericSelector[K] { return exact[K]{key: key} }
 
 func (e exact[K]) Resolve(Lookup[K]) iter.Seq[K] {
@@ -268,7 +268,7 @@ func (c containing[K, O, D, V]) Equal(o GenericSelector[K]) bool {
 	return ok && other.idx == c.idx && other.v == c.v
 }
 
-// termListener is a Derivation keyed by selectors onto a store, which a write that moves an entry's index values tells,
+// termListener is a DerivedField keyed by selectors onto a store, which a write that moves an entry's index values tells,
 // under the store's lock, once the entry is stored.
 type termListener[K comparable] interface {
 	touchedLocked(key K, terms []Term)
@@ -293,7 +293,7 @@ func (c *core[K, O, D]) removeListenerLocked(l termListener[K]) {
 	c.listeners = slices.DeleteFunc(slices.Clone(c.listeners), func(o termListener[K]) bool { return o == l })
 }
 
-// selections is a selector Derivation's state, under the target's lock: each contributing source's selector, and the
+// selections is a selector DerivedField's state, under the target's lock: each contributing source's selector, and the
 // sources registered on each Term.
 type selections[K1, K2 comparable] struct {
 	of     map[K1]GenericSelector[K2]
@@ -322,11 +322,11 @@ func (s *selections[K1, K2]) placeLocked(source K1, keys keySet[K2], contributes
 	s.pos[source] = pos
 }
 
-func (d *Derivation[K1, K2, O2, D2, C]) lookup() Lookup[K2] { return Lookup[K2]{c: d.to} }
+func (d *DerivedField[K1, K2, O2, D2, C]) lookup() Lookup[K2] { return Lookup[K2]{c: d.to} }
 
 // resolveLocked returns the keys source's selector sel resolves to, registering source on sel's Terms in place of its
 // old selector's. A selector Equal to the one source holds keeps the keys its record holds, which touches keep current.
-func (d *Derivation[K1, K2, O2, D2, C]) resolveLocked(source K1, sel GenericSelector[K2], s sourceSlot[K2, C]) keySet[K2] {
+func (d *DerivedField[K1, K2, O2, D2, C]) resolveLocked(source K1, sel GenericSelector[K2], s sourceSlot[K2, C]) keySet[K2] {
 	if old, ok := d.selected.of[source]; ok && s.hasReal && old.Equal(sel) {
 		return s.real.keys
 	}
@@ -349,7 +349,7 @@ func (d *Derivation[K1, K2, O2, D2, C]) resolveLocked(source K1, sel GenericSele
 
 // resolveAllLocked returns every key sel resolves to, each once: the index's own keySet for an indexedSelector, and a
 // slice for any other.
-func (d *Derivation[K1, K2, O2, D2, C]) resolveAllLocked(sel GenericSelector[K2]) keySet[K2] {
+func (d *DerivedField[K1, K2, O2, D2, C]) resolveAllLocked(sel GenericSelector[K2]) keySet[K2] {
 	var zero K2
 	if is, ok := sel.(indexedSelector[K2]); ok {
 		if keys := is.indexKeysLocked(d.lookup()); !keys.has(zero) {
@@ -361,7 +361,7 @@ func (d *Derivation[K1, K2, O2, D2, C]) resolveAllLocked(sel GenericSelector[K2]
 }
 
 // unregisterLocked drops source's selector and its registrations.
-func (d *Derivation[K1, K2, O2, D2, C]) unregisterLocked(source K1) {
+func (d *DerivedField[K1, K2, O2, D2, C]) unregisterLocked(source K1) {
 	old, ok := d.selected.of[source]
 	if !ok {
 		return
@@ -383,7 +383,7 @@ func (d *Derivation[K1, K2, O2, D2, C]) unregisterLocked(source K1) {
 // touchedLocked re-resolves each source registered on one of terms, which a write of key's entry touched, under the
 // target's lock and in the same commit as the write: a KeyMatcher re-checks key alone, and any other selector resolves
 // anew.
-func (d *Derivation[K1, K2, O2, D2, C]) touchedLocked(key K2, terms []Term) {
+func (d *DerivedField[K1, K2, O2, D2, C]) touchedLocked(key K2, terms []Term) {
 	if d.removed {
 		return
 	}
@@ -411,7 +411,7 @@ func (d *Derivation[K1, K2, O2, D2, C]) touchedLocked(key K2, terms []Term) {
 
 // reresolveLocked re-resolves source after a write of key's entry, and moves its contribution, and its hold, to the keys
 // it resolves to now.
-func (d *Derivation[K1, K2, O2, D2, C]) reresolveLocked(source K1, key K2) {
+func (d *DerivedField[K1, K2, O2, D2, C]) reresolveLocked(source K1, key K2) {
 	sel, ok := d.selected.of[source]
 	s := d.slots[source]
 	if !ok || !s.hasReal {
@@ -447,7 +447,7 @@ func (d *Derivation[K1, K2, O2, D2, C]) reresolveLocked(source K1, key K2) {
 
 // placeKeyLocked moves key into or out of source's real record, as in says, in place and in O(1), and its contribution
 // with it unless a hold counts in its place.
-func (d *Derivation[K1, K2, O2, D2, C]) placeKeyLocked(source K1, s *sourceSlot[K2, C], key K2, in bool) {
+func (d *DerivedField[K1, K2, O2, D2, C]) placeKeyLocked(source K1, s *sourceSlot[K2, C], key K2, in bool) {
 	pos, ok := d.selected.pos[source]
 	if !ok {
 		pos = map[K2]int{}
@@ -481,7 +481,7 @@ func (d *Derivation[K1, K2, O2, D2, C]) placeKeyLocked(source K1, s *sourceSlot[
 // keys its index holds as of this write, which differ from those it held by key alone, as each write of the target
 // touches the source, and its contribution moves at key unless a hold counts in its place. Keys that differ by more,
 // which no write should leave, move the contribution through a diff of the two.
-func (d *Derivation[K1, K2, O2, D2, C]) shareKeyLocked(s *sourceSlot[K2, C], sel GenericSelector[K2], key K2, in bool) {
+func (d *DerivedField[K1, K2, O2, D2, C]) shareKeyLocked(s *sourceSlot[K2, C], sel GenericSelector[K2], key K2, in bool) {
 	prev := s.real
 	next := d.resolveAllLocked(sel)
 	s.real.keys = next
@@ -513,7 +513,7 @@ func (d *Derivation[K1, K2, O2, D2, C]) shareKeyLocked(s *sourceSlot[K2, C], sel
 // and putting it into those it joins: a hold applies to whatever its source's selector resolves to, not to the keys
 // Reserve resolved. This is the one place a hold moves, and it isn't admitted again at its new keys, as the write that
 // moves it, such as a relabel, isn't: whether it should be is still open.
-func (d *Derivation[K1, K2, O2, D2, C]) moveHoldLocked(s *sourceSlot[K2, C], keys keySet[K2]) {
+func (d *DerivedField[K1, K2, O2, D2, C]) moveHoldLocked(s *sourceSlot[K2, C], keys keySet[K2]) {
 	prev := s.held.record
 	if !prev.set || sameKeys(prev.keys, keys) {
 		return
@@ -550,8 +550,8 @@ func sameKeys[K comparable](a, b keySet[K]) bool {
 }
 
 // heldKeysLocked returns the keys a hold Reserve makes for source holds at first: keys, as Reserve's caller resolved
-// them, which admit checks. In a Derivation keyed by selectors, a source that exists moves its hold to what its
+// them, which admit checks. In a DerivedField keyed by selectors, a source that exists moves its hold to what its
 // selector resolves to on its next commit or touch, and a source that doesn't exist yet, such as a NodeClaim about to
 // be created, keeps keys until it appears, when its selector takes over. This is the one seam for the hold of a source
 // not yet in its store, which no selector of its own resolves while it isn't.
-func (d *Derivation[K1, K2, O2, D2, C]) heldKeysLocked(_ K1, keys []K2) []K2 { return keys }
+func (d *DerivedField[K1, K2, O2, D2, C]) heldKeysLocked(_ K1, keys []K2) []K2 { return keys }

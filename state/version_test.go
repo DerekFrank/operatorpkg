@@ -72,7 +72,7 @@ var _ = ginkgo.Describe("Field versions", func() {
 		Expect(reservedAt).To(BeNumerically(">", usageAt), "the field Set wrote")
 		Expect(versionOf(s, "x", usageVersion)).To(Equal(usageAt), "after a Set of another field")
 		e, _ := s.Get("x")
-		Expect(reserved.Version(e)).To(Equal(reservedAt), "the Derivation's Version is its field's")
+		Expect(reserved.Version(e)).To(Equal(reservedAt), "the DerivedField's Version is its field's")
 
 		_, ok = reserved.Set("x", []string{"x"}, Value[int]{V: 3}, 0, func(string, Entry[string, poolFields]) bool { return true })
 		Expect(ok).To(BeTrue())
@@ -93,7 +93,7 @@ var _ = ginkgo.Describe("Field versions", func() {
 		put(nodeClaims, nodeClaim("a", "x", 2, "1"))
 		Expect(versionOf(s, "x", usageVersion)).To(BeNumerically(">", before))
 	})
-	ginkgo.It("should compare entries, as EntryTile does, by their object's and their fields' versions", func() {
+	ginkgo.It("should compare entries, as EntrySubset does, by their object's and their fields' versions", func() {
 		nodeClaims, s, _ := newStores()
 		s.Feed("x", "pool x")
 		before, _ := s.Get("x")

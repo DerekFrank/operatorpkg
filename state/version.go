@@ -25,7 +25,7 @@ import (
 
 // A field's slot is its index among the Derived fields of its type: what its version is kept at. Slots are per type,
 // not per store, so a Field names its field in every store of the type, and a generated handle can supply its slot
-// directly. Until one does, a field takes the next slot of its type the first time a Derivation or a FieldOf names it,
+// directly. Until one does, a field takes the next slot of its type the first time a DerivedField or a FieldOf names it,
 // told apart from the type's other fields by the address its field func returns within one probe value of the type.
 var (
 	slotsMu sync.Mutex
@@ -90,18 +90,18 @@ func (v fieldVersions) same(o fieldVersions) bool {
 	return len(v) == len(o) && (len(v) == 0 || &v[0] == &o[0])
 }
 
-// derivedField is one field of a store's Derived fields that some Derivation writes, registered with the store once,
-// however many Derivations write it: what a commit that writes the field compares and versions.
-type derivedField[D any] struct {
+// registeredField is one field of a store's Derived fields that some DerivedField writes, registered with the store once,
+// however many DerivedFields write it: what a commit that writes the field compares and versions.
+type registeredField[D any] struct {
 	slot int
 	// changed returns whether the field differs in b from a: by == for a comparable field holding no interface, and
 	// always otherwise, a false unequal costing only a version.
 	changed func(a, b *D) bool
 }
 
-// newDerivedField returns the derivedField of the field field picks out of a D.
-func newDerivedField[D, F any](field func(*D) *F) *derivedField[D] {
-	f := &derivedField[D]{slot: slotOf(field), changed: func(*D, *D) bool { return true }}
+// newRegisteredField returns the registeredField of the field field picks out of a D.
+func newRegisteredField[D, F any](field func(*D) *F) *registeredField[D] {
+	f := &registeredField[D]{slot: slotOf(field), changed: func(*D, *D) bool { return true }}
 	if comparableValue(reflect.TypeFor[F]()) {
 		// Comparing two F's as any boxes neither: neither escapes.
 		f.changed = func(a, b *D) bool { return any(*field(a)) != any(*field(b)) }
@@ -110,7 +110,7 @@ func newDerivedField[D, F any](field func(*D) *F) *derivedField[D] {
 }
 
 // comparableValue returns whether == compares two values of t without panicking: t is comparable and holds no
-// interface, whose dynamic value may not be. It runs once per field, as a Derivation of it registers.
+// interface, whose dynamic value may not be. It runs once per field, as a DerivedField of it registers.
 func comparableValue(t reflect.Type) bool {
 	switch t.Kind() {
 	case reflect.Interface:
@@ -128,9 +128,9 @@ func comparableValue(t reflect.Type) bool {
 	return t.Comparable()
 }
 
-// fieldLocked returns the store's registered field of f's slot, registering f if none is: every Derivation of one
+// fieldLocked returns the store's registered field of f's slot, registering f if none is: every DerivedField of one
 // field versions it as one.
-func (c *core[K, O, D]) fieldLocked(f *derivedField[D]) *derivedField[D] {
+func (c *core[K, O, D]) fieldLocked(f *registeredField[D]) *registeredField[D] {
 	for _, g := range c.fields {
 		if g.slot == f.slot {
 			return g
@@ -142,7 +142,7 @@ func (c *core[K, O, D]) fieldLocked(f *derivedField[D]) *derivedField[D] {
 
 // versionLocked returns next's versions with f at a new version if the write changed it from cur's: the store's
 // versions only grow, so a field's version never repeats, even across the entry's going and coming back.
-func (c *core[K, O, D]) versionLocked(f *derivedField[D], cur, next *Entry[O, D]) fieldVersions {
+func (c *core[K, O, D]) versionLocked(f *registeredField[D], cur, next *Entry[O, D]) fieldVersions {
 	if !f.changed(&cur.Derived, &next.Derived) {
 		return next.versions
 	}
@@ -151,7 +151,7 @@ func (c *core[K, O, D]) versionLocked(f *derivedField[D], cur, next *Entry[O, D]
 }
 
 // Field is a handle on one field of a Derived type: its slot, its name and its address in a D. Make one with FieldAt,
-// as a generated handle does, or FieldOf from the field func a Derivation of it takes.
+// as a generated handle does, or FieldOf from the field func a DerivedField of it takes.
 type Field[D, F any] struct {
 	slot int
 	name string
@@ -178,7 +178,7 @@ func FieldAt[D, F any](slot int, name string, ptr func(*D) *F) Field[D, F] {
 	return Field[D, F]{slot: slot, name: name, ptr: ptr}
 }
 
-// FieldOf returns the Field that field picks out of a D, as a Derivation's field func does: func(d *D) *F { return &d.F
+// FieldOf returns the Field that field picks out of a D, as a DerivedField's field func does: func(d *D) *F { return &d.F
 // }, at the slot the field has, or the next one of its type. Its Name is empty.
 func FieldOf[D, F any](field func(*D) *F) Field[D, F] {
 	return Field[D, F]{slot: slotOf(field), ptr: field}
@@ -199,17 +199,17 @@ func VersionedOf[O, D, F any](f Field[D, F], e Entry[O, D]) Versioned[F] {
 }
 
 // VersionOf returns the version of f in e: it moves on every commit that changes f to a value that isn't == to the one
-// before, for a comparable field, and on every commit that writes f otherwise, whoever wrote it: a Derivation's
+// before, for a comparable field, and on every commit that writes f otherwise, whoever wrote it: a DerivedField's
 // contribution, a Reserve, a Set or a Release. A commit whose contribution is Equal to the one before writes nothing,
 // so it moves nothing. A field no commit has changed is at version 0, and a field's version never repeats within its
 // store, nor moves with writes of the entry's object or its other fields. It doesn't allocate.
 func VersionOf[O, D, F any](e Entry[O, D], f Field[D, F]) uint64 { return e.versions.of(f.slot) }
 
-// Versioned is a field read with its version, compared by version alone, for a Tile that reads a Derived field:
+// Versioned is a field read with its version, compared by version alone, for a Subset that reads a Derived field:
 //
 //	state.Versioned[int]{Version: state.VersionOf(e, drifted), Value: e.Derived.Drifted}
 //
-// so that a Tile of it moves exactly when the field's version does, without comparing the field.
+// so that a Subset of it moves exactly when the field's version does, without comparing the field.
 type Versioned[F any] struct {
 	Version uint64
 	Value   F
@@ -218,8 +218,8 @@ type Versioned[F any] struct {
 // Equal reports whether the versions are the same.
 func (v Versioned[F]) Equal(o Versioned[F]) bool { return v.Version == o.Version }
 
-// Version returns the version of the field the Derivation writes in e, as VersionOf does: what a writer that reads the
+// Version returns the version of the field the DerivedField writes in e, as VersionOf does: what a writer that reads the
 // field passes to SetAt.
-func (d *Derivation[K1, K2, O2, D2, C]) Version(e Entry[O2, D2]) uint64 {
+func (d *DerivedField[K1, K2, O2, D2, C]) Version(e Entry[O2, D2]) uint64 {
 	return e.versions.of(d.field.slot)
 }
