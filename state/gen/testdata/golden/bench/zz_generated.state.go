@@ -15,7 +15,7 @@ import (
 func (a Requirement) Equal(b Requirement) bool {
 	return a.Key == b.Key &&
 		a.Operator == b.Operator &&
-		a.MinValues == b.MinValues &&
+		(a.MinValues == b.MinValues || a.MinValues != nil && b.MinValues != nil && *a.MinValues == *b.MinValues) &&
 		slices.Equal(a.Values, b.Values)
 }
 

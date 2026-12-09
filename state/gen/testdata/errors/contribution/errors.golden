@@ -26,4 +26,6 @@ contribution.go:130:1: +state:contribution=latest of LatestTiebreak: tiebreak=ta
 contribution.go:136:1: +state:contribution=latest of LatestMissing: Sample has no field Extra string to sample field extra into
 contribution.go:143:1: +state:contribution=latest of LatestTypeMismatch: Sample has no field At int32 to sample field at into
 contribution.go:149:1: +state:contribution=latest of LatestCount: count=Name is no integer field of Sample
-contribution.go:155:1: +state:contribution=latest of LatestNotStruct: a latest folds into a struct, and int is not one
+contribution.go:162:1: +state:contribution=latest of LatestAmbiguous: Ambiguous has 2 fields that field name matches, ignoring case
+contribution.go:168:1: +state:contribution=sum of SumAmbiguous: Ambiguous has 2 fields that field name matches, ignoring case
+contribution.go:174:1: +state:contribution=latest of LatestNotStruct: a latest folds into a struct, and int is not one

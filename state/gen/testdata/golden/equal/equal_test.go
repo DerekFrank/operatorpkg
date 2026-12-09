@@ -24,6 +24,36 @@ func all() All {
 	}
 }
 
+func ptr[T any](v T) *T { return &v }
+
+// TestPointers compares a pointer to a comparable value other than a struct by what it points to, and any other
+// pointer by identity.
+func TestPointers(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		a, b  All
+		equal bool
+	}{
+		{"both nil", All{}, All{}, true},
+		{"one nil", All{MinValues: ptr(1)}, All{}, false},
+		{"other nil", All{}, All{Label: ptr("x")}, false},
+		{"same pointee", All{MinValues: ptr(1), Label: ptr("x"), Flag: ptr(true)}, All{MinValues: ptr(1), Label: ptr("x"), Flag: ptr(true)}, true},
+		{"another pointee", All{Flag: ptr(true)}, All{Flag: ptr(false)}, false},
+		{"map of pointers", All{Counts: map[string]*int{"a": ptr(1)}}, All{Counts: map[string]*int{"a": ptr(1)}}, true},
+		{"map of other pointers", All{Counts: map[string]*int{"a": ptr(1)}}, All{Counts: map[string]*int{"a": ptr(2)}}, false},
+		{"slice pointer by identity", All{Values: &[]string{"a"}}, All{Values: &[]string{"a"}}, false},
+		{"struct pointer by identity", All{InnerPtr: &Inner{}}, All{InnerPtr: &Inner{}}, false},
+	} {
+		if got := tc.a.Equal(tc.b); got != tc.equal {
+			t.Errorf("%s: got %t, want %t", tc.name, got, tc.equal)
+		}
+	}
+	shared := &[]string{"a"}
+	if !(All{Values: shared}).Equal(All{Values: shared}) {
+		t.Error("a pointer compares unequal to itself")
+	}
+}
+
 func TestEqual(t *testing.T) {
 	a, b := all(), all()
 	if !a.Equal(b) {

@@ -208,6 +208,45 @@ func (x latestContribution) Covers(latestContribution) bool {
 }
 
 // Equal reports whether a and b are equal, field by field.
+func (a revisionByID) Equal(b revisionByID) bool {
+	return a.id == b.id &&
+		a.revision == b.revision
+}
+
+// Update returns f with x in place of prev: the sample is the newest contribution seen, by revision and then
+// id, and is kept until a contribution at least as new replaces it, so the removal of the sampled one
+// leaves the sample on it. A contribution whose id is zero is none.
+func (x revisionByID) Update(f Revision, prev revisionByID) Revision {
+	var none string
+	if x.id != none && (f.ID == none || x.revision > f.Revision || x.revision == f.Revision && (x.id >= f.ID)) {
+		f.ID, f.Revision = x.id, x.revision
+	}
+	return f
+}
+
+// Covers returns whether x is a contribution: its id isn't zero.
+func (x revisionByID) Covers(revisionByID) bool {
+	var none string
+	return x.id != none
+}
+
+// Equal reports whether a and b are equal, field by field.
+func (a idCount) Equal(b idCount) bool {
+	return a.ids == b.ids
+}
+
+// Update returns f with x in place of prev, field by field: the zero idCount contributes nothing.
+func (x idCount) Update(f IDCounts, prev idCount) IDCounts {
+	f.IDs = f.IDs + (x.ids - prev.ids)
+	return f
+}
+
+// Covers returns whether x adds anything.
+func (x idCount) Covers(idCount) bool {
+	return x.ids != 0
+}
+
+// Equal reports whether a and b are equal, field by field.
 func (a newestRevision) Equal(b newestRevision) bool {
 	return a.name == b.name &&
 		a.revision == b.revision

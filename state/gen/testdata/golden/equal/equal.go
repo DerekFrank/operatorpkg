@@ -58,6 +58,11 @@ type All struct {
 	When       time.Time
 	Node       *corev1.Node
 	InnerPtr   *Inner
+	MinValues  *int
+	Label      *string
+	Flag       *bool
+	Values     *[]string
+	Counts     map[string]*int
 	Count      int
 	Name       Named
 	Done       chan struct{}

@@ -35,10 +35,8 @@ func labels() map[string]string {
 	}
 }
 
-// two is the MinValues of a requirement, shared by both versions: a generated Equal compares a pointer by identity.
-var two = 2
-
 func requirements() []Requirement {
+	two := 2
 	return []Requirement{
 		{Key: "karpenter.sh/capacity-type", Operator: corev1.NodeSelectorOpIn, Values: []string{"on-demand", "spot"}},
 		{Key: "kubernetes.io/arch", Operator: corev1.NodeSelectorOpIn, Values: []string{"amd64"}},

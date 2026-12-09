@@ -19,6 +19,10 @@ func (a Nested) Equal(b Nested) bool {
 func (a All) Equal(b All) bool {
 	return a.Node == b.Node &&
 		a.InnerPtr == b.InnerPtr &&
+		(a.MinValues == b.MinValues || a.MinValues != nil && b.MinValues != nil && *a.MinValues == *b.MinValues) &&
+		(a.Label == b.Label || a.Label != nil && b.Label != nil && *a.Label == *b.Label) &&
+		(a.Flag == b.Flag || a.Flag != nil && b.Flag != nil && *a.Flag == *b.Flag) &&
+		a.Values == b.Values &&
 		a.Count == b.Count &&
 		a.Name == b.Name &&
 		a.Done == b.Done &&
@@ -38,6 +42,7 @@ func (a All) Equal(b All) bool {
 		slices.Equal(a.Names, b.Names) &&
 		slices.EqualFunc(a.Matrix, b.Matrix, func(x, y []int) bool { return slices.Equal(x, y) }) &&
 		slices.EqualFunc(a.Quantities, b.Quantities, func(x, y resource.Quantity) bool { return x.Cmp(y) == 0 }) &&
+		maps.EqualFunc(a.Counts, b.Counts, func(x, y *int) bool { return (x == y || x != nil && y != nil && *x == *y) }) &&
 		maps.EqualFunc(a.Versions, b.Versions, func(x, y state.Versioned[int]) bool { return x.Version == y.Version })
 }
 

@@ -35,8 +35,9 @@ type contribution struct {
 	// by, tiebreak and count are a latest's order, its identity, and F's count field, empty for none.
 	by, tiebreak *types.Var
 	count        string
-	// sampled are a latest's fields, each copied into F's of its exported name.
-	sampled []*types.Var
+	// sampled are a latest's fields, each copied into F's of its name, ignoring case, by intoName.
+	sampled  []*types.Var
+	intoName map[string]string
 }
 
 // sumTerm is one field of a sum or count: into is F's field it adds to, empty for a scalar F; conv is the type its
@@ -163,13 +164,11 @@ func (g *pkgGen) sumOf(c *contribution, m *marked, fields []*types.Var, fail fun
 		case c.scalar:
 			target = c.into
 		case !self:
-			var match *types.Var
-			for i := range into.NumFields() {
-				if ff := into.Field(i); strings.EqualFold(ff.Name(), f.Name()) {
-					match = ff
-				}
-			}
-			if match == nil {
+			match, n := matchField(into, f.Name())
+			switch {
+			case n > 1:
+				return fail("%s has %d fields that field %s matches, ignoring case", g.typeString(c.into), n, f.Name())
+			case match == nil:
 				return fail("%s has no field %s to add field %s to", g.typeString(c.into), upperFirst(f.Name()), f.Name())
 			}
 			term.into, target = match.Name(), match.Type()
@@ -277,7 +276,7 @@ func (g *pkgGen) hasMethod(t types.Type, name string, params []types.Type, resul
 	return true
 }
 
-// latestOf resolves a latest, whose fields sample the newest contribution into F's fields of their exported names.
+// latestOf resolves a latest, whose fields sample the newest contribution into F's fields of their names, ignoring case.
 func (g *pkgGen) latestOf(c *contribution, m *marked, fields []*types.Var, fail func(string, ...any) *contribution) *contribution {
 	into, ok := c.into.Underlying().(*types.Struct)
 	if !ok {
@@ -314,11 +313,16 @@ func (g *pkgGen) latestOf(c *contribution, m *marked, fields []*types.Var, fail 
 		}
 		return nil
 	}
+	c.intoName = map[string]string{}
 	for _, f := range fields {
-		ff := intoField(upperFirst(f.Name()))
-		if ff == nil || !types.Identical(ff.Type(), f.Type()) {
+		ff, n := matchField(into, f.Name())
+		switch {
+		case n > 1:
+			return fail("%s has %d fields that field %s matches, ignoring case", g.typeString(c.into), n, f.Name())
+		case ff == nil || !types.Identical(ff.Type(), f.Type()):
 			return fail("%s has no field %s %s to sample field %s into", g.typeString(c.into), upperFirst(f.Name()), g.typeString(f.Type()), f.Name())
 		}
+		c.intoName[f.Name()] = ff.Name()
 	}
 	if count, ok := m.contribution.opts["count"]; ok {
 		if ff := intoField(count); ff == nil || !isInteger(ff.Type()) {
@@ -328,6 +332,19 @@ func (g *pkgGen) latestOf(c *contribution, m *marked, fields []*types.Var, fail 
 	}
 	c.sampled = fields
 	return c
+}
+
+// matchField returns the field of st whose name is name, ignoring case, so that a field id matches Id and ID, and how
+// many match.
+func matchField(st *types.Struct, name string) (*types.Var, int) {
+	var match *types.Var
+	n := 0
+	for i := range st.NumFields() {
+		if f := st.Field(i); strings.EqualFold(f.Name(), name) {
+			match, n = f, n+1
+		}
+	}
+	return match, n
 }
 
 // orderedFields reports whether t is ordered, or a struct of ordered fields.
@@ -454,7 +471,7 @@ func (g *pkgGen) writeKeyedEqual(w *bytes.Buffer, m *marked) {
 func (g *pkgGen) writeLatest(w *bytes.Buffer, t, f string, c *contribution) {
 	id := c.tiebreak.Name()
 	idType := g.typeString(c.tiebreak.Type())
-	fID := "f." + upperFirst(id)
+	fID := "f." + c.intoName[id]
 	fmt.Fprintf(w, "// Update returns f with x in place of prev: the sample is the newest contribution seen, by %s and then\n", c.by.Name())
 	fmt.Fprintf(w, "// %s, and is kept until a contribution at least as new replaces it, so the removal of the sampled one\n", id)
 	if c.count != "" {
@@ -471,7 +488,7 @@ func (g *pkgGen) writeLatest(w *bytes.Buffer, t, f string, c *contribution) {
 	}
 	var dsts, srcs []string
 	for _, field := range c.sampled {
-		dsts = append(dsts, "f."+upperFirst(field.Name()))
+		dsts = append(dsts, "f."+c.intoName[field.Name()])
 		srcs = append(srcs, "x."+field.Name())
 	}
 	fmt.Fprintf(w, "\tif x.%s != none && (%s == none || %s) {\n\t\t%s = %s\n\t}\n\treturn f\n}\n\n",
@@ -483,12 +500,12 @@ func (g *pkgGen) writeLatest(w *bytes.Buffer, t, f string, c *contribution) {
 // newer returns whether x is at least as new as f's sample: later by by, or as late and at least as great by
 // tiebreak, field by field.
 func (g *pkgGen) newer(c *contribution) string {
-	by, fBy := "x."+c.by.Name(), "f."+upperFirst(c.by.Name())
+	by, fBy := "x."+c.by.Name(), "f."+c.intoName[c.by.Name()]
 	later, same := by+" > "+fBy, by+" == "+fBy
 	if isNamed(c.by.Type(), timePath, "Time") {
 		later, same = by+".After("+fBy+")", by+".Equal("+fBy+")"
 	}
-	tb, fTB := "x."+c.tiebreak.Name(), "f."+upperFirst(c.tiebreak.Name())
+	tb, fTB := "x."+c.tiebreak.Name(), "f."+c.intoName[c.tiebreak.Name()]
 	var ge string
 	if st, ok := c.tiebreak.Type().Underlying().(*types.Struct); ok && !isOrdered(c.tiebreak.Type()) {
 		for i := st.NumFields() - 1; i >= 0; i-- {

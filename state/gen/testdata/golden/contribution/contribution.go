@@ -118,6 +118,32 @@ type Newest struct {
 	Revision int64
 }
 
+// Revision is a sample whose fields are initialisms, ID, which a field id samples into.
+type Revision struct {
+	ID       string
+	Revision int64
+}
+
+// revisionByID samples into Revision's ID, matching its field id case-insensitively.
+//
+// +state:contribution=latest,into=Revision,by=revision,tiebreak=id
+type revisionByID struct {
+	id       string
+	revision int64
+}
+
+// IDCounts is a sum's target whose field is an initialism.
+type IDCounts struct {
+	IDs int
+}
+
+// idCount adds its field ids to IDCounts' IDs.
+//
+// +state:contribution=sum,into=IDCounts
+type idCount struct {
+	ids int
+}
+
 // newestRevision samples the highest revision, without a count.
 //
 // +state:contribution=latest,into=Newest,by=revision,tiebreak=name

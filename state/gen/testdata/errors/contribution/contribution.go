@@ -152,6 +152,25 @@ type LatestCount struct {
 	at   int64
 }
 
+// Ambiguous has two fields a field named name matches, ignoring case.
+type Ambiguous struct {
+	Name string
+	NAME string
+	At   int64
+}
+
+// +state:contribution=latest,into=Ambiguous,by=at,tiebreak=name
+type LatestAmbiguous struct {
+	name string
+	at   int64
+}
+
+// +state:contribution=sum,into=Ambiguous
+type SumAmbiguous struct {
+	at   int64
+	name int
+}
+
 // +state:contribution=latest,into=int,by=at,tiebreak=name
 type LatestNotStruct struct {
 	name string

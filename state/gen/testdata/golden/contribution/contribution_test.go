@@ -243,6 +243,16 @@ func TestLatestEquivalence(t *testing.T) {
 	}
 }
 
+// TestInitialisms checks a field samples and adds into F's field of its name in another case.
+func TestInitialisms(t *testing.T) {
+	if f := (revisionByID{id: "a", revision: 3}).Update(Revision{}, revisionByID{}); f != (Revision{ID: "a", Revision: 3}) {
+		t.Errorf("got %+v", f)
+	}
+	if f := (idCount{ids: 2}).Update(IDCounts{IDs: 1}, idCount{}); f.IDs != 3 {
+		t.Errorf("got %+v", f)
+	}
+}
+
 // TestNewest checks a latest without a count keeps its sample on removal.
 func TestNewest(t *testing.T) {
 	var f Newest

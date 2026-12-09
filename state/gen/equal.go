@@ -46,7 +46,17 @@ func (g *pkgGen) compare(t types.Type) (comparison, error) {
 		return comparison{cost: costMethod, expr: func(a, b string) string { return a + ".Equal(" + b + ")" }}, nil
 	}
 	switch u := t.Underlying().(type) {
-	case *types.Pointer, *types.Chan:
+	case *types.Pointer:
+		// A pointer to a comparable value other than a struct, such as an *int, compares by what it points to: two nil
+		// pointers are equal, and one nil is unequal. A pointer to a struct, or to a value that isn't comparable,
+		// compares by identity.
+		if _, isStruct := u.Elem().Underlying().(*types.Struct); !isStruct && types.Comparable(u.Elem()) {
+			return comparison{cost: costWord, expr: func(a, b string) string {
+				return fmt.Sprintf("(%s == %s || %s != nil && %s != nil && *%s == *%s)", a, b, a, b, a, b)
+			}}, nil
+		}
+		return operator(costWord), nil
+	case *types.Chan:
 		return operator(costWord), nil
 	case *types.Basic:
 		return operator(costWord), nil
