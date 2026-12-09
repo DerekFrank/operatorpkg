@@ -29,8 +29,16 @@ import (
 
 // LabelIndex holds a store's entries by their labels, for label selectors: the postings of each label key, and of each
 // key=value, kept only for the label keys some selector references, and maintained on every write that relabels an
-// entry. Make one with LabelIndexOn.
+// entry. It's a description, which holds no entries, as an Index is: make one with LabelIndexOn, and build it into any
+// number of stores with WithIndex.
 type LabelIndex[K comparable, O, D any] struct {
+	// _ gives each LabelIndex an address of its own, which its Terms name.
+	_ byte
+}
+
+// labelState is a LabelIndex built into one store.
+type labelState[K comparable, O, D any] struct {
+	index    *LabelIndex[K, O, D]
 	s        *core[K, O, D]
 	labelsOf func(K, Entry[O, D]) map[string]string
 	// labels are each existing entry's labels, the entry's own, read-only, under the store's lock.
@@ -55,26 +63,36 @@ type everyEntry struct{}
 // LabelIndexOn is an index of an object store's entries by their objects' labels, GetLabels, which it reads and never
 // changes, for MatchingLabels. It's unbound, as IndexOn is: WithIndex builds it into one store of K, O and D, whose O
 // has GetLabels, or panics. It reads the labels under the store's lock on every write, as an Index's values do.
-func LabelIndexOn[K comparable, O, D any]() *LabelIndex[K, O, D] {
-	return &LabelIndex[K, O, D]{labels: map[K]map[string]string{}, watched: map[string]int{},
-		byKey: map[string]map[K]struct{}{}, byPair: map[labelPair]map[K]struct{}{}}
-}
+func LabelIndexOn[K comparable, O, D any]() *LabelIndex[K, O, D] { return &LabelIndex[K, O, D]{} }
 
 // labeled is an object with labels, as every API object is.
 type labeled interface{ GetLabels() map[string]string }
 
 // bindLocked builds the index into c, a store being built, which holds no entry yet.
 func (x *LabelIndex[K, O, D]) bindLocked(c *core[K, O, D]) {
-	if x.s != nil {
-		panic(fmt.Sprintf("WithIndex of a LabelIndex of %s built into a store already", reflect.TypeFor[O]()))
+	if _, ok := c.indexStates[x]; ok {
+		panic(fmt.Sprintf("WithIndex of one LabelIndex of %s twice into a store", reflect.TypeFor[O]()))
 	}
 	if !reflect.TypeFor[O]().Implements(reflect.TypeFor[labeled]()) {
 		panic(fmt.Sprintf("WithIndex of a LabelIndex of %s, which has no GetLabels", reflect.TypeFor[O]()))
 	}
-	x.s = c
-	x.labelsOf = func(_ K, e Entry[O, D]) map[string]string { return any(e.Object).(labeled).GetLabels() }
-	c.indexes = append(slices.Clip(c.indexes), x)
+	st := &labelState[K, O, D]{index: x, s: c, labels: map[K]map[string]string{}, watched: map[string]int{},
+		byKey: map[string]map[K]struct{}{}, byPair: map[labelPair]map[K]struct{}{},
+		labelsOf: func(_ K, e Entry[O, D]) map[string]string { return any(e.Object).(labeled).GetLabels() }}
+	c.indexStates[x] = st
+	c.indexes = append(slices.Clip(c.indexes), st)
 }
+
+// in returns the index's state in the store a Lookup reads, and panics if WithIndex didn't build it into it.
+func (x *LabelIndex[K, O, D]) in(l Lookup[K]) *labelState[K, O, D] {
+	st, ok := l.c.stateLocked(x).(*labelState[K, O, D])
+	if !ok {
+		panic(fmt.Sprintf("a LabelIndex of %s read of a store WithIndex didn't build it into", reflect.TypeFor[O]()))
+	}
+	return st
+}
+
+func (x *labelState[K, O, D]) descriptor() any { return x.index }
 
 // LabelKeyTerm is the Term of the entries with label key, of any value.
 func (x *LabelIndex[K, O, D]) LabelKeyTerm(key string) Term {
@@ -89,7 +107,7 @@ func (x *LabelIndex[K, O, D]) LabelTerm(key, value string) Term {
 // EveryTerm is the Term of every entry, which an entry appearing or going touches.
 func (x *LabelIndex[K, O, D]) EveryTerm() Term { return Term{Index: x, Value: everyEntry{}} }
 
-func (x *LabelIndex[K, O, D]) updateLocked(key K, next *slot[O, D], touched *[]Term) {
+func (x *labelState[K, O, D]) updateLocked(key K, next *slot[O, D], touched *[]Term) {
 	prev, had := x.labels[key]
 	var cur map[string]string
 	if next.exists {
@@ -100,7 +118,7 @@ func (x *LabelIndex[K, O, D]) updateLocked(key K, next *slot[O, D], touched *[]T
 		return
 	}
 	if touched != nil && had != next.exists {
-		*touched = append(*touched, x.EveryTerm())
+		*touched = append(*touched, x.index.EveryTerm())
 	}
 	for k := range x.watched {
 		pv, pok := prev[k]
@@ -115,12 +133,12 @@ func (x *LabelIndex[K, O, D]) updateLocked(key K, next *slot[O, D], touched *[]T
 			x.addLocked(k, nv, key)
 		}
 		if touched != nil {
-			*touched = append(*touched, x.LabelKeyTerm(k))
+			*touched = append(*touched, x.index.LabelKeyTerm(k))
 			if pok {
-				*touched = append(*touched, x.LabelTerm(k, pv))
+				*touched = append(*touched, x.index.LabelTerm(k, pv))
 			}
 			if nok {
-				*touched = append(*touched, x.LabelTerm(k, nv))
+				*touched = append(*touched, x.index.LabelTerm(k, nv))
 			}
 		}
 	}
@@ -131,7 +149,7 @@ func (x *LabelIndex[K, O, D]) updateLocked(key K, next *slot[O, D], touched *[]T
 	}
 }
 
-func (x *LabelIndex[K, O, D]) addLocked(k, v string, key K) {
+func (x *labelState[K, O, D]) addLocked(k, v string, key K) {
 	keys, ok := x.byKey[k]
 	if !ok {
 		keys = map[K]struct{}{}
@@ -148,7 +166,7 @@ func (x *LabelIndex[K, O, D]) addLocked(k, v string, key K) {
 }
 
 // removeLocked drops key from k=v, and from k unless it keeps the key under another value.
-func (x *LabelIndex[K, O, D]) removeLocked(k, v string, key K, keeps bool) {
+func (x *labelState[K, O, D]) removeLocked(k, v string, key K, keeps bool) {
 	p := labelPair{Key: k, Value: v}
 	if pairs := x.byPair[p]; pairs != nil {
 		delete(pairs, key)
@@ -169,7 +187,7 @@ func (x *LabelIndex[K, O, D]) removeLocked(k, v string, key K, keeps bool) {
 
 // watchLocked counts a selector Term referencing value's label key, building the key's postings from every entry when
 // it's first watched, and dropping them once no selector references it.
-func (x *LabelIndex[K, O, D]) watchLocked(value any, delta int) {
+func (x *labelState[K, O, D]) watchLocked(value any, delta int) {
 	var k string
 	switch v := value.(type) {
 	case labelKey:
@@ -200,9 +218,7 @@ func (x *LabelIndex[K, O, D]) watchLocked(value any, delta int) {
 	}
 }
 
-func (x *LabelIndex[K, O, D]) owner() any { return x.s }
-
-func (x *LabelIndex[K, O, D]) postingsLocked(value any) iter.Seq[K] {
+func (x *labelState[K, O, D]) postingsLocked(value any) iter.Seq[K] {
 	switch v := value.(type) {
 	case labelKey:
 		return maps.Keys(x.byKey[string(v)])
@@ -213,7 +229,7 @@ func (x *LabelIndex[K, O, D]) postingsLocked(value any) iter.Seq[K] {
 	}
 }
 
-func (x *LabelIndex[K, O, D]) countLocked(value any) int {
+func (x *labelState[K, O, D]) countLocked(value any) int {
 	switch v := value.(type) {
 	case labelKey:
 		return len(x.byKey[string(v)])
@@ -224,7 +240,7 @@ func (x *LabelIndex[K, O, D]) countLocked(value any) int {
 	}
 }
 
-func (x *LabelIndex[K, O, D]) holdsLocked(value any, key K) bool {
+func (x *labelState[K, O, D]) holdsLocked(value any, key K) bool {
 	l, ok := x.labels[key]
 	switch v := value.(type) {
 	case labelKey:
@@ -302,6 +318,7 @@ func (s labelSelector[K, O, D, F]) narrowing(r labels.Requirement) ([]Term, bool
 
 func (s labelSelector[K, O, D, F]) Resolve(l Lookup[K]) iter.Seq[K] {
 	return func(yield func(K) bool) {
+		st := s.idx.in(l)
 		for _, alt := range s.alts {
 			candidates := []Term{s.idx.EveryTerm()}
 			count := l.Count(candidates[0])
@@ -320,7 +337,7 @@ func (s labelSelector[K, O, D, F]) Resolve(l Lookup[K]) iter.Seq[K] {
 			}
 			for _, t := range candidates {
 				for k := range l.Keys(t) {
-					if s.matches(k, alt) && !yield(k) {
+					if s.matches(st, k, alt) && !yield(k) {
 						return
 					}
 				}
@@ -330,18 +347,19 @@ func (s labelSelector[K, O, D, F]) Resolve(l Lookup[K]) iter.Seq[K] {
 }
 
 // matches returns whether key's entry exists, alt matches its labels and the filter keeps it.
-func (s labelSelector[K, O, D, F]) matches(key K, alt labelAlt) bool {
-	l, ok := s.idx.labels[key]
+func (s labelSelector[K, O, D, F]) matches(st *labelState[K, O, D], key K, alt labelAlt) bool {
+	l, ok := st.labels[key]
 	if !ok || !alt.selector.Matches(labels.Set(l)) {
 		return false
 	}
-	sl, _ := s.idx.s.load(key)
+	sl, _ := st.s.load(key)
 	return s.filter.Matches(key, sl.entry)
 }
 
-func (s labelSelector[K, O, D, F]) Matches(_ Lookup[K], key K) bool {
+func (s labelSelector[K, O, D, F]) Matches(l Lookup[K], key K) bool {
+	st := s.idx.in(l)
 	for _, alt := range s.alts {
-		if s.matches(key, alt) {
+		if s.matches(st, key, alt) {
 			return true
 		}
 	}

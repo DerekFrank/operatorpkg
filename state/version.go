@@ -220,6 +220,6 @@ func (v Versioned[F]) Equal(o Versioned[F]) bool { return v.Version == o.Version
 
 // Version returns the version of the field the DerivedField writes in e, as VersionOf does: what a writer that reads the
 // field passes to SetAt.
-func (d *DerivedField[K1, K2, O2, D2, C]) Version(e Entry[O2, D2]) uint64 {
+func (d *derivation[K1, K2, O2, D2, C]) Version(e Entry[O2, D2]) uint64 {
 	return e.versions.of(d.field.slot)
 }

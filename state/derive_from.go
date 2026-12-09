@@ -102,8 +102,8 @@ func (c *committedSlots[K1, O1, D1, T]) store(k K1, v any, exists bool) {
 // key, contribution, field and the subset are pure and cheap and never block or do I/O. The DerivedField is unbound:
 // WithDerived builds it into one store, of K2 and O2, which Go can't infer from the arguments and the caller names, as
 // in DerivedFieldOf[string, *v1.NodePool](...). The store applies source's entries as it's built, and each change of them
-// after source's lock is released, so it can briefly lag source; it's synced once source is. Reserve, ReserveEach, Set, SetAt, Release, Remove and Close take the DerivedField, a
-// hold's value being a contribution, a C.
+// after source's lock is released, so it can briefly lag source; it's synced once source is. A HoldableField's Holds hold on the field it writes, as provisional
+// contributions of its sources, which their real ones cover.
 func DerivedFieldOf[K2 comparable, O2 any, K1 comparable, O1, D1 any, T Equaler[T], D2, F any, C Contribution[F, C], KS KeysOf[K1, T, K2]](
 	source sourceOf[K1, O1, D1, T], key KS, contribution func(K1, T) C, field func(*D2) *F,
 	opts ...DeriveOption) *DerivedField[K1, K2, O2, D2, C] {
@@ -114,9 +114,11 @@ func DerivedFieldOf[K2 comparable, O2 any, K1 comparable, O1, D1 any, T Equaler[
 	if src.entry {
 		how = never
 	}
-	d := &DerivedField[K1, K2, O2, D2, C]{}
-	d.bindTo = func(to *Store[K2, O2, D2]) { derive(d, src, how, to, keyOf, selOf, set, contribution, field, cfg) }
-	return d
+	return &DerivedField[K1, K2, O2, D2, C]{build: func(to *Store[K2, O2, D2]) *derivation[K1, K2, O2, D2, C] {
+		d := &derivation[K1, K2, O2, D2, C]{}
+		derive(d, src, how, to, keyOf, selOf, set, contribution, field, cfg)
+		return d
+	}}
 }
 
 // DeriveFromSelf is DerivedFieldOf of the store it's built into, from the subset subset picks out of each of its entries,
@@ -126,11 +128,11 @@ func DeriveFromSelf[K comparable, O, D any, T Equaler[T], F any, C Contribution[
 	opts ...DeriveOption) *DerivedField[K, K, O, D, C] {
 	cfg := deriveConfigOf[O](opts)
 	keyOf, selOf, set := recordKeys[K, T, K, C](any(key))
-	d := &DerivedField[K, K, O, D, C]{}
-	d.bindTo = func(to *Store[K, O, D]) {
+	return &DerivedField[K, K, O, D, C]{build: func(to *Store[K, O, D]) *derivation[K, K, O, D, C] {
+		d := &derivation[K, K, O, D, C]{}
 		derive(d, SubsetOf(to.Reader, subset), compared, to, keyOf, selOf, set, contribution, field, cfg)
-	}
-	return d
+		return d
+	}}
 }
 
 // sourceOf is what a DerivedFieldOf reads: a Subset of another store's entries, or its Reader, whose subset is the
@@ -143,18 +145,44 @@ func (r Reader[K, O, D]) sourceSubset() *Subset[K, O, D, Entry[O, D]] { return E
 
 func (t *Subset[K, O, D, T]) sourceSubset() *Subset[K, O, D, T] { return t }
 
-// bind builds d into to, as WithDerived does, once.
-func (d *DerivedField[K1, K2, O2, D2, C]) bind(to *Store[K2, O2, D2]) {
-	if !d.built.CompareAndSwap(false, true) {
-		panic(fmt.Sprintf("WithDerived of a DerivedField into %s built into a store already", reflect.TypeFor[D2]()))
-	}
-	d.bindTo(to)
+// DerivedField is how one field of the Derived fields of a store's entries is kept up to date from the subsets of
+// another store's entries, or of its own: what DerivedFieldOf and DeriveFromSelf return, and WithDerived builds into a
+// store. It holds no state of its own, so one DerivedField can be built into any number of stores, each following its
+// source from the moment it's built, though into each only once.
+type DerivedField[K1, K2 comparable, O2, D2, C any] struct {
+	build func(to *Store[K2, O2, D2]) *derivation[K1, K2, O2, D2, C]
 }
 
-// derive builds d into to, from the subsets of src's entries: keyOf or selOf, whichever isn't nil, returns a source's
+// in returns d's state in to, and panics if WithDerived didn't build d into to.
+func (d *DerivedField[K1, K2, O2, D2, C]) in(to *Store[K2, O2, D2]) *derivation[K1, K2, O2, D2, C] {
+	to.s.mu.Lock()
+	e, ok := to.s.derived[d].(*derivation[K1, K2, O2, D2, C])
+	to.s.mu.Unlock()
+	if !ok {
+		panic(fmt.Sprintf("a DerivedField of %s read of a store WithDerived didn't build it into", reflect.TypeFor[D2]()))
+	}
+	return e
+}
+
+// bind builds d into to, as WithDerived does.
+func (d *DerivedField[K1, K2, O2, D2, C]) bind(to *Store[K2, O2, D2]) {
+	c := to.s
+	c.mu.Lock()
+	_, built := c.derived[d]
+	c.mu.Unlock()
+	if built {
+		panic(fmt.Sprintf("WithDerived of one DerivedField into a store of %s twice", reflect.TypeFor[D2]()))
+	}
+	e := d.build(to)
+	c.mu.Lock()
+	c.derived[d] = e
+	c.mu.Unlock()
+}
+
+// derive builds d, a DerivedField's state in to, from the subsets of src's entries: keyOf or selOf, whichever isn't nil, returns a source's
 // record or selector, of its subset, set is whether the record is keyed by a set, and contribution is the record's
 // value. how is how it compares subsets.
-func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contribution[F, C]](d *DerivedField[K1, K2, O2, D2, C],
+func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contribution[F, C]](d *derivation[K1, K2, O2, D2, C],
 	src *Subset[K1, O1, D1, T], how comparing, to *Store[K2, O2, D2], keyOf func(K1, T) record[K2, C],
 	selOf func(K1, T) GenericSelector[K2], set bool, contribution func(K1, T) C, field func(*D2) *F, cfg deriveConfig) {
 	compares := how == compared
@@ -252,6 +280,7 @@ func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contri
 	d.applyFrom = func(k K1) { applySubset(k, true) }
 	d.to.lock()
 	d.field = d.to.fieldLocked(newRegisteredField(field))
+	d.to.writers[d.field.slot] = append(d.to.writers[d.field.slot], d)
 	d.addToTargetLocked()
 	d.to.unlock()
 	// A change of an entry that existed and still does, with its subset equal before and after, is skipped from the change

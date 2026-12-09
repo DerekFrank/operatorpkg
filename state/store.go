@@ -127,6 +127,15 @@ type core[K comparable, O, D any] struct {
 	// version is the store's newest version, under mu: each object the store applies, and each field a commit changes,
 	// takes the next.
 	version uint64
+	// indexStates are the state of each index built into the store, by its Index or LabelIndex, written only as the
+	// store is built, so read without mu.
+	indexStates map[any]any
+	// derived are the state of each DerivedField built into the store, its *derivation, by the DerivedField, under mu.
+	derived map[any]any
+	// writers are the *derivations writing each Derived field, by its slot, in the order they were built, under mu.
+	writers map[int][]any
+	// holds are the slots of the fields a Holds holds on, under mu.
+	holds map[int]bool
 }
 
 // Reader reads a store: Get, List, Synced, and Source, the one way to follow it. pkg/cluster exports Readers, so that a
@@ -139,7 +148,8 @@ type Store[K comparable, O, D any] struct{ Reader[K, O, D] }
 
 func newCore[K comparable, O, D any](clk clock.WithDelayedExecution) *core[K, O, D] {
 	c := &core[K, O, D]{refs: map[K]int{}, sources: map[any]func() bool{}, stops: map[any]func(){}, gones: map[any]func(K){},
-		clock: clk, equal: func(a, b O) bool { return reflect.DeepEqual(a, b) }}
+		clock: clk, equal: func(a, b O) bool { return reflect.DeepEqual(a, b) }, indexStates: map[any]any{}, derived: map[any]any{},
+		writers: map[int][]any{}, holds: map[int]bool{}}
 	c.stops[&c.expiry] = c.stopExpiry
 	return c
 }

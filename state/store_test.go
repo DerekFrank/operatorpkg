@@ -39,7 +39,18 @@ import (
 type poolFields struct {
 	poolUsage
 	Reserved int
+	Backoff  backoff
 }
+
+// backoff is a NodePool's drift back-off, a held-only field: its own contribution, which only what's Set sets.
+type backoff struct{ Level int }
+
+func (b backoff) Update(backoff, backoff) backoff { return b }
+func (b backoff) Equal(o backoff) bool            { return b == o }
+func (b backoff) Covers(backoff) bool             { return false }
+
+// backoffField is the HoldableField of each NodePool's back-off.
+var backoffField = HoldableField[string, string, poolFields, backoff]{FieldOf(func(f *poolFields) *backoff { return &f.Backoff })}
 
 // poolUsage is the field of a NodePool's fields its NodeClaims' usage contributes to.
 type poolUsage struct {
@@ -102,14 +113,15 @@ func newPools(opts ...StoreOption) *pools {
 
 // newStores returns an object store of NodeClaims, and a synthetic store of their usage of each NodePool derived from
 // it, built with opts too.
-func newStores(opts ...StoreOption) (*nodeClaimStore, *pools, *DerivedField[types.NamespacedName, string, string, poolFields, usage]) {
+func newStores(opts ...StoreOption) (*nodeClaimStore, *pools, *derivation[types.NamespacedName, string, string, poolFields, usage]) {
 	nodeClaims := newNodeClaims()
 	d := DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, usageOf, usageField)
-	return nodeClaims, newPools(append(opts, WithDerived(d))...), d
+	s := newPools(append(opts, WithDerived(d))...)
+	return nodeClaims, s, d.in(s)
 }
 
 // sourcesOf returns the keys of the sources that contribute to key, from the DerivedField's records.
-func sourcesOf[K1, K2 comparable, O2, D2, C any](d *DerivedField[K1, K2, O2, D2, C], key K2) []K1 {
+func sourcesOf[K1, K2 comparable, O2, D2, C any](d *derivation[K1, K2, O2, D2, C], key K2) []K1 {
 	d.to.lock()
 	defer d.to.unlock()
 	var sources []K1
@@ -287,12 +299,20 @@ var _ = ginkgo.Describe("Store", func() {
 		defer mu.Unlock()
 		Expect(changed).To(Equal([]string{"x", "x", "x"}), "want x for each NodeClaim the source held and x for the removal")
 	})
-	ginkgo.It("should panic on a DerivedField built into a second store, or one of other types", func() {
+	ginkgo.It("should build one DerivedField into any number of stores, each its own, and panic on one built twice into a store, or of other types", func() {
 		nodeClaims := newNodeClaims()
 		d := DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, usageOf, usageField)
-		Expect(func() { d.Release(types.NamespacedName{Name: "a"}) }).To(PanicWith(ContainSubstring("before WithDerived built it")))
-		newPools(WithDerived(d))
-		Expect(func() { newPools(WithDerived(d)) }).To(PanicWith(ContainSubstring("built into a store already")))
+		first, second := newPools(WithDerived(d)), newPools(WithDerived(d))
+		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
+		Expect(fields(first, "x")).To(cpuAndCount(2, 1))
+		Expect(fields(second, "x")).To(cpuAndCount(2, 1))
+		_, _, ok := d.in(first).Reserve(types.NamespacedName{Name: "h"}, []string{"x"}, func(usage, bool) usage { return usage{CPU: 1, Count: 1} },
+			time.Minute, nil, func(string, Entry[string, poolFields]) bool { return true })
+		Expect(ok).To(BeTrue())
+		Expect(fields(first, "x")).To(cpuAndCount(3, 2), "the store holding")
+		Expect(fields(second, "x")).To(cpuAndCount(2, 1), "a store the hold isn't in")
+		Expect(func() { d.in(newPools()) }).To(PanicWith(ContainSubstring("didn't build it into")))
+		Expect(func() { newPools(WithDerived(d), WithDerived(d)) }).To(PanicWith(ContainSubstring("twice")))
 		Expect(func() { NewStore[string, int, poolFields](WithDerived(d)) }).To(PanicWith(ContainSubstring("doesn't configure a store")))
 	})
 	ginkgo.It("should hold an entry while it's fed or contributed to", func() {
@@ -432,7 +452,8 @@ var _ = ginkgo.Describe("Derive", func() {
 			derived, removed = append(derived, WithDerived(d)), append(removed, d)
 		}
 		s := newPools(derived...)
-		for _, d := range removed {
+		for _, df := range removed {
+			d := df.in(s)
 			_, _, ok := d.Reserve(types.NamespacedName{Name: "h"}, []string{"x"}, func(usage, bool) usage { return usage{CPU: 1, Count: 1} },
 				time.Minute, nil, func(string, Entry[string, poolFields]) bool { return true })
 			Expect(ok).To(BeTrue())
@@ -466,8 +487,9 @@ var _ = ginkgo.Describe("Close", func() {
 	ginkgo.It("should stop following the source, the Derives into the store and its timers, and leave its entries", func() {
 		clk := clock.NewFakeClock(time.Now())
 		nodeClaims := objectStore[types.NamespacedName, *corev1.Node, struct{}](WithClock(clk))
-		derivation := DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, usageOf, usageField)
-		s := NewStore[string, string, poolFields](WithClock(clk), WithDerived(derivation))
+		df := DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, usageOf, usageField)
+		s := NewStore[string, string, poolFields](WithClock(clk), WithDerived(df))
+		derivation := df.in(s)
 		hold := func() {
 			ginkgo.GinkgoHelper()
 			_, _, ok := derivation.Reserve(types.NamespacedName{Name: "h"}, []string{"x"}, func(usage, bool) usage { return usage{CPU: 1, Count: 1} },
@@ -561,10 +583,10 @@ var _ = ginkgo.Describe("Reader", func() {
 		}
 		Expect(names).To(Equal([]string{"b"}), "List with a label selector, want only b")
 
-		for _, e := range pool.List("x") {
+		for _, e := range pool.List(nodeClaims.Reader, "x") {
 			Expect(e.Object).ToNot(BeIdenticalTo(held.Object), "an Index's List, want a copy")
 		}
-		for _, e := range pool.List("x", client.UnsafeDisableDeepCopy) {
+		for _, e := range pool.List(nodeClaims.Reader, "x", client.UnsafeDisableDeepCopy) {
 			Expect(e.Object).To(BeIdenticalTo(held.Object), "an Index's List with UnsafeDisableDeepCopy copied")
 		}
 	})

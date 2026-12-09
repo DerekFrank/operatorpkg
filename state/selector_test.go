@@ -252,8 +252,8 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 				Expect(usageAt(targets, name).CPU).To(Equal(want), "after step %d, target %s naming %v", i, name, named)
 			}
 			for v := range srcs {
-				Expect(sameSet(d.slots[v].real.keys, mounts.lookup(v))).To(BeTrue(), "%s's record shares its index's keys, after step %d", v, i)
-				Expect(d.selected.pos).NotTo(HaveKey(v), "%s's record keeps no positions", v)
+				Expect(sameSet(d.in(targets).slots[v].real.keys, mounts.in(targets.s).lookup(v))).To(BeTrue(), "%s's record shares its index's keys, after step %d", v, i)
+				Expect(d.in(targets).selected.pos).NotTo(HaveKey(v), "%s's record keeps no positions", v)
 			}
 		}
 	})
@@ -355,15 +355,15 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 		put(targets, target("n", 1, "zone=a,arch=amd64"))
 		sources.Feed("ds", selecting{Selectors: []string{"zone=a"}, CPU: 1})
 		targets.s.lock()
-		Expect(idx.watched).To(Equal(map[string]int{"zone": 1}))
-		Expect(idx.byPair).To(HaveKey(labelPair{Key: "zone", Value: "a"}))
-		Expect(idx.byPair).NotTo(HaveKey(labelPair{Key: "arch", Value: "amd64"}))
+		Expect(idx.in(Lookup[string]{targets.s}).watched).To(Equal(map[string]int{"zone": 1}))
+		Expect(idx.in(Lookup[string]{targets.s}).byPair).To(HaveKey(labelPair{Key: "zone", Value: "a"}))
+		Expect(idx.in(Lookup[string]{targets.s}).byPair).NotTo(HaveKey(labelPair{Key: "arch", Value: "amd64"}))
 		targets.s.unlock()
-		d.Remove()
+		d.in(targets).Remove()
 		targets.s.lock()
-		Expect(idx.watched).To(BeEmpty())
-		Expect(idx.byPair).To(BeEmpty())
-		Expect(idx.byKey).To(BeEmpty())
+		Expect(idx.in(Lookup[string]{targets.s}).watched).To(BeEmpty())
+		Expect(idx.in(Lookup[string]{targets.s}).byPair).To(BeEmpty())
+		Expect(idx.in(Lookup[string]{targets.s}).byKey).To(BeEmpty())
 		targets.s.unlock()
 		Expect(usageAt(targets, "n")).To(Equal(poolUsage{}), "a removed DerivedField leaves nothing")
 	})
@@ -380,7 +380,7 @@ var _ = ginkgo.Describe("GenericSelector holds", func() {
 		put(targets, target("a", 1, "zone=a"))
 		put(targets, target("b", 1, "zone=b"))
 		sources.Feed("nc", selecting{Selectors: []string{"zone=a"}, CPU: 1})
-		_, _, ok := d.Reserve("nc", []string{"a"}, func(launchUsage, bool) launchUsage { return launchUsage{usage: usage{CPU: 8, Count: 1}} }, 0, nil, admitAll)
+		_, _, ok := d.in(targets).Reserve("nc", []string{"a"}, func(launchUsage, bool) launchUsage { return launchUsage{usage: usage{CPU: 8, Count: 1}} }, 0, nil, admitAll)
 		Expect(ok).To(BeTrue())
 		Expect([]int64{usageAt(targets, "a").CPU, usageAt(targets, "b").CPU}).To(Equal([]int64{8, 0}), "the hold counts in place of the real 1")
 		sources.Feed("nc", selecting{Selectors: []string{"zone=b"}, CPU: 1})
@@ -400,7 +400,7 @@ var _ = ginkgo.Describe("GenericSelector holds", func() {
 		put(targets, target("b", 1, "zone=b"))
 		sources.Feed("nc", selecting{Selectors: []string{"zone=a"}, CPU: 1})
 		admitted := map[string]int{}
-		_, _, ok := d.Reserve("nc", []string{"a"}, func(launchUsage, bool) launchUsage { return launchUsage{usage: usage{CPU: 8, Count: 1}} }, 0, nil,
+		_, _, ok := d.in(targets).Reserve("nc", []string{"a"}, func(launchUsage, bool) launchUsage { return launchUsage{usage: usage{CPU: 8, Count: 1}} }, 0, nil,
 			func(k string, _ targetEntry) bool { admitted[k]++; return k == "a" })
 		Expect(ok).To(BeTrue())
 		sources.Feed("nc", selecting{Selectors: []string{"zone=b"}, CPU: 1})
@@ -415,7 +415,7 @@ var _ = ginkgo.Describe("GenericSelector holds", func() {
 		})
 		put(targets, target("a", 1, "zone=a"))
 		put(targets, target("b", 1, "zone=b"))
-		_, _, ok := d.Reserve("planned", []string{"a"}, func(launchUsage, bool) launchUsage { return launchUsage{usage: usage{CPU: 8, Count: 1}} }, 0, nil, admitAll)
+		_, _, ok := d.in(targets).Reserve("planned", []string{"a"}, func(launchUsage, bool) launchUsage { return launchUsage{usage: usage{CPU: 8, Count: 1}} }, 0, nil, admitAll)
 		Expect(ok).To(BeTrue())
 		put(targets, target("b", 2, "zone=a"))
 		Expect([]int64{usageAt(targets, "a").CPU, usageAt(targets, "b").CPU}).To(Equal([]int64{8, 0}), "a planned hold keeps Reserve's keys")

@@ -29,10 +29,20 @@ import (
 )
 
 // Index relates each value of type V that an entry of a store returns to the keys of the entries that return it, such
-// as the pods that mount each PVC. Make one with IndexOn, IndexOnSubset or OrderedIndexOn, and build it into its store
-// with WithIndex.
+// as the pods that mount each PVC. It's a description, which holds no entries: make one with IndexOn, IndexOnSubset or
+// OrderedIndexOn, as a package-level value, build it into any number of stores with WithIndex, and read it with the
+// store, as in ByNodePool.List(store, v).
 type Index[K comparable, O, D any, V comparable] struct {
-	s *core[K, O, D]
+	// newValues returns the values of an index built into one store, and what it forgets of a key that stops existing.
+	newValues func() (values func(K, Entry[O, D]) ([]V, bool), forget func(K))
+	// cmp orders each value's keys, for an index from OrderedIndexOn, and is nil for one whose keys are unordered.
+	cmp func(a, b K) int
+}
+
+// indexState is an Index built into one store.
+type indexState[K comparable, O, D any, V comparable] struct {
+	index *Index[K, O, D, V]
+	s     *core[K, O, D]
 	// values returns an entry's values, and false, with no values, for one whose values can't have moved since they were
 	// last computed: an index from IndexOnSubset's, whose subset is equal to the one they were computed from.
 	values func(K, Entry[O, D]) ([]V, bool)
@@ -49,8 +59,10 @@ type Index[K comparable, O, D any, V comparable] struct {
 	cmp func(a, b K) int
 }
 
-// indexer is an Index of a store, whatever its value type, which the store keeps under its lock.
+// indexer is an index built into a store, whatever its value type, which the store keeps under its lock.
 type indexer[K comparable, O, D any] interface {
+	// descriptor is the Index or LabelIndex the index is of, the Index of its Terms.
+	descriptor() any
 	// updateLocked moves key to next's values, and appends to touched, unless it's nil, the Term of each value key moved
 	// into or out of.
 	updateLocked(key K, next *slot[O, D], touched *[]Term)
@@ -63,7 +75,7 @@ type indexer[K comparable, O, D any] interface {
 // under each of its values, and one that stops existing leaves every value. values runs under the store's lock, so
 // it's pure, cheap and never blocks; it may return a value more than once.
 func IndexOn[K comparable, O, D any, V comparable](values func(K, Entry[O, D]) []V) *Index[K, O, D, V] {
-	return newIndex(entryValues(values), nil, nil)
+	return &Index[K, O, D, V]{newValues: func() (func(K, Entry[O, D]) ([]V, bool), func(K)) { return entryValues(values), nil }}
 }
 
 // IndexOnSubset is IndexOn of the subset fn picks out of each entry: values sees only the subset, and runs only when an
@@ -72,22 +84,24 @@ func IndexOn[K comparable, O, D any, V comparable](values func(K, Entry[O, D]) [
 // index, as a DerivedField recomputes nothing. The index keeps each entry's subset, under the store's lock, until the
 // entry stops existing.
 func IndexOnSubset[K comparable, O, D any, T Equaler[T], V comparable](fn func(K, Entry[O, D]) T, values func(K, T) []V) *Index[K, O, D, V] {
-	subsets := map[K]T{} // under the store's lock
-	return newIndex(func(k K, e Entry[O, D]) ([]V, bool) {
-		t := fn(k, e)
-		if prev, ok := subsets[k]; ok && prev.Equal(t) {
-			return nil, false
-		}
-		subsets[k] = t
-		return values(k, t), true
-	}, func(k K) { delete(subsets, k) }, nil)
+	return &Index[K, O, D, V]{newValues: func() (func(K, Entry[O, D]) ([]V, bool), func(K)) {
+		subsets := map[K]T{} // under the store's lock
+		return func(k K, e Entry[O, D]) ([]V, bool) {
+			t := fn(k, e)
+			if prev, ok := subsets[k]; ok && prev.Equal(t) {
+				return nil, false
+			}
+			subsets[k] = t
+			return values(k, t), true
+		}, func(k K) { delete(subsets, k) }
+	}}
 }
 
 // OrderedIndexOn is IndexOn whose List returns each value's entries ordered by their keys, by cmp, such as a
 // NodeClass's instance types by name: each write that moves a key into a value inserts it in order, which costs what
 // IndexOn's append does, so a reader that wants the order doesn't sort on every read.
 func OrderedIndexOn[K comparable, O, D any, V comparable](values func(K, Entry[O, D]) []V, cmp func(a, b K) int) *Index[K, O, D, V] {
-	return newIndex(entryValues(values), nil, cmp)
+	return &Index[K, O, D, V]{newValues: func() (func(K, Entry[O, D]) ([]V, bool), func(K)) { return entryValues(values), nil }, cmp: cmp}
 }
 
 // entryValues is the values of an index of whole entries, which runs on every change of one.
@@ -95,37 +109,39 @@ func entryValues[K comparable, O, D any, V comparable](values func(K, Entry[O, D
 	return func(k K, e Entry[O, D]) ([]V, bool) { return values(k, e), true }
 }
 
-func newIndex[K comparable, O, D any, V comparable](values func(K, Entry[O, D]) ([]V, bool), forget func(K), cmp func(a, b K) int) *Index[K, O, D, V] {
-	return &Index[K, O, D, V]{values: values, forget: forget, of: map[K][]V{}, cmp: cmp}
-}
-
 // bindLocked builds the index into c, a store being built, which holds no entry yet.
 func (x *Index[K, O, D, V]) bindLocked(c *core[K, O, D]) {
-	if x.s != nil {
-		panic(fmt.Sprintf("WithIndex of an Index of %s built into a store already", reflect.TypeFor[O]()))
+	if _, ok := c.indexStates[x]; ok {
+		panic(fmt.Sprintf("WithIndex of one Index of %s twice into a store", reflect.TypeFor[O]()))
 	}
-	x.s = c
-	c.indexes = append(slices.Clip(c.indexes), x)
+	values, forget := x.newValues()
+	st := &indexState[K, O, D, V]{index: x, s: c, values: values, forget: forget, of: map[K][]V{}, cmp: x.cmp}
+	c.indexStates[x] = st
+	c.indexes = append(slices.Clip(c.indexes), st)
 }
 
-// store returns the store the index is built into, and panics if it's built into none.
-func (x *Index[K, O, D, V]) store() *core[K, O, D] {
-	if x.s == nil {
-		panic(fmt.Sprintf("an Index of %s read before WithIndex built it into a store", reflect.TypeFor[O]()))
+// in returns the index's state in c, and panics if WithIndex didn't build it into c. A store's indexes are built
+// before it's shared, so this reads without the lock.
+func (x *Index[K, O, D, V]) in(c *core[K, O, D]) *indexState[K, O, D, V] {
+	st, ok := c.indexStates[x].(*indexState[K, O, D, V])
+	if !ok {
+		panic(fmt.Sprintf("an Index of %s read of a store WithIndex didn't build it into", reflect.TypeFor[O]()))
 	}
-	return x.s
+	return st
 }
 
-// List returns the entries that exist and that return v, in no particular order, or ordered by key for an index from
+func (x *indexState[K, O, D, V]) descriptor() any { return x.index }
+
+// List returns the entries of store that exist and that return v, in no particular order, or ordered by key for an index from
 // OrderedIndexOn, such as the pods bound to a Node:
 // matching a field is the index's List, where the client's would take client.MatchingFields. It reads v's keys without
 // a lock, then Gets each, so it skips a key whose entry has since gone, and each entry is from one moment, as
 // Reader.List's are; an entry that changed since the keys were read may no longer return v, so a reader re-checks it.
 // It takes the options listOptionsOf parses, and copies each entry as Reader.List does.
-func (x *Index[K, O, D, V]) List(v V, opts ...client.ListOption) iter.Seq2[K, Entry[O, D]] {
+func (x *Index[K, O, D, V]) List(store Reader[K, O, D], v V, opts ...client.ListOption) iter.Seq2[K, Entry[O, D]] {
 	o := listOptionsOf[O](opts)
-	r := Reader[K, O, D]{x.store()}
-	keys, _ := x.keys.Load(v)
+	r := Reader[K, O, D]{store.s}
+	keys, _ := x.in(store.s).keys.Load(v)
 	ks, _ := keys.(*indexKeys[K])
 	return func(yield func(K, Entry[O, D]) bool) {
 		for k := range ks.list() {
@@ -193,7 +209,7 @@ func (o listOptions) matches(obj any) bool {
 }
 
 // lookup returns v's keys.
-func (x *Index[K, O, D, V]) lookup(v V) keySet[K] {
+func (x *indexState[K, O, D, V]) lookup(v V) keySet[K] {
 	keys, _ := x.keys.Load(v)
 	if ks, ok := keys.(*indexKeys[K]); ok {
 		return ks.set
@@ -216,7 +232,7 @@ func (c *core[K, O, D]) indexLocked(key K, cur, next *slot[O, D]) []Term {
 		touched = append(touched, Term{Index: c, Value: key})
 	}
 	for _, x := range c.indexes {
-		if c.watched[x] > 0 {
+		if c.watched[x.descriptor()] > 0 {
 			x.updateLocked(key, next, &touched)
 		} else {
 			x.updateLocked(key, next, nil)
@@ -226,7 +242,7 @@ func (c *core[K, O, D]) indexLocked(key K, cur, next *slot[O, D]) []Term {
 }
 
 // updateLocked moves key from the values it's indexed under to next's: none if next's entry doesn't exist.
-func (x *Index[K, O, D, V]) updateLocked(key K, next *slot[O, D], touched *[]Term) {
+func (x *indexState[K, O, D, V]) updateLocked(key K, next *slot[O, D], touched *[]Term) {
 	var values []V
 	switch {
 	case next.exists:
@@ -255,12 +271,12 @@ func (x *Index[K, O, D, V]) updateLocked(key K, next *slot[O, D], touched *[]Ter
 		x.addLocked(v, key)
 	}
 	if touched != nil && len(removed)+len(added) != 0 {
-		*touched = append(*touched, Term{Index: x, Value: anyValue{}})
+		*touched = append(*touched, Term{Index: x.index, Value: anyValue{}})
 		for _, v := range removed {
-			*touched = append(*touched, Term{Index: x, Value: v})
+			*touched = append(*touched, Term{Index: x.index, Value: v})
 		}
 		for _, v := range added {
-			*touched = append(*touched, Term{Index: x, Value: v})
+			*touched = append(*touched, Term{Index: x.index, Value: v})
 		}
 	}
 	if len(values) == 0 {
@@ -270,11 +286,11 @@ func (x *Index[K, O, D, V]) updateLocked(key K, next *slot[O, D], touched *[]Ter
 	}
 }
 
-func (x *Index[K, O, D, V]) addLocked(v V, key K) {
+func (x *indexState[K, O, D, V]) addLocked(v V, key K) {
 	x.keys.Store(v, &indexKeys[K]{set: x.lookup(v).with(key, x.cmp, &x.seq)})
 }
 
-func (x *Index[K, O, D, V]) removeLocked(v V, key K) {
+func (x *indexState[K, O, D, V]) removeLocked(v V, key K) {
 	keys, held := x.lookup(v).without(key)
 	switch {
 	case !held:

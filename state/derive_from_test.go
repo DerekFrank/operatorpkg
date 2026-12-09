@@ -188,7 +188,7 @@ var _ = ginkgo.Describe("DeriveFrom", func() {
 		v.pods.Feed(pod("a"), testPod{Node: "n", PVCs: []string{"x"}})
 		v.pods.Feed(pod("a"), testPod{Node: "n", PVCs: []string{"x", "x"}})
 		work := v.work(pod("a"))
-		v.d.apply(pod("a"))
+		v.d.in(v.nodes).apply(pod("a"))
 		Expect(v.work(pod("a"))).To(Equal(work), "recomputed a source whose subsets are those committed")
 
 		// The committed record is the source's slot: another slot, of an equal subset, is unchanged too.
@@ -205,7 +205,7 @@ var _ = ginkgo.Describe("DeriveFrom", func() {
 		put(nodeClaims, nodeClaim("a", "x", 1, "0"))
 		put(nodeClaims, nodeClaim("a", "x", 2, "4"))
 		Expect(computes.Load()).To(Equal(int64(1)), "recomputed a change that leaves the subset equal")
-		d.apply(types.NamespacedName{Name: "a"})
+		d.in(pools).apply(types.NamespacedName{Name: "a"})
 		Expect(computes.Load()).To(Equal(int64(1)), "recomputed a source whose slot isn't the one committed, of an equal subset")
 		put(nodeClaims, nodeClaim("a", "y", 3, "4"))
 		Expect(computes.Load()).To(Equal(int64(2)))
@@ -215,7 +215,7 @@ var _ = ginkgo.Describe("DeriveFrom", func() {
 		// An apply that reads a slot the DeriveFrom's own subscription hasn't applied yet, as a retry or a dep's apply
 		// may: a subscriber ahead of the DeriveFrom's applies it during the change's notify.
 		nodeClaims := newNodeClaims()
-		var d *DerivedField[types.NamespacedName, string, string, poolFields, launchUsage]
+		var d *derivation[types.NamespacedName, string, string, poolFields, launchUsage]
 		var p *pools
 		var seen []map[string]poolFields
 		nodeClaims.subscribe(func(c Change[types.NamespacedName, *corev1.Node, struct{}]) {
@@ -231,7 +231,7 @@ var _ = ginkgo.Describe("DeriveFrom", func() {
 				return launchUsage{usage: usage{Count: 1}}
 			}, usageField)
 		p = newPools(WithDerived(df))
-		d = df
+		d = df.in(p)
 		put(nodeClaims, nodeClaim("a", "x", 1, "0"))
 		put(nodeClaims, nodeClaim("a", "y", 2, "0"))
 		Expect(seen).To(HaveLen(2))
@@ -363,7 +363,7 @@ var _ = ginkgo.Describe("DeriveFrom", func() {
 		v := newSubsetVolumes()
 		v.nodes.Feed("n", "node-n")
 		v.volumes.Feed(pvc("x"), testVolume{Seen: 1})
-		hold, _, ok := v.d.Reserve(pod("a"), []string{"n"}, cpu(4), time.Minute, nil, fitsHold)
+		hold, _, ok := v.d.in(v.nodes).Reserve(pod("a"), []string{"n"}, cpu(4), time.Minute, nil, fitsHold)
 		Expect(ok).To(BeTrue())
 		Expect(fields(v.nodes, "n")).To(cpuAndCount(4, 1), "the hold")
 
@@ -373,14 +373,14 @@ var _ = ginkgo.Describe("DeriveFrom", func() {
 		v.volumes.Feed(pvc("x"), testVolume{Seen: 2})
 		Expect(fields(v.nodes, "n")).To(cpuAndCount(4, 1), "the hold, over changes that leave the subsets equal")
 		held := v.work(pod("a"))
-		v.d.apply(pod("a"))
+		v.d.in(v.nodes).apply(pod("a"))
 		Expect(v.work(pod("a"))).To(Equal([2]int64{held[0] + 1, held[1] + 1}), "skipped the comparison's work for a source that holds")
 		v.volumes.Feed(pvc("x"), testVolume{Size: 3})
 		Expect(fields(v.nodes, "n")).To(cpuAndCount(3, 1), "the real contribution that covers the hold, in its place")
 		hold.Release()
 		Expect(fields(v.nodes, "n")).To(cpuAndCount(3, 1), "after a Release of a hold that ended")
 
-		hold, _, ok = v.d.Reserve(pod("b"), []string{"n"}, cpu(5), time.Minute, nil, fitsHold)
+		hold, _, ok = v.d.in(v.nodes).Reserve(pod("b"), []string{"n"}, cpu(5), time.Minute, nil, fitsHold)
 		Expect(ok).To(BeTrue())
 		Expect(fields(v.nodes, "n")).To(cpuAndCount(8, 2))
 		hold.Release()
@@ -403,7 +403,7 @@ var _ = ginkgo.Describe("DeriveFrom", func() {
 		nodes := newPools(WithDerived(d))
 		nodes.Feed("x", "pool-x")
 		put(nodeClaims, nodeClaim("a", "x", 1, "0"))
-		_, _, ok := d.Reserve(types.NamespacedName{Name: "a"}, []string{"x"}, cpu(4), time.Minute, nil, fitsHold)
+		_, _, ok := d.in(nodes).Reserve(types.NamespacedName{Name: "a"}, []string{"x"}, cpu(4), time.Minute, nil, fitsHold)
 		Expect(ok).To(BeTrue())
 		Expect(fields(nodes, "x")).To(cpuAndCount(4, 1), "the hold")
 		replaced := nodeClaim("a", "x", 2, "0")

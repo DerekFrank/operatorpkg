@@ -19,7 +19,6 @@ package state
 import (
 	"fmt"
 	"iter"
-	"reflect"
 	"slices"
 	"time"
 
@@ -60,7 +59,7 @@ func (s sourceSlot[K2, C]) counted() (record[K2, C], bool) {
 }
 
 // storeSlotLocked stores k's slot, or drops it once it has neither a real record nor a hold.
-func (d *DerivedField[K1, K2, O2, D2, C]) storeSlotLocked(k K1, s sourceSlot[K2, C]) {
+func (d *derivation[K1, K2, O2, D2, C]) storeSlotLocked(k K1, s sourceSlot[K2, C]) {
 	if !s.hasReal && s.held == nil {
 		delete(d.slots, k)
 		return
@@ -69,7 +68,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) storeSlotLocked(k K1, s sourceSlot[K2,
 }
 
 // realLocked returns source's real record, and whether it contributes one.
-func (d *DerivedField[K1, K2, O2, D2, C]) realLocked(source K1) (record[K2, C], bool) {
+func (d *derivation[K1, K2, O2, D2, C]) realLocked(source K1) (record[K2, C], bool) {
 	s := d.slots[source]
 	return s.real, s.hasReal
 }
@@ -119,9 +118,9 @@ func (h *Hold) Release() {
 // with an empty Hold. A Reserve for a source that holds already replaces its hold, all or none, as one move of the
 // field: a decision that narrows or redoes what it holds. One that holds what the hold holds, to the same keys, only
 // moves its expiry to ttl from now, and writes and notifies nothing. A removed DerivedField grants nothing.
-func (d *DerivedField[K1, K2, O2, D2, C]) Reserve(source K1, keys []K2, value func(real C, exists bool) C, ttl time.Duration,
+func (d *derivation[K1, K2, O2, D2, C]) Reserve(source K1, keys []K2, value func(real C, exists bool) C, ttl time.Duration,
 	replacing []K1, admit func(key K2, e Entry[O2, D2]) bool) (*Hold, K2, bool) {
-	store := d.target()
+	store := d.to
 	expires := d.expiresAt(ttl)
 	store.lock()
 	defer store.unlock()
@@ -139,8 +138,8 @@ func (d *DerivedField[K1, K2, O2, D2, C]) Reserve(source K1, keys []K2, value fu
 // source held as it was, and returns the key that refused. A Set for a source that holds already replaces what it
 // holds, and one that holds what it holds, to the same keys, only moves its expiry to ttl from now, writing and
 // notifying nothing.
-func (d *DerivedField[K1, K2, O2, D2, C]) Set(source K1, keys []K2, value C, ttl time.Duration, admit func(key K2, e Entry[O2, D2]) bool) (K2, bool) {
-	store := d.target()
+func (d *derivation[K1, K2, O2, D2, C]) Set(source K1, keys []K2, value C, ttl time.Duration, admit func(key K2, e Entry[O2, D2]) bool) (K2, bool) {
+	store := d.to
 	expires := d.expiresAt(ttl)
 	store.lock()
 	defer store.unlock()
@@ -154,9 +153,9 @@ func (d *DerivedField[K1, K2, O2, D2, C]) Set(source K1, keys []K2, value C, ttl
 // caller rereads the field and decides, whether to recompute its value and SetAt again, or to drop the write, as a
 // write whose effect the other one already made would. Without a conflict, it's Set: one refusal returns the key that
 // refused, and nil.
-func (d *DerivedField[K1, K2, O2, D2, C]) SetAt(version uint64, source K1, keys []K2, value C, ttl time.Duration,
+func (d *derivation[K1, K2, O2, D2, C]) SetAt(version uint64, source K1, keys []K2, value C, ttl time.Duration,
 	admit func(key K2, e Entry[O2, D2]) bool) (K2, bool, error) {
-	store := d.target()
+	store := d.to
 	expires := d.expiresAt(ttl)
 	store.lock()
 	defer store.unlock()
@@ -185,9 +184,9 @@ func (c *Conflict) Error() string {
 // lock, cheaply and without blocking: a decision for several objects at once, such as a static
 // NodePool's replicas, that no other admission interleaves with. admit sees the entries with the holds granted before
 // each counted.
-func (d *DerivedField[K1, K2, O2, D2, C]) ReserveEach(sources iter.Seq[K1], keys []K2, value func(real C, exists bool) C, ttl time.Duration,
+func (d *derivation[K1, K2, O2, D2, C]) ReserveEach(sources iter.Seq[K1], keys []K2, value func(real C, exists bool) C, ttl time.Duration,
 	replacing []K1, admit func(key K2, e Entry[O2, D2]) bool) []*Hold {
-	store := d.target()
+	store := d.to
 	expires := d.expiresAt(ttl)
 	store.lock()
 	defer store.unlock()
@@ -202,16 +201,8 @@ func (d *DerivedField[K1, K2, O2, D2, C]) ReserveEach(sources iter.Seq[K1], keys
 	return holds
 }
 
-// target returns the store d is built into, and panics if it's built into none.
-func (d *DerivedField[K1, K2, O2, D2, C]) target() *core[K2, O2, D2] {
-	if d.to == nil {
-		panic(fmt.Sprintf("a hold of a DerivedField into %s before WithDerived built it into a store", reflect.TypeFor[D2]()))
-	}
-	return d.to
-}
-
 // expiresAt returns when a hold reserved now for ttl expires, or the zero time, never, for a ttl that isn't positive.
-func (d *DerivedField[K1, K2, O2, D2, C]) expiresAt(ttl time.Duration) time.Time {
+func (d *derivation[K1, K2, O2, D2, C]) expiresAt(ttl time.Duration) time.Time {
 	if ttl <= 0 {
 		return time.Time{}
 	}
@@ -221,10 +212,10 @@ func (d *DerivedField[K1, K2, O2, D2, C]) expiresAt(ttl time.Duration) time.Time
 // reserveLocked holds value for source, as Reserve and Set do. A pinned hold is bound to the source object as it is now,
 // or to its absence: it ends once another object, or any for a source that doesn't exist, takes the source's key. An
 // unpinned one, for a source that doesn't exist yet, binds to the first object that appears.
-func (d *DerivedField[K1, K2, O2, D2, C]) reserveLocked(source K1, keys []K2, value func(real C, exists bool) C, expires time.Time,
+func (d *derivation[K1, K2, O2, D2, C]) reserveLocked(source K1, keys []K2, value func(real C, exists bool) C, expires time.Time,
 	replacing []K1, pinned bool, admit func(key K2, e Entry[O2, D2]) bool) (*Hold, K2, bool) {
 	var none K2
-	if d.removed {
+	if d.removed || d.unheld {
 		return nil, none, false
 	}
 	s := d.slots[source]
@@ -290,7 +281,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) reserveLocked(source K1, keys []K2, va
 
 // deadlineLocked schedules held to expire at expires, and returns its deadline, or nil for a hold that never expires:
 // one whose expires is the zero time, or any once the DerivedField stopped.
-func (d *DerivedField[K1, K2, O2, D2, C]) deadlineLocked(source K1, held *provisional[K2, C], expires time.Time) *deadline {
+func (d *derivation[K1, K2, O2, D2, C]) deadlineLocked(source K1, held *provisional[K2, C], expires time.Time) *deadline {
 	if d.stopped || expires.IsZero() {
 		return nil
 	}
@@ -298,7 +289,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) deadlineLocked(source K1, held *provis
 }
 
 // sameRecord returns whether a and b hold one value to the same keys, so that holding b in place of a moves nothing.
-func (d *DerivedField[K1, K2, O2, D2, C]) sameRecord(a, b record[K2, C]) bool {
+func (d *derivation[K1, K2, O2, D2, C]) sameRecord(a, b record[K2, C]) bool {
 	if a.len() != b.len() || !d.equal(a.value, b.value) {
 		return false
 	}
@@ -312,7 +303,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) sameRecord(a, b record[K2, C]) bool {
 
 // targetGoneLocked ends the hold on key of each hold there, once key's object went from the target store, moving the
 // field to what the source counts without it, and ends a hold left with no key.
-func (d *DerivedField[K1, K2, O2, D2, C]) targetGoneLocked(key K2) {
+func (d *derivation[K1, K2, O2, D2, C]) targetGoneLocked(key K2) {
 	for source, s := range d.slots {
 		if s.held == nil || !s.held.record.has(key) {
 			continue
@@ -334,7 +325,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) targetGoneLocked(key K2) {
 }
 
 // recordOf returns a hold's record of v for keys: a set for a DerivedField keyed by one, and the one key otherwise.
-func (d *DerivedField[K1, K2, O2, D2, C]) recordOf(keys []K2, v C) record[K2, C] {
+func (d *derivation[K1, K2, O2, D2, C]) recordOf(keys []K2, v C) record[K2, C] {
 	if d.set {
 		return record[K2, C]{keys: sliceKeys(unique(keys)), set: true, value: v}
 	}
@@ -349,7 +340,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) recordOf(keys []K2, v C) record[K2, C]
 }
 
 // endLocked drops s's hold, for its real contribution covering it, a Release, its TTL, or a Remove.
-func (d *DerivedField[K1, K2, O2, D2, C]) endLocked(s *sourceSlot[K2, C]) {
+func (d *derivation[K1, K2, O2, D2, C]) endLocked(s *sourceSlot[K2, C]) {
 	s.held.done = true
 	d.to.unscheduleLocked(s.held.expiry)
 	s.held.expiry = nil
@@ -360,8 +351,8 @@ func (d *DerivedField[K1, K2, O2, D2, C]) endLocked(s *sourceSlot[K2, C]) {
 // contribution, for a writer that ends a value it holds without keeping each Reserve's Hold: one whose holds replace
 // each other, such as a NodePool's drift back-off, which each failure re-reserves at its next level. Release of a source
 // that holds nothing does nothing.
-func (d *DerivedField[K1, K2, O2, D2, C]) Release(source K1) {
-	d.target().lock()
+func (d *derivation[K1, K2, O2, D2, C]) Release(source K1) {
+	d.to.lock()
 	defer d.to.unlock()
 	if held := d.slots[source].held; held != nil {
 		d.releaseLocked(source, held)
@@ -369,13 +360,13 @@ func (d *DerivedField[K1, K2, O2, D2, C]) Release(source K1) {
 }
 
 // release ends held, if it's still source's hold, and moves the field back to source's real contribution.
-func (d *DerivedField[K1, K2, O2, D2, C]) release(source K1, held *provisional[K2, C]) {
+func (d *derivation[K1, K2, O2, D2, C]) release(source K1, held *provisional[K2, C]) {
 	d.to.lock()
 	defer d.to.unlock()
 	d.releaseLocked(source, held)
 }
 
-func (d *DerivedField[K1, K2, O2, D2, C]) releaseLocked(source K1, held *provisional[K2, C]) {
+func (d *derivation[K1, K2, O2, D2, C]) releaseLocked(source K1, held *provisional[K2, C]) {
 	s := d.slots[source]
 	if held.done || s.held != held {
 		return
@@ -389,7 +380,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) releaseLocked(source K1, held *provisi
 }
 
 // expireLocked ends a hold whose TTL passed, from the store's expiry heap.
-func (d *DerivedField[K1, K2, O2, D2, C]) expireLocked(source K1, held *provisional[K2, C]) {
+func (d *derivation[K1, K2, O2, D2, C]) expireLocked(source K1, held *provisional[K2, C]) {
 	held.expiry = nil
 	if held.done {
 		return
@@ -401,7 +392,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) expireLocked(source K1, held *provisio
 }
 
 // markMayHold records that source may hold, under to's lock, before the hold reads the source's slot.
-func (d *DerivedField[K1, K2, O2, D2, C]) markMayHold(source K1) {
+func (d *derivation[K1, K2, O2, D2, C]) markMayHold(source K1) {
 	if _, ok := d.mayHold.Load(source); ok {
 		return
 	}
@@ -410,7 +401,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) markMayHold(source K1) {
 }
 
 // clearMayHold drops source from those that may hold, under to's lock.
-func (d *DerivedField[K1, K2, O2, D2, C]) clearMayHold(source K1) {
+func (d *derivation[K1, K2, O2, D2, C]) clearMayHold(source K1) {
 	if d.mayHolds.Load() == 0 {
 		return
 	}
@@ -420,26 +411,12 @@ func (d *DerivedField[K1, K2, O2, D2, C]) clearMayHold(source K1) {
 }
 
 // mayHoldFor returns whether source may hold, without to's lock.
-func (d *DerivedField[K1, K2, O2, D2, C]) mayHoldFor(source K1) bool {
+func (d *derivation[K1, K2, O2, D2, C]) mayHoldFor(source K1) bool {
 	if d.mayHolds.Load() == 0 {
 		return false
 	}
 	_, ok := d.mayHold.Load(source)
 	return ok
-}
-
-// HeldField is a held-only field of the entries of the store WithDerived builds it into: a DeriveFromSelf that no entry
-// contributes to, so that only what's Set for an entry, under its own key, sets it. It's how a record about an object,
-// such as a NodePool's drift back-off or what the pod metrics have seen of a pod, lives on the object's entry rather
-// than in a store of its own: what's Set is bound to the object Set sees, so it goes with the entry, or once another
-// UID replaces it, and nothing has to drop it. The field wakes only as an entry's object appears, goes, or is replaced
-// under another UID, so a change of the object, or of the entry's other Derived fields, recomputes nothing. K, O and D
-// are the store's, which the caller names.
-func HeldField[K comparable, O, D, V any](field func(*D) *V) *DerivedField[K, K, O, D, Value[V]] {
-	return DeriveFromSelf(identityOf[K, O, D], func(K, identity) K {
-		var none K
-		return none
-	}, func(K, identity) Value[V] { return Value[V]{} }, field)
 }
 
 // identity is the subset of an entry that is its object's UID, the empty UID for an object that isn't an API object.
@@ -453,4 +430,16 @@ func identityOf[K comparable, O, D any](_ K, e Entry[O, D]) identity {
 		return identity{uid: o.GetUID()}
 	}
 	return identity{}
+}
+
+// releaseAll ends every hold, moving the field back to each source's real contribution, and grants none after.
+func (d *derivation[K1, K2, O2, D2, C]) releaseAll() {
+	d.to.lock()
+	defer d.to.unlock()
+	d.unheld = true
+	for source, s := range d.slots {
+		if s.held != nil {
+			d.releaseLocked(source, s.held)
+		}
+	}
 }

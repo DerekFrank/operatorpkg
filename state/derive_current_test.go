@@ -31,7 +31,7 @@ func pooled(s *pools) map[string]poolFields {
 }
 
 // staleRead reads key as an apply does, and returns whether the commit of that read, run later, commits.
-func staleRead[K1, K2 comparable, O2, D2, C any](d *DerivedField[K1, K2, O2, D2, C], key K1) func() bool {
+func staleRead[K1, K2 comparable, O2, D2, C any](d *derivation[K1, K2, O2, D2, C], key K1) func() bool {
 	return d.recompute(key)
 }
 
@@ -62,7 +62,7 @@ var _ = ginkgo.Describe("Derive commit-if-current", func() {
 			}, usageField)
 		totals := newPools(WithDerived(d))
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
-		commit := staleRead(d, "x")
+		commit := staleRead(d.in(totals), "x")
 		remove(nodeClaims, types.NamespacedName{Name: "a"})
 		_, ok := pools.Get("x")
 		Expect(ok).To(BeFalse(), "x once nothing contributes to it")

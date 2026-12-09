@@ -55,10 +55,9 @@ type Contribution[F, C any] interface {
 	Covers(provisional C) bool
 }
 
-// DerivedField keeps one field of the Derived fields of a store's entries up to date from the subsets of another store's
-// entries, or of its own. Make one with DerivedFieldOf, DeriveFromSelf or HeldField, and build it into its store with
-// WithDerived; until then, it holds nothing, and its holds panic.
-type DerivedField[K1, K2 comparable, O2, D2, C any] struct {
+// derivation is a DerivedField's state in the store it's built into: what each source contributes, and what Holds hold
+// for it, under the store's lock.
+type derivation[K1, K2 comparable, O2, D2, C any] struct {
 	// update writes next in place of prev to the field the DeriveFrom names.
 	update func(fields *D2, next, prev C)
 	// field is the field the DeriveFrom names, as the target registers it.
@@ -92,6 +91,8 @@ type DerivedField[K1, K2 comparable, O2, D2, C any] struct {
 	stopped bool
 	// removed is whether Remove took back what the DerivedField contributed, under to's lock.
 	removed bool
+	// unheld is whether Holds.Remove ended its holds, after which it grants none, under to's lock.
+	unheld bool
 	// mayHold are the sources Reserve held for, stored under to's lock before the hold binds to the source's slot, so that
 	// a DeriveFrom that reads it without the lock skips no change of a source that holds. A hold that ends drops its source,
 	// as a Remove or a refused Reserve may not, until a DeriveFrom's commit finds it without one. mayHolds counts them,
@@ -101,10 +102,6 @@ type DerivedField[K1, K2 comparable, O2, D2, C any] struct {
 
 	swept       atomic.Bool
 	unsubscribe func()
-
-	// bindTo builds the DerivedField into its store, which bind does once, as built records.
-	bindTo func(*Store[K2, O2, D2])
-	built  atomic.Bool
 }
 
 // record is what a source contributes: value, to key for a DerivedField keyed by one, or to each of keys for a DerivedField
@@ -260,7 +257,7 @@ func recordOf[K1, K2 comparable, A, C any](k K1, a A, keyOf func(K1, A) record[K
 
 // addToTargetLocked registers d as a source of its target, and, keyed by selectors, as a listener of the Terms each
 // target write touches.
-func (d *DerivedField[K1, K2, O2, D2, C]) addToTargetLocked() {
+func (d *derivation[K1, K2, O2, D2, C]) addToTargetLocked() {
 	d.to.addSourceLocked(d, d.synced, d.stop, d.targetGoneLocked)
 	if d.selected != nil {
 		d.to.addListenerLocked(d)
@@ -268,11 +265,11 @@ func (d *DerivedField[K1, K2, O2, D2, C]) addToTargetLocked() {
 }
 
 // synced returns whether the target holds what from held once from synced.
-func (d *DerivedField[K1, K2, O2, D2, C]) synced() bool { return d.swept.Load() && d.fromSynced() }
+func (d *derivation[K1, K2, O2, D2, C]) synced() bool { return d.swept.Load() && d.fromSynced() }
 
 // stop stops following from, leaving what it contributed, and stops the expiry of its holds,
 // which then hold until they're covered or released.
-func (d *DerivedField[K1, K2, O2, D2, C]) stop() {
+func (d *derivation[K1, K2, O2, D2, C]) stop() {
 	d.unsubscribe()
 	d.to.lock()
 	defer d.to.unlock()
@@ -291,8 +288,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) stop() {
 // Remove stops following from and takes back everything the DerivedField contributed, ending its holds, for a DerivedField
 // whose configuration is replaced. The target forgets the DerivedField, so a DerivedField built and removed leaves nothing
 // behind. A removed DerivedField grants nothing.
-func (d *DerivedField[K1, K2, O2, D2, C]) Remove() {
-	d.target()
+func (d *derivation[K1, K2, O2, D2, C]) Remove() {
 	d.unsubscribe()
 	d.to.lock()
 	d.removed = true
@@ -320,7 +316,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) Remove() {
 }
 
 // apply applies k's latest entry (derive).
-func (d *DerivedField[K1, K2, O2, D2, C]) apply(k K1) { d.applyFrom(k) }
+func (d *derivation[K1, K2, O2, D2, C]) apply(k K1) { d.applyFrom(k) }
 
 // commitLocked takes next, computed from the source slot read, as source k's real record. While k holds, the field
 // counts the hold, and a real record that changes underneath it moves nothing; one that covers the hold ends it in the
@@ -331,7 +327,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) apply(k K1) { d.applyFrom(k) }
 //
 // A DerivedField keyed by selectors resolves sel, the source's selector, here, under the lock, so the keys are the
 // target's as of this commit, and registers it on sel's Terms; a hold moves with the keys it resolves to.
-func (d *DerivedField[K1, K2, O2, D2, C]) commitLocked(k K1, read any, next record[K2, C], sel GenericSelector[K2], contributes bool) {
+func (d *derivation[K1, K2, O2, D2, C]) commitLocked(k K1, read any, next record[K2, C], sel GenericSelector[K2], contributes bool) {
 	s := d.slots[k]
 	if d.selected != nil {
 		if contributes {
@@ -371,13 +367,13 @@ func (d *DerivedField[K1, K2, O2, D2, C]) commitLocked(k K1, read any, next reco
 }
 
 // remove takes c out of fields, with the zero C's Update.
-func (d *DerivedField[K1, K2, O2, D2, C]) remove(fields *D2, c C) {
+func (d *derivation[K1, K2, O2, D2, C]) remove(fields *D2, c C) {
 	var zero C
 	d.update(fields, zero, c)
 }
 
 // moveSetLocked moves a source's contribution from the keys of prev to those of next, many, through a set.
-func (d *DerivedField[K1, K2, O2, D2, C]) moveSetLocked(prev, next record[K2, C], same bool) {
+func (d *derivation[K1, K2, O2, D2, C]) moveSetLocked(prev, next record[K2, C], same bool) {
 	removed, added := diffSets(prev.keys, next.keys)
 	for _, k := range removed {
 		d.to.derivedLocked(d.field, k, func(f *D2) { d.remove(f, prev.value) }, -1)
@@ -455,7 +451,7 @@ func lookupOf[K comparable](s keySet[K]) func(K) bool {
 
 // moveLocked moves a source's contribution from prev to next, dispatching to Update as Contribution describes: a key
 // in both takes next in place of prev, a key prev alone holds takes prev out, and a key next alone holds takes next in.
-func (d *DerivedField[K1, K2, O2, D2, C]) moveLocked(prev record[K2, C], had bool, next record[K2, C], contributes bool) {
+func (d *derivation[K1, K2, O2, D2, C]) moveLocked(prev record[K2, C], had bool, next record[K2, C], contributes bool) {
 	if !next.set && had && contributes && prev.key == next.key {
 		if d.equal(prev.value, next.value) {
 			return

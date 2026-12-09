@@ -65,10 +65,11 @@ func fitsHold(_ string, e Entry[string, poolFields]) bool {
 
 // newHolds returns a store of NodeClaims, and a Derive of their launch usage onto a store of NodePools on clk, keyed by
 // their NodePool label, which counts each expired hold in expired.
-func newHolds(clk *clocktesting.FakeClock, expired *atomic.Int32) (*nodeClaimStore, *pools, *DerivedField[types.NamespacedName, string, string, poolFields, launchUsage]) {
+func newHolds(clk *clocktesting.FakeClock, expired *atomic.Int32) (*nodeClaimStore, *pools, *derivation[types.NamespacedName, string, string, poolFields, launchUsage]) {
 	nodeClaims := newNodeClaims()
 	d := DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, launchUsageOf, usageField, OnExpire(func() { expired.Add(1) }))
-	return nodeClaims, NewStore[string, string, poolFields](WithClock(clk), WithDerived(d)), d
+	s := NewStore[string, string, poolFields](WithClock(clk), WithDerived(d))
+	return nodeClaims, s, d.in(s)
 }
 
 var _ = ginkgo.Describe("Hold", func() {
@@ -76,7 +77,7 @@ var _ = ginkgo.Describe("Hold", func() {
 	var expired atomic.Int32
 	var nodeClaims *nodeClaimStore
 	var s *pools
-	var d *DerivedField[types.NamespacedName, string, string, poolFields, launchUsage]
+	var d *derivation[types.NamespacedName, string, string, poolFields, launchUsage]
 	ginkgo.BeforeEach(func() {
 		clk = clocktesting.NewFakeClock(time.Now())
 		expired.Store(0)
@@ -105,8 +106,9 @@ var _ = ginkgo.Describe("Hold", func() {
 	})
 	ginkgo.It("should hold all of a set of keys or none", func() {
 		nodeClaims = newNodeClaims()
-		d = DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolsOf, launchUsageOf, usageField)
-		s = NewStore[string, string, poolFields](WithClock(clk), WithDerived(d))
+		df := DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolsOf, launchUsageOf, usageField)
+		s = NewStore[string, string, poolFields](WithClock(clk), WithDerived(df))
+		d = df.in(s)
 		put(nodeClaims, pooledNodeClaim("a", "y", 1, "38"))
 		_, refused, ok := d.Reserve(key("h"), []string{"x", "y"}, cpu(4), time.Minute, nil, fitsHold)
 		Expect(ok).To(BeFalse())
@@ -199,8 +201,9 @@ var _ = ginkgo.Describe("Hold", func() {
 		Expect(clk.HasWaiters()).To(BeFalse(), "kept a timer once the hold ended")
 
 		nodeClaims = newNodeClaims()
-		d = DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolsOf, launchUsageOf, usageField)
-		s = NewStore[string, string, poolFields](WithClock(clk), WithDerived(d))
+		df := DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolsOf, launchUsageOf, usageField)
+		s = NewStore[string, string, poolFields](WithClock(clk), WithDerived(df))
+		d = df.in(s)
 		s.Feed("x", "pool-x")
 		s.Feed("y", "pool-y")
 		hold, _, ok := d.Reserve(key("h"), []string{"x", "y"}, cpu(4), time.Minute, nil, fitsHold)
@@ -247,8 +250,9 @@ var _ = ginkgo.Describe("Hold", func() {
 		held := func(n int64) launchUsage { return launchUsage{usage: usage{CPU: n, Count: 1}} }
 		ginkgo.It("should set all of a set of keys or none", func() {
 			nodeClaims = newNodeClaims()
-			d = DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolsOf, launchUsageOf, usageField)
-			s = NewStore[string, string, poolFields](WithClock(clk), WithDerived(d))
+			df := DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolsOf, launchUsageOf, usageField)
+			s = NewStore[string, string, poolFields](WithClock(clk), WithDerived(df))
+			d = df.in(s)
 			put(nodeClaims, pooledNodeClaim("a", "y", 1, "38"))
 			refused, ok := d.Set(key("h"), []string{"x", "y"}, held(4), time.Minute, fitsHold)
 			Expect(ok).To(BeFalse())

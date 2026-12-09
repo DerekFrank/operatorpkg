@@ -66,12 +66,13 @@ type Lookup[K comparable] struct {
 // lookupCore is a store's core, of whatever object and fields, as a Lookup reads it.
 type lookupCore[K comparable] interface {
 	existsLocked(key K) bool
+	// stateLocked returns the state in the store of index, a Term's Index: an index's, or the store's own for a
+	// KeyTerm, or nil for an index not built into the store.
+	stateLocked(index any) any
 }
 
 // postings is an index of a store, whatever its type, as a Lookup reads it under the store's lock.
 type postings[K comparable] interface {
-	// owner is the core of the store indexed.
-	owner() any
 	// postingsLocked returns the keys indexed under value.
 	postingsLocked(value any) iter.Seq[K]
 	// countLocked returns how many keys are indexed under value.
@@ -88,8 +89,8 @@ type watcher interface {
 
 // postingsOf returns t's index, checking that it indexes l's store.
 func (l Lookup[K]) postingsOf(t Term) postings[K] {
-	p, ok := t.Index.(postings[K])
-	if !ok || p.owner() != any(l.c) {
+	p, ok := l.c.stateLocked(t.Index).(postings[K])
+	if !ok {
 		panic(fmt.Sprintf("a Term of %T, which isn't an index of the store a selector resolves through", t.Index))
 	}
 	return p
@@ -119,7 +120,12 @@ func KeyTerm[K comparable, O, D any](store Reader[K, O, D], key K) Term {
 	return Term{Index: store.s, Value: key}
 }
 
-func (c *core[K, O, D]) owner() any { return c }
+func (c *core[K, O, D]) stateLocked(index any) any {
+	if index == any(c) {
+		return c
+	}
+	return c.indexStates[index]
+}
 
 func (c *core[K, O, D]) postingsLocked(value any) iter.Seq[K] {
 	key := value.(K)
@@ -153,17 +159,15 @@ func AnyTerm[K comparable, O, D any, V comparable](idx *Index[K, O, D, V]) Term 
 	return Term{Index: idx, Value: anyValue{}}
 }
 
-func (x *Index[K, O, D, V]) owner() any { return x.s }
-
-func (x *Index[K, O, D, V]) postingsLocked(value any) iter.Seq[K] {
+func (x *indexState[K, O, D, V]) postingsLocked(value any) iter.Seq[K] {
 	return x.lookup(value.(V)).all()
 }
 
-func (x *Index[K, O, D, V]) countLocked(value any) int { return x.lookup(value.(V)).len() }
+func (x *indexState[K, O, D, V]) countLocked(value any) int { return x.lookup(value.(V)).len() }
 
 // holdsLocked reads the value's keys rather than the key's values, which can be many, such as a NodeClaim's launch
 // options, where a value's keys are a keySet.
-func (x *Index[K, O, D, V]) holdsLocked(value any, key K) bool {
+func (x *indexState[K, O, D, V]) holdsLocked(value any, key K) bool {
 	return x.lookup(value.(V)).has(key)
 }
 
@@ -249,10 +253,11 @@ func (c containing[K, O, D, V]) Terms() []Term { return []Term{IndexTerm(c.idx, 
 
 // indexKeysLocked returns the keys idx holds under v, the keySet the index holds itself, which a record shares.
 func (c containing[K, O, D, V]) indexKeysLocked(l Lookup[K]) keySet[K] {
-	if c.idx.owner() != any(l.c) {
+	st, ok := l.c.stateLocked(c.idx).(*indexState[K, O, D, V])
+	if !ok {
 		panic(fmt.Sprintf("a Containing of %T, which isn't an index of the store a selector resolves through", c.idx))
 	}
-	return c.idx.lookup(c.v)
+	return st.lookup(c.v)
 }
 
 // indexedSelector is a selector that resolves to the keys one index holds under one value, as Containing does: its
@@ -322,11 +327,11 @@ func (s *selections[K1, K2]) placeLocked(source K1, keys keySet[K2], contributes
 	s.pos[source] = pos
 }
 
-func (d *DerivedField[K1, K2, O2, D2, C]) lookup() Lookup[K2] { return Lookup[K2]{c: d.to} }
+func (d *derivation[K1, K2, O2, D2, C]) lookup() Lookup[K2] { return Lookup[K2]{c: d.to} }
 
 // resolveLocked returns the keys source's selector sel resolves to, registering source on sel's Terms in place of its
 // old selector's. A selector Equal to the one source holds keeps the keys its record holds, which touches keep current.
-func (d *DerivedField[K1, K2, O2, D2, C]) resolveLocked(source K1, sel GenericSelector[K2], s sourceSlot[K2, C]) keySet[K2] {
+func (d *derivation[K1, K2, O2, D2, C]) resolveLocked(source K1, sel GenericSelector[K2], s sourceSlot[K2, C]) keySet[K2] {
 	if old, ok := d.selected.of[source]; ok && s.hasReal && old.Equal(sel) {
 		return s.real.keys
 	}
@@ -338,7 +343,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) resolveLocked(source K1, sel GenericSe
 			sources = map[K1]struct{}{}
 			d.selected.byTerm[t] = sources
 			d.to.watchTermLocked(t, 1)
-			if w, ok := t.Index.(watcher); ok {
+			if w, ok := d.to.stateLocked(t.Index).(watcher); ok {
 				w.watchLocked(t.Value, 1)
 			}
 		}
@@ -349,7 +354,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) resolveLocked(source K1, sel GenericSe
 
 // resolveAllLocked returns every key sel resolves to, each once: the index's own keySet for an indexedSelector, and a
 // slice for any other.
-func (d *DerivedField[K1, K2, O2, D2, C]) resolveAllLocked(sel GenericSelector[K2]) keySet[K2] {
+func (d *derivation[K1, K2, O2, D2, C]) resolveAllLocked(sel GenericSelector[K2]) keySet[K2] {
 	var zero K2
 	if is, ok := sel.(indexedSelector[K2]); ok {
 		if keys := is.indexKeysLocked(d.lookup()); !keys.has(zero) {
@@ -361,7 +366,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) resolveAllLocked(sel GenericSelector[K
 }
 
 // unregisterLocked drops source's selector and its registrations.
-func (d *DerivedField[K1, K2, O2, D2, C]) unregisterLocked(source K1) {
+func (d *derivation[K1, K2, O2, D2, C]) unregisterLocked(source K1) {
 	old, ok := d.selected.of[source]
 	if !ok {
 		return
@@ -373,7 +378,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) unregisterLocked(source K1) {
 		if len(sources) == 0 {
 			delete(d.selected.byTerm, t)
 			d.to.watchTermLocked(t, -1)
-			if w, ok := t.Index.(watcher); ok {
+			if w, ok := d.to.stateLocked(t.Index).(watcher); ok {
 				w.watchLocked(t.Value, -1)
 			}
 		}
@@ -383,7 +388,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) unregisterLocked(source K1) {
 // touchedLocked re-resolves each source registered on one of terms, which a write of key's entry touched, under the
 // target's lock and in the same commit as the write: a KeyMatcher re-checks key alone, and any other selector resolves
 // anew.
-func (d *DerivedField[K1, K2, O2, D2, C]) touchedLocked(key K2, terms []Term) {
+func (d *derivation[K1, K2, O2, D2, C]) touchedLocked(key K2, terms []Term) {
 	if d.removed {
 		return
 	}
@@ -411,7 +416,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) touchedLocked(key K2, terms []Term) {
 
 // reresolveLocked re-resolves source after a write of key's entry, and moves its contribution, and its hold, to the keys
 // it resolves to now.
-func (d *DerivedField[K1, K2, O2, D2, C]) reresolveLocked(source K1, key K2) {
+func (d *derivation[K1, K2, O2, D2, C]) reresolveLocked(source K1, key K2) {
 	sel, ok := d.selected.of[source]
 	s := d.slots[source]
 	if !ok || !s.hasReal {
@@ -447,7 +452,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) reresolveLocked(source K1, key K2) {
 
 // placeKeyLocked moves key into or out of source's real record, as in says, in place and in O(1), and its contribution
 // with it unless a hold counts in its place.
-func (d *DerivedField[K1, K2, O2, D2, C]) placeKeyLocked(source K1, s *sourceSlot[K2, C], key K2, in bool) {
+func (d *derivation[K1, K2, O2, D2, C]) placeKeyLocked(source K1, s *sourceSlot[K2, C], key K2, in bool) {
 	pos, ok := d.selected.pos[source]
 	if !ok {
 		pos = map[K2]int{}
@@ -481,7 +486,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) placeKeyLocked(source K1, s *sourceSlo
 // keys its index holds as of this write, which differ from those it held by key alone, as each write of the target
 // touches the source, and its contribution moves at key unless a hold counts in its place. Keys that differ by more,
 // which no write should leave, move the contribution through a diff of the two.
-func (d *DerivedField[K1, K2, O2, D2, C]) shareKeyLocked(s *sourceSlot[K2, C], sel GenericSelector[K2], key K2, in bool) {
+func (d *derivation[K1, K2, O2, D2, C]) shareKeyLocked(s *sourceSlot[K2, C], sel GenericSelector[K2], key K2, in bool) {
 	prev := s.real
 	next := d.resolveAllLocked(sel)
 	s.real.keys = next
@@ -513,7 +518,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) shareKeyLocked(s *sourceSlot[K2, C], s
 // and putting it into those it joins: a hold applies to whatever its source's selector resolves to, not to the keys
 // Reserve resolved. This is the one place a hold moves, and it isn't admitted again at its new keys, as the write that
 // moves it, such as a relabel, isn't: whether it should be is still open.
-func (d *DerivedField[K1, K2, O2, D2, C]) moveHoldLocked(s *sourceSlot[K2, C], keys keySet[K2]) {
+func (d *derivation[K1, K2, O2, D2, C]) moveHoldLocked(s *sourceSlot[K2, C], keys keySet[K2]) {
 	prev := s.held.record
 	if !prev.set || sameKeys(prev.keys, keys) {
 		return
@@ -554,4 +559,4 @@ func sameKeys[K comparable](a, b keySet[K]) bool {
 // selector resolves to on its next commit or touch, and a source that doesn't exist yet, such as a NodeClaim about to
 // be created, keeps keys until it appears, when its selector takes over. This is the one seam for the hold of a source
 // not yet in its store, which no selector of its own resolves while it isn't.
-func (d *DerivedField[K1, K2, O2, D2, C]) heldKeysLocked(_ K1, keys []K2) []K2 { return keys }
+func (d *derivation[K1, K2, O2, D2, C]) heldKeysLocked(_ K1, keys []K2) []K2 { return keys }
