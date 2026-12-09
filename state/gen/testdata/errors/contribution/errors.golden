@@ -1,0 +1,29 @@
+contribution.go:4:1: +state:contribution=avg is no kind; the kinds are count, keyed, latest, sum and value
+contribution.go:7:1: +state:contribution needs its kind: +state:contribution=sum, count, value, keyed or latest
+contribution.go:10:1: +state:contribution=sum takes no by=
+contribution.go:13:1: +state:contribution into=Nope doesn't resolve: eval:1:1: undefined: Nope; import its package in the file
+contribution.go:17:6: HasUpdate has its own Update method, at contribution.go:20:20; remove it, or the +state:contribution that generates one
+contribution.go:22:1: +state:contribution=sum of SumString: field Name, a string, doesn't add to a string: a sum adds numbers of one underlying type, Quantities and ResourceLists
+contribution.go:25:1: +state:contribution=sum of SumEmpty: it has no fields to add
+contribution.go:28:1: +state:contribution=count of CountTwo: a count has one field, an integer
+contribution.go:31:1: +state:contribution=count of CountFloat: a count has one field, an integer
+contribution.go:37:1: +state:contribution=sum of SumMissing: Target has no field Other to add field Other to
+contribution.go:40:1: +state:contribution=sum of SumTypeMismatch: field N, a int64, doesn't add to a int: a sum adds numbers of one underlying type, Quantities and ResourceLists
+contribution.go:43:1: +state:contribution=sum of SumMany: it has 2 fields, so it adds to a struct with fields of their names, and string is not one
+contribution.go:49:2: field 1 of SumBlank is blank; a contribution's fields each contribute
+contribution.go:52:1: +state:contribution=value of ValueMismatch: a value sets the field to itself, or to its one field, of the field's type, string
+contribution.go:55:1: +state:contribution=keyed of KeyedMissing: a keyed has the fields key, value and set
+contribution.go:61:1: +state:contribution=keyed of KeyedExtra: a keyed has the fields key, value and set, and no Other
+contribution.go:69:1: +state:contribution=keyed of KeyedSetNotBool: its set is a int, not a bool
+contribution.go:76:1: +state:contribution=keyed of KeyedMap: it folds into a map of string to int, and map[int]int is not one
+contribution.go:83:1: +state:contribution=keyed of KeyedNotMap: it folds into a map of string to int, a Go map or one with Set(string, int) and Delete(string) returning itself, and Target is neither
+contribution.go:90:1: +state:contribution=keyed of KeyedValueNoEqual: its value: func() is not comparable and has no Equal(func()) bool method; give it one, or a +state:equal marker
+contribution.go:97:1: +state:contribution=keyed needs into=, the type it folds into
+contribution.go:112:1: +state:contribution=latest of LatestNoTiebreak: a latest needs tiebreak=, a field of LatestNoTiebreak
+contribution.go:118:1: +state:contribution=latest of LatestNoBy: by=nope is no field of LatestNoBy
+contribution.go:124:1: +state:contribution=latest of LatestUnordered: by=tags is a []string, and a latest orders by a time.Time or an ordered type
+contribution.go:130:1: +state:contribution=latest of LatestTiebreak: tiebreak=tags is a []string, and a latest breaks ties by an ordered type or a struct of them
+contribution.go:136:1: +state:contribution=latest of LatestMissing: Sample has no field Extra string to sample field extra into
+contribution.go:143:1: +state:contribution=latest of LatestTypeMismatch: Sample has no field At int32 to sample field at into
+contribution.go:149:1: +state:contribution=latest of LatestCount: count=Name is no integer field of Sample
+contribution.go:155:1: +state:contribution=latest of LatestNotStruct: a latest folds into a struct, and int is not one
