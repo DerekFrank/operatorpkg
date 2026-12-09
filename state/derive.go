@@ -285,9 +285,9 @@ func (d *derivation[K1, K2, O2, D2, C]) stop() {
 	}
 }
 
-// Remove stops following from and takes back everything the DerivedField contributed, ending its holds, for a DerivedField
-// whose configuration is replaced. The target forgets the DerivedField, so a DerivedField built and removed leaves nothing
-// behind. A removed DerivedField grants nothing.
+// Remove stops following from and takes back everything the derivation contributed, ending its holds, for the package's
+// specs of the laws a derivation keeps to the end; a DerivedField has no way to be removed from a store it's built into.
+// Once removed, it grants nothing.
 func (d *derivation[K1, K2, O2, D2, C]) Remove() {
 	d.unsubscribe()
 	d.to.lock()

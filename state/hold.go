@@ -117,7 +117,7 @@ func (h *Hold) Release() {
 // A source whose real contribution already covers value is counted already, so Reserve holds nothing and succeeds,
 // with an empty Hold. A Reserve for a source that holds already replaces its hold, all or none, as one move of the
 // field: a decision that narrows or redoes what it holds. One that holds what the hold holds, to the same keys, only
-// moves its expiry to ttl from now, and writes and notifies nothing. A removed DerivedField grants nothing.
+// moves its expiry to ttl from now, and writes and notifies nothing.
 func (d *derivation[K1, K2, O2, D2, C]) Reserve(source K1, keys []K2, value func(real C, exists bool) C, ttl time.Duration,
 	replacing []K1, admit func(key K2, e Entry[O2, D2]) bool) (*Hold, K2, bool) {
 	store := d.to
