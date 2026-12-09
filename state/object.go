@@ -133,7 +133,11 @@ func (filterOption[S]) storeOption() {}
 
 // WithFilter holds only the objects in accepts: those for which in returns true. A store holds every object of its
 // kind, and a DerivedField's zero key does the filtering; a filter is for a kind whose objects cost memory to hold,
-// measured first.
+// measured first. in runs on each read of an object's newest version, on the goroutine of the source's notification or
+// of the store's sweep, under no store's lock, and again under this store's lock when a removal re-checks that the source
+// no longer serves the object the store holds: so in may read any store, whose reads take no lock, but never blocks or
+// writes one. A filter whose answer for an object changes without the object changing is applied only on the
+// object's next notification.
 func WithFilter[S client.Object](in func(S) bool) StoreOption { return filterOption[S]{in: in} }
 
 // keyOf returns the func that keys an object of a store keyed by K by its namespaced name: a string K keys a
@@ -156,7 +160,8 @@ func keyOf[K comparable]() func(types.NamespacedName) K {
 // under a name replaces the object, which ends the holds on its entry. It's synced once from is and it has applied every
 // key from held then; Start waits for that, as a manager runnable. A nil from is a kind the client doesn't overlay, such
 // as one whose CRD only a feature gate installs: the store holds nothing, and is synced. It builds the indexes and
-// DerivedFields of opts into the store before it follows from.
+// DerivedFields of opts into the store before it follows from. It panics on an option that doesn't configure an object
+// store of S keyed by K, such as another store's, and as NewStore does on the indexes and DerivedFields it builds in.
 func NewObjectStore[K comparable, S client.Object, D any](from *overlay.Source, opts ...StoreOption) *Store[K, S, D] {
 	key := keyOf[K]()
 	in := func(S) bool { return true }

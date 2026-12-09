@@ -36,10 +36,9 @@ import (
 )
 
 // Objects are fake informers, a cache.Informers that a test fills in place of the API server's watches, under a real
-// overlay client: a store built over the client's Sources, as cluster.New builds them, follows what the test Puts and
-// Removes, through the overlay, without an API server. It's for pkg/state's primitive specs, benchmarks, and the
-// exceptions pkg/state/AGENTS.md's Testing section lists by spec text. Every other suite follows the env's overlay
-// client, and writes through the API server.
+// overlay client: a store built over the client's Sources, as NewObjectStore takes them, follows what the test Puts and
+// Removes, through the overlay, without an API server. It's for the specs and benchmarks of the state package and of
+// the stores built on it; a suite that runs against an API server writes through it with its own overlay client.
 //
 // Each informer delivers an event on the goroutine that makes the change, once its store holds the change, as an
 // informer's handler runs once its indexer does. Only the methods the overlay calls are implemented.
@@ -86,7 +85,7 @@ func (o *Objects) SetSynced() {
 	}
 }
 
-// Client returns the overlay client over the Objects' informers, overlaying kinds, as cluster.New takes it. The client
+// Client returns the overlay client over the Objects' informers, overlaying kinds, whose Sources a store follows. The client
 // writes to a fake client of its own, which no informer watches.
 func (o *Objects) Client(kinds ...client.Object) *overlay.Client {
 	lo.Must0(o.client.Overlay(context.Background(), kinds...))

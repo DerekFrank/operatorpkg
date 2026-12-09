@@ -199,7 +199,8 @@ func FieldAt[D, F any](slot int, name string, ptr func(*D) *F, equal func(a, b F
 }
 
 // FieldOf returns the Field that field picks out of a D, as a DerivedField's field func does: func(d *D) *F { return &d.F
-// }, at the slot the field has, or the next one of its type. Its Name is empty.
+// }, at the slot the field has, or the next one of its type. Its Name is empty. It panics unless field returns a
+// top-level field of D, or the whole of a D that isn't a struct.
 func FieldOf[D, F any](field func(*D) *F) Field[D, F] {
 	return Field[D, F]{slot: slotOf(field), ptr: field}
 }

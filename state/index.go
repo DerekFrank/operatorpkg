@@ -132,12 +132,19 @@ func (x *Index[K, O, D, V]) in(c *core[K, O, D]) *indexState[K, O, D, V] {
 
 func (x *indexState[K, O, D, V]) descriptor() any { return x.index }
 
-// List returns the entries of store that exist and that return v, in no particular order, or ordered by key for an index from
-// OrderedIndexOn, such as the pods bound to a Node:
-// matching a field is the index's List, where the client's would take client.MatchingFields. It reads v's keys without
-// a lock, then Gets each, so it skips a key whose entry has since gone, and each entry is from one moment, as
+// List returns the entries of store that exist and that return v, such as the pods bound to a Node: matching a field is
+// the index's List, where the client's would take client.MatchingFields. An index from OrderedIndexOn lists them ordered
+// by key, by its cmp; any other lists them in the order their keys came to return v, the earliest first, a key that
+// stops returning v and returns it again coming last, however many keys v has.
+//
+// List reads v's keys once, without a lock, when it's called: they're a version of the index that no later write
+// changes, so ranging the sequence, now, later or again, yields from the same keys, whatever was written since. It Gets
+// each key's entry as it yields, so it skips a key whose entry has since gone, and each entry is from one moment, as
 // Reader.List's are; an entry that changed since the keys were read may no longer return v, so a reader re-checks it.
-// It takes the options listOptionsOf parses, and copies each entry as Reader.List does.
+//
+// It takes the options Reader.List does, and copies each entry as Reader.List does. It panics if WithIndex didn't
+// build the index into store, on client.MatchingFields or any other option Reader.List doesn't take, and on a label
+// selector of a store whose O isn't a metav1.Object.
 func (x *Index[K, O, D, V]) List(store Reader[K, O, D], v V, opts ...client.ListOption) iter.Seq2[K, Entry[O, D]] {
 	o := listOptionsOf[O](opts)
 	r := Reader[K, O, D]{store.s}

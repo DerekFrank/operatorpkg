@@ -62,7 +62,8 @@ type everyEntry struct{}
 
 // LabelIndexOn is an index of an object store's entries by their objects' labels, GetLabels, which it reads and never
 // changes, for MatchingLabels. It's unbound, as IndexOn is: WithIndex builds it into one store of K, O and D, whose O
-// has GetLabels, or panics. It reads the labels under the store's lock on every write, as an Index's values do.
+// has GetLabels, or panics, as a second WithIndex of it into one store does. It reads the labels under the store's lock
+// on every write, as an Index's values do.
 func LabelIndexOn[K comparable, O, D any]() *LabelIndex[K, O, D] { return &LabelIndex[K, O, D]{} }
 
 // labeled is an object with labels, as every API object is.
@@ -290,7 +291,8 @@ type labelAlt struct {
 // entry for one with none, post-filtered by the alternative's own Matches, which applies NotIn and DoesNotExist, and by
 // filter. It registers each In value's key=value Term, each other requirement's key Term, the Term of every entry for an
 // alternative that an entry without its keys may match, and filter's Terms. It's a KeyMatcher: a write re-checks the
-// entry it wrote alone. No selectors selects nothing; labels.Everything() selects every entry.
+// entry it wrote alone. No selectors selects nothing; labels.Everything() selects every entry. Resolving it through a
+// store WithIndex didn't build idx into panics.
 func MatchingLabels[K comparable, O, D any, F LabelFilter[K, O, D, F]](idx *LabelIndex[K, O, D], filter F, selectors ...labels.Selector) GenericSelector[K] {
 	alts := make([]labelAlt, 0, len(selectors))
 	for _, s := range selectors {

@@ -51,14 +51,17 @@ type GenericSelector[K comparable] interface {
 
 // KeyMatcher is a GenericSelector whose answer for one key reads only that key's entry and its index values, such as a
 // label selector: Matches returns whether Resolve would return key. A target write re-checks only the key it wrote, in
-// place of a whole Resolve, which a selector without it runs on every touch of one of its Terms. Matches agrees with
-// Resolve, or the DerivedField's keys drift from Resolve's.
+// place of a whole Resolve, which a selector without it runs on every touch of one of its Terms. The re-check moves the
+// key into or out of the source's keys by a set lookup of the key, O(1) however many keys the selector resolves to, so a
+// write costs one Matches per source the key's Terms register; a source that holds a hold also moves the hold's keys, in
+// time linear in them. Matches agrees with Resolve, or the DerivedField's keys
+// drift from Resolve's.
 type KeyMatcher[K comparable] interface {
 	Matches(l Lookup[K], key K) bool
 }
 
 // Lookup is a target store as a GenericSelector reads it, under the store's lock: the keys each index Term holds, and
-// whether an entry exists.
+// whether an entry exists. Keys, Count and Holds of a Term whose index isn't built into the store panic.
 type Lookup[K comparable] struct {
 	c lookupCore[K]
 }
@@ -236,7 +239,7 @@ type containing[K comparable, O, D any, V comparable] struct {
 
 // Containing is the reverse lookup: the selector of the entries of idx's store whose values in idx include v, such as
 // the pods whose mounted claims include a PVC, from the PVC's side. It registers v's Term, so a target entry that
-// starts or stops returning v is re-checked alone.
+// starts or stops returning v is re-checked alone. Resolving it through a store WithIndex didn't build idx into panics.
 func Containing[K comparable, O, D any, V comparable](idx *Index[K, O, D, V], v V) GenericSelector[K] {
 	return containing[K, O, D, V]{idx: idx, v: v}
 }

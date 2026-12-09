@@ -165,8 +165,10 @@ func newCore[K comparable, O, D any](clk clock.WithDelayedExecution) *core[K, O,
 // contributes to it, a DerivedField or a hold. An entry that exists only by its contributions holds the zero O, so its
 // reader reads its key. Its holds expire on the clock WithClock gives, or on the real clock;
 // Feed compares objects by WithEqual's func, or by reflect.DeepEqual. WithIndex and WithDerived build indexes and
-// DerivedFields into it as it's built. It takes no other option, and panics naming one. An O that's a client.Object panics: an API object's store is an
-// object store, and a NewStore object never reaches a client write.
+// DerivedFields into it as it's built. It takes no other option, and panics naming one that doesn't configure it, such
+// as another store's. An O that's a client.Object panics: an API object's store is an object store, and a NewStore
+// object never reaches a client write. Building in an index or a DerivedField panics as WithIndex, LabelIndexOn and
+// DerivedFieldOf say: one built into the store twice, or a field func that doesn't return a top-level field.
 func NewStore[K comparable, O, D any](opts ...StoreOption) *Store[K, O, D] {
 	if t := reflect.TypeFor[O](); t.Implements(reflect.TypeFor[client.Object]()) {
 		panic(fmt.Sprintf("NewStore of %s, a client.Object: an API object's store is an object store", t))
@@ -221,10 +223,10 @@ func (r Reader[K, O, D]) get(key K) (Entry[O, D], bool) {
 }
 
 // List returns every entry that exists and that opts select. Each entry is from one moment, but different entries may
-// be from different moments. Each object is a deep copy unless opts has client.UnsafeDisableDeepCopy, as
-// Get's are. It
-// takes the options listOptionsOf parses: a label selector, a scan, and client.UnsafeDisableDeepCopy. Matching a field
-// is an Index's List.
+// be from different moments. Each object is a deep copy unless opts has client.UnsafeDisableDeepCopy, as Get's are. It
+// takes a label selector, client.MatchingLabels or client.MatchingLabelsSelector, and client.UnsafeDisableDeepCopy.
+// Matching a field is an Index's List: client.MatchingFields panics, as does any other option, and a label selector
+// of a store whose O isn't a metav1.Object.
 func (r Reader[K, O, D]) List(opts ...client.ListOption) iter.Seq2[K, Entry[O, D]] {
 	o := listOptionsOf[O](opts)
 	return func(yield func(K, Entry[O, D]) bool) {

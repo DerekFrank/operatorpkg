@@ -94,7 +94,7 @@ type Holds[KS, K comparable, O, D any, F Contribution[F, F]] struct {
 // decision whose object will record it: such as the name of a NodeClaim about to be created, or of one about to be
 // patched. value is computed from source's real contribution, if it has one, so that a provisional contribution over
 // an object that already counts, such as a reboot's, carries everything else the object contributes. keys are one key
-// for a field whose DerivedField is keyed by one, and a set for one keyed by a set.
+// for a field whose DerivedField is keyed by one, several of which panic, and a set for one keyed by a set.
 //
 // The hold holds until the first of: source's real contribution covers it; Release; ttl on the store's clock, a ttl
 // that isn't positive never expiring, nor any hold once the store closes; the source object it's for going, or another

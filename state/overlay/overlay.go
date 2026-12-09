@@ -62,6 +62,13 @@ import (
 //
 // resourceVersions are compared as etcd revisions (KEP-5504). A write whose resourceVersion isn't one isn't overlaid,
 // and the cache's copy is served.
+//
+// The overlay holds a write until the informer delivers an event of the kind, of any object, at the write's
+// resourceVersion or newer: the informer's store then holds the write or something newer, and the overlay evicts it, and
+// tells each Source subscriber its key. A write no newer than the newest version the informer has delivered is never
+// held, and one held but no newer than it is ignored by Get and a Source until its eviction. A List pins the informer's newest
+// delivered version as it starts: until it returns, no write newer than that is evicted, so a write the cache's List
+// may have missed is still there to merge, while a later one may or may not be.
 type Client struct {
 	client.Client
 
@@ -316,6 +323,15 @@ func (c *Client) Get(ctx context.Context, key client.ObjectKey, obj client.Objec
 	return nil
 }
 
+// List lists from the cache, then merges the writes the overlay holds that are newer than the informer's newest
+// delivered version when the List started, which it pins until it returns. A listed object the overlay holds a newer
+// write of is replaced by that write, or dropped if the write no longer matches the List's namespace, label selector or
+// a field selector on a field IndexField recorded; one that matches a field selector the overlay can't evaluate keeps the
+// write. A held write the cache's List didn't return is added only if it matches every selector, and the client
+// created the object or the informer's store holds it, so that a write the informer already delivered the delete of
+// isn't resurrected; with an equality field selector on a recorded field, only the writes indexed under its value are
+// considered. Objects the client deleted, by UID, as of the List's start or its end, are dropped, until the informer's
+// store drops them.
 func (c *Client) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
 	o, gvk, err := c.overlayFor(list)
 	if err != nil {
@@ -483,8 +499,9 @@ func (s *subResourceClient) Patch(ctx context.Context, obj client.Object, patch 
 // object's newest version reads it.
 type Source struct{ o *overlay }
 
-// Source returns the newest versions of the objects of obj's kind, which the client must overlay and read from an
-// informer's store.
+// Source returns the newest versions of the objects of obj's kind, which the client must overlay, from an informer
+// that exposes its store, GetStore() toolscache.Store, as client-go's shared informers do: Source returns an error for
+// a kind the client doesn't overlay, or whose informer has no GetStore.
 func (c *Client) Source(obj client.Object) (*Source, error) {
 	o, gvk, err := c.overlayFor(obj)
 	if err != nil {
@@ -496,11 +513,15 @@ func (c *Client) Source(obj client.Object) (*Source, error) {
 	return &Source{o: o}, nil
 }
 
-// Get returns the newest version of the object under key, and whether it exists. The object is the informer's or the
-// overlay's own, so it's read-only.
+// Get returns the newest version of the object under key, and whether it exists, read when it's called: the informer's
+// store's object, GetByKey, unless the client deleted it, or the client's own write when the overlay holds one newer than
+// it, or of an object the client created that the store doesn't hold yet. The object is the informer's or the overlay's
+// own, so it's read-only.
 func (s *Source) Get(key types.NamespacedName) (client.Object, bool) { return s.o.newestOf(key) }
 
-// Keys returns the keys of the objects the informer's store holds and the client created since.
+// Keys returns, read when it's called, the keys the informer's store holds, ListKeys, then the keys of the writes the
+// overlay holds that the store doesn't, such as the objects the client created since. A key may be one Get finds
+// nothing under: an object the client deleted, or one the overlay holds a write of but the store no longer does.
 func (s *Source) Keys() []types.NamespacedName {
 	var keys []types.NamespacedName
 	seen := map[types.NamespacedName]struct{}{}
@@ -540,8 +561,8 @@ func (s *Source) Subscribe(fn func(types.NamespacedName)) func() {
 // HasSynced returns whether the informer has synced.
 func (s *Source) HasSynced() bool { return s.o.informer.HasSynced() }
 
-// Holds returns whether the informer's store still holds the object with the UID under key, even one the client
-// deleted: until it drops it, the informer can still deliver it.
+// Holds returns whether the informer's store, read when it's called, GetByKey, still holds the object with the UID
+// under key, even one the client deleted: until it drops it, the informer can still deliver it.
 func (s *Source) Holds(key types.NamespacedName, uid types.UID) bool {
 	obj, ok := s.o.lookupCache(key)
 	return ok && obj.GetUID() == uid
