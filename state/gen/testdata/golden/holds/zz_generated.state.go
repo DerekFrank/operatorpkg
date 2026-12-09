@@ -5,7 +5,7 @@ package holds
 import (
 	"maps"
 
-	"github.com/awslabs/operatorpkg/state/gen/testdata/stub/state"
+	"github.com/awslabs/operatorpkg/state"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 )
@@ -49,9 +49,9 @@ var Fields = struct {
 	Deleting    state.Field[NodeClaimDerived, bool]
 	Usage       state.HoldableField[string, *corev1.Node, NodeClaimDerived, Usage]
 }{
-	Cost:        state.FieldAt(0, "holds.NodeClaimDerived.Cost", func(d *NodeClaimDerived) *float64 { return &d.Cost }),
+	Cost:        state.FieldAt(0, "holds.NodeClaimDerived.Cost", func(d *NodeClaimDerived) *float64 { return &d.Cost }, func(a, b float64) bool { return a == b }),
 	Nominations: state.HoldableFieldAt[string, *corev1.Node, NodeClaimDerived](1, "holds.NodeClaimDerived.Nominations", func(d *NodeClaimDerived) *Nominations { return &d.Nominations }),
-	Deleting:    state.FieldAt(2, "holds.NodeClaimDerived.Deleting", func(d *NodeClaimDerived) *bool { return &d.Deleting }),
+	Deleting:    state.FieldAt(2, "holds.NodeClaimDerived.Deleting", func(d *NodeClaimDerived) *bool { return &d.Deleting }, func(a, b bool) bool { return a == b }),
 	Usage:       state.HoldableFieldAt[string, *corev1.Node, NodeClaimDerived](3, "holds.NodeClaimDerived.Usage", func(d *NodeClaimDerived) *Usage { return &d.Usage }),
 }
 

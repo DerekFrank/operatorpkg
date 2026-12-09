@@ -8,7 +8,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/types"
 
-	"github.com/awslabs/operatorpkg/state/gen/testdata/stub/state"
+	"github.com/awslabs/operatorpkg/state"
 )
 
 // NodeCounts are a NodePool's node counts, shaped as Karpenter's.

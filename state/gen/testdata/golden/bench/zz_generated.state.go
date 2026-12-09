@@ -6,7 +6,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/awslabs/operatorpkg/state/gen/testdata/stub/state"
+	"github.com/awslabs/operatorpkg/state"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 )
@@ -47,12 +47,16 @@ var Fields = struct {
 	Deleting       state.Field[NodeClaimDerived, bool]
 	Nominations    state.Field[NodeClaimDerived, int]
 }{
-	Linked:         state.FieldAt(0, "bench.NodeClaimDerived.Linked", func(d *NodeClaimDerived) *Linked { return &d.Linked }),
-	Cost:           state.FieldAt(1, "bench.NodeClaimDerived.Cost", func(d *NodeClaimDerived) *float64 { return &d.Cost }),
-	InstanceTypes:  state.FieldAt(2, "bench.NodeClaimDerived.InstanceTypes", func(d *NodeClaimDerived) *map[string]LaunchOption { return &d.InstanceTypes }),
-	LaunchCapacity: state.FieldAt(3, "bench.NodeClaimDerived.LaunchCapacity", func(d *NodeClaimDerived) *corev1.ResourceList { return &d.LaunchCapacity }),
-	Deleting:       state.FieldAt(4, "bench.NodeClaimDerived.Deleting", func(d *NodeClaimDerived) *bool { return &d.Deleting }),
-	Nominations:    state.FieldAt(5, "bench.NodeClaimDerived.Nominations", func(d *NodeClaimDerived) *int { return &d.Nominations }),
+	Linked: state.FieldAt(0, "bench.NodeClaimDerived.Linked", func(d *NodeClaimDerived) *Linked { return &d.Linked }, func(a, b Linked) bool { return a == b }),
+	Cost:   state.FieldAt(1, "bench.NodeClaimDerived.Cost", func(d *NodeClaimDerived) *float64 { return &d.Cost }, func(a, b float64) bool { return a == b }),
+	InstanceTypes: state.FieldAt(2, "bench.NodeClaimDerived.InstanceTypes", func(d *NodeClaimDerived) *map[string]LaunchOption { return &d.InstanceTypes }, func(a, b map[string]LaunchOption) bool {
+		return maps.EqualFunc(a, b, func(x, y LaunchOption) bool { return x.Equal(y) })
+	}),
+	LaunchCapacity: state.FieldAt(3, "bench.NodeClaimDerived.LaunchCapacity", func(d *NodeClaimDerived) *corev1.ResourceList { return &d.LaunchCapacity }, func(a, b corev1.ResourceList) bool {
+		return maps.EqualFunc(a, b, func(x, y resource.Quantity) bool { return x.Cmp(y) == 0 })
+	}),
+	Deleting:    state.FieldAt(4, "bench.NodeClaimDerived.Deleting", func(d *NodeClaimDerived) *bool { return &d.Deleting }, func(a, b bool) bool { return a == b }),
+	Nominations: state.FieldAt(5, "bench.NodeClaimDerived.Nominations", func(d *NodeClaimDerived) *int { return &d.Nominations }, func(a, b int) bool { return a == b }),
 }
 
 // quotaInputsSubset is the subset of the entries of the NodeClaim store that quotaInputs holds.

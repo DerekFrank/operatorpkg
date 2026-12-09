@@ -1,3 +1,4 @@
+subset.go:16:2: +state:derived field Derived.Fn, which a commit compares to version it: func() is not comparable and has no Equal(func()) bool method; give it one, or a +state:equal marker
 subset.go:22:1: +state:subset names 1 paths, and Count has 2 fields; its fields map to the paths in order
 subset.go:26:23: field Mismatch.a, path Object.Spec.ProviderID: Object.Spec.ProviderID is a string, and the field is a int
 subset.go:29:22: field NoField.a, path Object.Spec.Nope: corev1.NodeSpec has no field Nope

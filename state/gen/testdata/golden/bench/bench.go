@@ -6,7 +6,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/awslabs/operatorpkg/state/gen/testdata/stub/state"
+	"github.com/awslabs/operatorpkg/state"
 )
 
 // NodeClaim is shaped as Karpenter's v1.NodeClaim, in the fields the subsets read.

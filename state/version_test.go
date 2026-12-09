@@ -28,9 +28,15 @@ import (
 )
 
 var (
-	usageVersion    = FieldOf(usageField)
-	reservedVersion = FieldOf(func(f *poolFields) *int { return &f.Reserved })
+	usageVersion    = poolHandles.Usage
+	reservedVersion = poolHandles.Reserved
 )
+
+// nestedFields is a Derived type of its own, whose fields only the specs that name them register.
+type nestedFields struct {
+	Parity int
+	Usage  poolUsage
+}
 
 // versionOf returns the version of f in key's entry of s.
 func versionOf[F any](s *pools, key string, f Field[poolFields, F]) uint64 {
@@ -116,20 +122,40 @@ var _ = ginkgo.Describe("Field versions", func() {
 	ginkgo.It("should read a field and its version through a handle at the field's slot", func() {
 		nodeClaims, s, _ := newStores()
 		put(nodeClaims, nodeClaim("a", "x", 1, "1"))
-		usage := FieldAt(usageVersion.Slot(), "poolUsage", usageField)
+		same := func(a, b poolUsage) bool { return a == b }
+		usage := FieldAt(usageVersion.Slot(), "poolUsage", usageField, same)
 		Expect(usage.Name()).To(Equal("poolUsage"))
 		e, _ := s.Get("x")
 		Expect(usage.Get(&e.Derived)).To(Equal(poolUsage{CPU: 1, Count: 1}))
 		Expect(VersionedOf(usage, e)).To(Equal(Versioned[poolUsage]{Version: VersionOf(e, usageVersion), Value: e.Derived.poolUsage}))
-		Expect(func() { FieldAt(usageVersion.Slot()+1, "poolUsage", usageField) }).To(Panic(), "a field at another slot")
-		Expect(func() { FieldAt(usageVersion.Slot(), "Reserved", func(f *poolFields) *int { return &f.Reserved }) }).
-			To(Panic(), "a slot of another field")
+		Expect(Get(usage, e)).To(Equal(poolUsage{CPU: 1, Count: 1}))
+		Expect(func() { FieldAt(usageVersion.Slot()+1, "poolUsage", usageField, same) }).To(Panic(), "a field at another slot")
+		Expect(func() {
+			FieldAt(usageVersion.Slot(), "Reserved", func(f *poolFields) *int { return &f.Reserved }, func(a, b int) bool { return a == b })
+		}).To(Panic(), "a slot of another field")
 	})
-	ginkgo.It("should give one field one slot, however many funcs name it, and each field of a type its own", func() {
+	ginkgo.It("should give one field one slot, however many funcs name it, and each top-level field of a type its own", func() {
 		Expect(FieldOf(func(f *poolFields) *int { return &f.Reserved }).Slot()).To(Equal(reservedVersion.Slot()))
-		Expect(FieldOf(func(f *poolFields) *int { return &f.Count }).slot).NotTo(Equal(reservedVersion.slot))
-		Expect(FieldOf(func(f *poolFields) *int { return &f.Count }).slot).NotTo(Equal(usageVersion.slot),
-			"a field within a struct field is a field of its own")
+		Expect(FieldOf(func(f *poolFields) *backoff { return &f.Backoff }).slot).NotTo(Equal(reservedVersion.slot))
+	})
+	ginkgo.It("should panic on a field that isn't a top-level field of its Derived", func() {
+		Expect(func() { FieldOf(func(f *poolFields) *int { return &f.Count }) }).
+			To(PanicWith(ContainSubstring("isn't one of its top-level fields")), "a promoted field")
+		Expect(func() { FieldOf(func(f *poolFields) *poolFields { return f }) }).
+			To(PanicWith(ContainSubstring("isn't one of its top-level fields")), "the whole Derived of a struct")
+		Expect(func() {
+			FieldAt(0, "nested.CPU", func(f *nestedFields) *int64 { return &f.Usage.CPU }, func(a, b int64) bool { return a == b })
+		}).To(PanicWith(ContainSubstring("isn't one of its top-level fields")), "a field nested in a struct field")
+		Expect(func() { FieldOf(func(f *int) *int { return f }) }).NotTo(Panic(), "the whole Derived of a type that isn't a struct")
+	})
+	ginkgo.It("should compare a field with the equal FieldAt gives it", func() {
+		parity := FieldAt(0, "nested.Parity", func(f *nestedFields) *int { return &f.Parity }, func(a, b int) bool { return a%2 == b%2 })
+		f := newRegisteredField(func(f *nestedFields) *int { return &f.Parity })
+		Expect(f.slot).To(Equal(parity.Slot()))
+		Expect(f.changed(&nestedFields{Parity: 1}, &nestedFields{Parity: 3})).To(BeFalse(), "equal by the FieldAt's equal")
+		Expect(f.changed(&nestedFields{Parity: 1}, &nestedFields{Parity: 2})).To(BeTrue())
+		other := newRegisteredField(func(f *nestedFields) *poolUsage { return &f.Usage })
+		Expect(other.changed(&nestedFields{}, &nestedFields{})).To(BeTrue(), "a field no FieldAt named, every write a change")
 	})
 })
 
@@ -214,5 +240,30 @@ var _ = ginkgo.Describe("SetAt", func() {
 			wg.Wait()
 			Expect(applied.Load()).To(Equal(int32(1)), "round %d", round)
 		}
+	})
+})
+
+var _ = ginkgo.Describe("SubsetSpec", func() {
+	ginkgo.It("should leave a subset equal, without computing it, on a change that keeps the object and the fields it reads", func() {
+		var calls int
+		spec := SubsetSpec[string, string, poolFields, Value[int]]{
+			Of: func(_ string, e Entry[string, poolFields]) Value[int] {
+				calls++
+				return Value[int]{V: e.Derived.Backoff.Level}
+			},
+			ReadsDerived: []int{backoffField.Slot()},
+		}
+		sub := spec.In(newPools().Reader)
+		change := func(old, new Entry[string, poolFields]) Change[string, string, poolFields] {
+			return Change[string, string, poolFields]{Key: "x", Old: old, New: new, Existed: true, Exists: true}
+		}
+		old := NewEntry("p", poolFields{Backoff: backoff{Level: 1}}, 0, 0, 0, 5)
+		Expect(sub.same(change(old, NewEntry("p", poolFields{Reserved: 1, Backoff: backoff{Level: 1}}, 0, 7, 0, 5)))).To(BeTrue())
+		Expect(calls).To(BeZero(), "a change of a field it doesn't read, want Of not called")
+		Expect(sub.same(change(old, NewEntry("p", poolFields{Backoff: backoff{Level: 2}}, 0, 0, 0, 6)))).To(BeFalse())
+		Expect(calls).To(Equal(2), "a change of a field it reads, computed")
+		calls = 0
+		Expect(SubsetSpec[string, string, poolFields, Value[int]]{Of: spec.Of}.In(newPools().Reader).same(change(old, old))).To(BeTrue())
+		Expect(calls).To(Equal(2), "a spec without ReadsDerived, computed")
 	})
 })

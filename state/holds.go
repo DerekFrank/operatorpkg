@@ -30,10 +30,10 @@ type HoldableField[K comparable, O, D any, F Contribution[F, F]] struct {
 	Field[D, F]
 }
 
-// HoldableFieldAt returns the HoldableField of the field ptr picks out of a D, named name, at slot, as FieldAt does. K
-// and O are the store's, which the caller names.
+// HoldableFieldAt returns the HoldableField of the field ptr picks out of a D, named name, at slot, as FieldAt does,
+// compared with F's own Equal. K and O are the store's, which the caller names.
 func HoldableFieldAt[K comparable, O, D any, F Contribution[F, F]](slot int, name string, ptr func(*D) *F) HoldableField[K, O, D, F] {
-	return HoldableField[K, O, D, F]{Field: FieldAt(slot, name, ptr)}
+	return HoldableField[K, O, D, F]{Field: FieldAt(slot, name, ptr, func(a, b F) bool { return a.Equal(b) })}
 }
 
 // Holds returns the holds on f in s, for writes; read-only code reads the field through a Reader. The holds are of the

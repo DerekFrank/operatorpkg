@@ -17,10 +17,11 @@ import (
 
 var update = flag.Bool("update", false, "rewrite the golden files")
 
-// stub is the stub state package the testdata's generated code refers to.
-const stub = "github.com/awslabs/operatorpkg/state/gen/testdata/stub/state"
+// statePkg is the state package the testdata's generated code refers to, the real one, which TestCompile builds it
+// against.
+const statePkg = "github.com/awslabs/operatorpkg/state"
 
-var cfg = gen.Config{StatePackage: stub}
+var cfg = gen.Config{StatePackage: statePkg}
 
 // dirs returns the directories of root, each a package.
 func dirs(t *testing.T, root string) []string {
@@ -137,7 +138,7 @@ func TestDeterministic(t *testing.T) {
 
 // TestNoMarkers returns a file without content for a package without markers, whose stale file is removed.
 func TestNoMarkers(t *testing.T) {
-	files, err := gen.Generate(cfg, stub)
+	files, err := gen.Generate(cfg, "github.com/awslabs/operatorpkg/state/statetest")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +147,7 @@ func TestNoMarkers(t *testing.T) {
 	}
 }
 
-// TestCompile type-checks each golden package, its generated file included, against the stub state package, and runs
+// TestCompile type-checks each golden package, its generated file included, against the state package, and runs
 // go vet and the tests of the packages, which exercise the generated code.
 func TestCompile(t *testing.T) {
 	var patterns []string

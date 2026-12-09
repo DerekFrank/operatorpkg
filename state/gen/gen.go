@@ -1,9 +1,9 @@
 // Package gen generates the code a package of state stores repeats by hand: the Equal of a struct, field by field
-// (+state:equal); a Derived struct's aliases of its store's types and its Fields (+state:derived), a held field's a
-// HoldableField (+state:holds); the SubsetSpec of a struct that copies paths out of an entry (+state:subset); and a
-// contribution's Update, Equal and Covers, of a standard kind (+state:contribution). It loads packages with
-// go/packages and writes one file per package, zz_generated.state.go by default, whose bytes depend only on the
-// package's source, so that verify can diff a rerun.
+// (+state:equal); a Derived struct's aliases of its store's types and its Fields, each FieldAt compared as
+// +state:equal compares, a held field's a HoldableField (+state:derived, +state:holds); the SubsetSpec of a struct that
+// copies paths out of an entry (+state:subset); and a contribution's Update, Equal and Covers, of a standard kind
+// (+state:contribution). It loads packages with go/packages and writes one file per package, zz_generated.state.go by
+// default, whose bytes depend only on the package's source, so that verify can diff a rerun.
 package gen
 
 import (

@@ -6,7 +6,7 @@ import (
 	maps2 "maps"
 	"slices"
 
-	st "github.com/awslabs/operatorpkg/state/gen/testdata/stub/state"
+	st "github.com/awslabs/operatorpkg/state"
 	"k8s.io/api/core/v1"
 	resource2 "k8s.io/apimachinery/pkg/api/resource"
 )
@@ -29,8 +29,10 @@ var Fields = struct {
 	Capacity st.Field[Derived, v1.ResourceList]
 	Taints   st.Field[Derived, []v1.Taint]
 }{
-	Capacity: st.FieldAt(0, "imports.Derived.Capacity", func(d *Derived) *v1.ResourceList { return &d.Capacity }),
-	Taints:   st.FieldAt(1, "imports.Derived.Taints", func(d *Derived) *[]v1.Taint { return &d.Taints }),
+	Capacity: st.FieldAt(0, "imports.Derived.Capacity", func(d *Derived) *v1.ResourceList { return &d.Capacity }, func(a, b v1.ResourceList) bool {
+		return maps2.EqualFunc(a, b, func(x, y resource2.Quantity) bool { return x.Cmp(y) == 0 })
+	}),
+	Taints: st.FieldAt(1, "imports.Derived.Taints", func(d *Derived) *[]v1.Taint { return &d.Taints }, func(a, b []v1.Taint) bool { return slices.Equal(a, b) }),
 }
 
 // inputsSubset is the subset of the entries of the Node store that inputs holds.

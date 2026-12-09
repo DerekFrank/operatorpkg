@@ -11,7 +11,7 @@ import (
 // TestRun regenerates a golden package's file, which leaves it byte for byte as checked in, and reports a package's
 // errors without writing.
 func TestRun(t *testing.T) {
-	cfg := gen.Config{StatePackage: "github.com/awslabs/operatorpkg/state/gen/testdata/stub/state", OutputFile: gen.DefaultOutputFile}
+	cfg := gen.Config{StatePackage: gen.DefaultStatePackage, OutputFile: gen.DefaultOutputFile}
 	path := "../../gen/testdata/golden/single/" + gen.DefaultOutputFile
 	want, err := os.ReadFile(path)
 	if err != nil {

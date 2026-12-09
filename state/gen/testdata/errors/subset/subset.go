@@ -4,7 +4,7 @@ package subset
 import (
 	corev1 "k8s.io/api/core/v1"
 
-	"github.com/awslabs/operatorpkg/state/gen/testdata/stub/state"
+	"github.com/awslabs/operatorpkg/state"
 )
 
 // Derived is the package's one kind.

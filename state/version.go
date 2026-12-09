@@ -23,10 +23,12 @@ import (
 	"sync"
 )
 
-// A field's slot is its index among the Derived fields of its type: what its version is kept at. Slots are per type,
-// not per store, so a Field names its field in every store of the type, and a generated handle can supply its slot
-// directly. Until one does, a field takes the next slot of its type the first time a DerivedField or a FieldOf names it,
-// told apart from the type's other fields by the address its field func returns within one probe value of the type.
+// A field's slot is its index among the Derived fields of its type: what its version is kept at. Only a top-level field
+// of a Derived struct has one, or the whole Derived of a type that isn't a struct: a field func that picks out a field
+// nested in another, or a promoted one, panics as it registers. Slots are per type, not per store, so a Field names its
+// field in every store of the type, and a generated handle supplies its slot directly. Until one does, a field takes the
+// next slot of its type the first time a DerivedField or a FieldOf names it, told apart from the type's other fields by
+// the address its field func returns within one probe value of the type.
 var (
 	slotsMu sync.Mutex
 	// slots are the fields of each Derived type that have a slot, by the type's nil pointer.
@@ -38,6 +40,9 @@ var (
 type typeSlots struct {
 	probe  any
 	fields []any // bounded: one per Derived field of the type
+	// changed are, by slot, the func(a, b *D) bool a FieldAt gives a field, which returns whether the field differs
+	// in b from a, nil for a field no FieldAt named.
+	changed []any // bounded: one per Derived field of the type
 }
 
 // slotOf returns the slot of the field field picks out of a D, assigning it the next one the first time.
@@ -45,12 +50,37 @@ func slotOf[D, F any](field func(*D) *F) int {
 	slotsMu.Lock()
 	defer slotsMu.Unlock()
 	t := typeSlotsLocked[D]()
-	at := any(field(t.probe.(*D)))
+	at := topLevelLocked(t, field)
 	if i := slices.Index(t.fields, at); i >= 0 {
 		return i
 	}
 	t.fields = append(t.fields, at)
 	return len(t.fields) - 1
+}
+
+// topLevelLocked returns the address field picks out of t's probe, and panics unless it's a top-level field of D of type
+// F, or the whole of a D that isn't a struct: only those have a slot.
+func topLevelLocked[D, F any](t *typeSlots, field func(*D) *F) any {
+	probe := t.probe.(*D)
+	at := field(probe)
+	d, f := reflect.TypeFor[D](), reflect.TypeFor[F]()
+	if d.Kind() != reflect.Struct {
+		if any(at) != any(probe) && d == f {
+			panic(fmt.Sprintf("a field func of %s returns another %s than the one it's given", d, f))
+		}
+		if d != f {
+			panic(fmt.Sprintf("a field func of %s, which isn't a struct, returns a %s rather than the whole Derived", d, f))
+		}
+		return at
+	}
+	v := reflect.ValueOf(probe).Elem()
+	addr := reflect.ValueOf(at).Pointer()
+	for i := range d.NumField() {
+		if fv := v.Field(i); fv.Type() == f && fv.Addr().Pointer() == addr {
+			return at
+		}
+	}
+	panic(fmt.Sprintf("a field func of %s returns a %s that isn't one of its top-level fields: only a top-level Derived field has a version slot, so make it one", d, f))
 }
 
 // typeSlotsLocked returns D's fields with a slot, under slotsMu.
@@ -99,33 +129,17 @@ type registeredField[D any] struct {
 	changed func(a, b *D) bool
 }
 
-// newRegisteredField returns the registeredField of the field field picks out of a D.
+// newRegisteredField returns the registeredField of the field field picks out of a D, which compares it with the equal
+// FieldAt gave its slot, and, for a field no FieldAt named, counts every write of it as a change.
 func newRegisteredField[D, F any](field func(*D) *F) *registeredField[D] {
-	f := &registeredField[D]{slot: slotOf(field), changed: func(*D, *D) bool { return true }}
-	if comparableValue(reflect.TypeFor[F]()) {
-		// Comparing two F's as any boxes neither: neither escapes.
-		f.changed = func(a, b *D) bool { return any(*field(a)) != any(*field(b)) }
+	slot := slotOf(field)
+	f := &registeredField[D]{slot: slot, changed: func(*D, *D) bool { return true }}
+	slotsMu.Lock()
+	defer slotsMu.Unlock()
+	if t := typeSlotsLocked[D](); slot < len(t.changed) && t.changed[slot] != nil {
+		f.changed = t.changed[slot].(func(a, b *D) bool)
 	}
 	return f
-}
-
-// comparableValue returns whether == compares two values of t without panicking: t is comparable and holds no
-// interface, whose dynamic value may not be. It runs once per field, as a DerivedField of it registers.
-func comparableValue(t reflect.Type) bool {
-	switch t.Kind() {
-	case reflect.Interface:
-		return false
-	case reflect.Array:
-		return comparableValue(t.Elem())
-	case reflect.Struct:
-		for f := range t.Fields() {
-			if !comparableValue(f.Type) {
-				return false
-			}
-		}
-		return true
-	}
-	return t.Comparable()
 }
 
 // fieldLocked returns the store's registered field of f's slot, registering f if none is: every DerivedField of one
@@ -150,21 +164,23 @@ func (c *core[K, O, D]) versionLocked(f *registeredField[D], cur, next *Entry[O,
 	return next.versions.with(f.slot, c.version)
 }
 
-// Field is a handle on one field of a Derived type: its slot, its name and its address in a D. Make one with FieldAt,
-// as a generated handle does, or FieldOf from the field func a DerivedField of it takes.
+// Field is a handle on one top-level field of a Derived type: its slot, its name and its address in a D. Make one with
+// FieldAt, as a generated handle does, as a package-level value, or FieldOf from the field func a DerivedField of it
+// takes.
 type Field[D, F any] struct {
 	slot int
 	name string
 	ptr  func(*D) *F
 }
 
-// FieldAt returns the Field of the field ptr picks out of a D, named name, at slot. It panics if the field has another
-// slot, or slot another field.
-func FieldAt[D, F any](slot int, name string, ptr func(*D) *F) Field[D, F] {
+// FieldAt returns the Field of the field ptr picks out of a D, named name, at slot, which a commit compares with equal
+// to tell whether a write changed it, and so moves its version: equal is pure and cheap, and a false unequal costs only a
+// version. It panics if the field has another slot, slot another field, or the field isn't a top-level field of D.
+func FieldAt[D, F any](slot int, name string, ptr func(*D) *F, equal func(a, b F) bool) Field[D, F] {
 	slotsMu.Lock()
 	defer slotsMu.Unlock()
 	t := typeSlotsLocked[D]()
-	at := any(ptr(t.probe.(*D)))
+	at := topLevelLocked(t, ptr)
 	if i := slices.Index(t.fields, at); i >= 0 && i != slot {
 		panic(fmt.Sprintf("field %s of %s is at slot %d, not %d", name, reflect.TypeFor[D](), i, slot))
 	}
@@ -175,6 +191,10 @@ func FieldAt[D, F any](slot int, name string, ptr func(*D) *F) Field[D, F] {
 		panic(fmt.Sprintf("slot %d of %s is another field than %s", slot, reflect.TypeFor[D](), name))
 	}
 	t.fields[slot] = at
+	if slot >= len(t.changed) {
+		t.changed = append(t.changed, make([]any, slot+1-len(t.changed))...)
+	}
+	t.changed[slot] = func(a, b *D) bool { return !equal(*ptr(a), *ptr(b)) }
 	return Field[D, F]{slot: slot, name: name, ptr: ptr}
 }
 
@@ -192,6 +212,9 @@ func (f Field[D, F]) Name() string { return f.name }
 
 // Get returns the field's value in d.
 func (f Field[D, F]) Get(d *D) F { return *f.ptr(d) }
+
+// Get returns the field f of e's Derived fields: Field.Get of an entry, a function since a method can't take Entry's O.
+func Get[O, D, F any](f Field[D, F], e Entry[O, D]) F { return *f.ptr(&e.Derived) }
 
 // VersionedOf returns f in e with its version.
 func VersionedOf[O, D, F any](f Field[D, F], e Entry[O, D]) Versioned[F] {

@@ -5,7 +5,7 @@ package imports
 import (
 	v1 "k8s.io/api/core/v1"
 
-	st "github.com/awslabs/operatorpkg/state/gen/testdata/stub/state"
+	st "github.com/awslabs/operatorpkg/state"
 )
 
 // maps and resource clash with the packages the generated file imports, which it then imports as maps2 and resource2.

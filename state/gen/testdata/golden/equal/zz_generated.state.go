@@ -6,7 +6,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/awslabs/operatorpkg/state/gen/testdata/stub/state"
+	"github.com/awslabs/operatorpkg/state"
 	"k8s.io/apimachinery/pkg/api/resource"
 )
 

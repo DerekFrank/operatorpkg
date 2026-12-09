@@ -5,8 +5,9 @@ package single
 import (
 	"maps"
 
-	"github.com/awslabs/operatorpkg/state/gen/testdata/stub/state"
+	"github.com/awslabs/operatorpkg/state"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 )
 
 // Entry is an entry of the store of NodeDerived: a *corev1.Node and its NodeDerived.
@@ -31,12 +32,14 @@ var Fields = struct {
 	Usage    state.Field[NodeDerived, *Usage]
 	Requests state.Field[NodeDerived, map[string]int]
 }{
-	Linked:   state.FieldAt(0, "single.NodeDerived.Linked", func(d *NodeDerived) *Linked { return &d.Linked }),
-	Pods:     state.FieldAt(1, "single.NodeDerived.Pods", func(d *NodeDerived) *int { return &d.Pods }),
-	Deleting: state.FieldAt(2, "single.NodeDerived.Deleting", func(d *NodeDerived) *bool { return &d.Deleting }),
-	Capacity: state.FieldAt(3, "single.NodeDerived.Capacity", func(d *NodeDerived) *corev1.ResourceList { return &d.Capacity }),
-	Usage:    state.FieldAt(4, "single.NodeDerived.Usage", func(d *NodeDerived) **Usage { return &d.Usage }),
-	Requests: state.FieldAt(5, "single.NodeDerived.Requests", func(d *NodeDerived) *map[string]int { return &d.Requests }),
+	Linked:   state.FieldAt(0, "single.NodeDerived.Linked", func(d *NodeDerived) *Linked { return &d.Linked }, func(a, b Linked) bool { return a == b }),
+	Pods:     state.FieldAt(1, "single.NodeDerived.Pods", func(d *NodeDerived) *int { return &d.Pods }, func(a, b int) bool { return a == b }),
+	Deleting: state.FieldAt(2, "single.NodeDerived.Deleting", func(d *NodeDerived) *bool { return &d.Deleting }, func(a, b bool) bool { return a == b }),
+	Capacity: state.FieldAt(3, "single.NodeDerived.Capacity", func(d *NodeDerived) *corev1.ResourceList { return &d.Capacity }, func(a, b corev1.ResourceList) bool {
+		return maps.EqualFunc(a, b, func(x, y resource.Quantity) bool { return x.Cmp(y) == 0 })
+	}),
+	Usage:    state.FieldAt(4, "single.NodeDerived.Usage", func(d *NodeDerived) **Usage { return &d.Usage }, func(a, b *Usage) bool { return a == b }),
+	Requests: state.FieldAt(5, "single.NodeDerived.Requests", func(d *NodeDerived) *map[string]int { return &d.Requests }, func(a, b map[string]int) bool { return maps.Equal(a, b) }),
 }
 
 // nodeInputsSubset is the subset of the entries of the store of NodeDerived that nodeInputs holds.

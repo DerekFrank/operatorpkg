@@ -210,8 +210,14 @@ func (g *pkgGen) writeDerived(w *bytes.Buffer, k *kind) {
 			fmt.Fprintf(&init, "\t%s: %s[%s](%d, %q, %s),\n", f.Name(), g.stateRef("HoldableFieldAt"), params, slot, name, ptr)
 			continue
 		}
+		eq, err := g.compare(f.Type())
+		if err != nil {
+			g.errorf(f.Pos(), "+state:derived field %s.%s, which a commit compares to version it: %v", d, f.Name(), err)
+			continue
+		}
+		equal := fmt.Sprintf("func(a, b %s) bool { return %s }", t, eq.expr("a", "b"))
 		fmt.Fprintf(&decl, "\t%s %s[%s, %s]\n", f.Name(), g.stateRef("Field"), d, t)
-		fmt.Fprintf(&init, "\t%s: %s(%d, %q, %s),\n", f.Name(), g.stateRef("FieldAt"), slot, name, ptr)
+		fmt.Fprintf(&init, "\t%s: %s(%d, %q, %s, %s),\n", f.Name(), g.stateRef("FieldAt"), slot, name, ptr, equal)
 	}
 	fmt.Fprintf(w, "// %s are %s's fields, by slot, in declaration order: a state.HoldableField for one marked %s,\n", k.fieldsVar(), d, holdsMarker)
 	fmt.Fprintf(w, "// which holds are made on, and a state.Field for any other.\n")

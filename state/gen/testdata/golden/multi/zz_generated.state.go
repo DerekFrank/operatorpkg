@@ -5,7 +5,7 @@ package multi
 import (
 	"maps"
 
-	"github.com/awslabs/operatorpkg/state/gen/testdata/stub/state"
+	"github.com/awslabs/operatorpkg/state"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/types"
@@ -29,8 +29,8 @@ var NodeFields = struct {
 	Pods     state.Field[NodeDerived, int]
 	Deleting state.Field[NodeDerived, bool]
 }{
-	Pods:     state.FieldAt(0, "multi.NodeDerived.Pods", func(d *NodeDerived) *int { return &d.Pods }),
-	Deleting: state.FieldAt(1, "multi.NodeDerived.Deleting", func(d *NodeDerived) *bool { return &d.Deleting }),
+	Pods:     state.FieldAt(0, "multi.NodeDerived.Pods", func(d *NodeDerived) *int { return &d.Pods }, func(a, b int) bool { return a == b }),
+	Deleting: state.FieldAt(1, "multi.NodeDerived.Deleting", func(d *NodeDerived) *bool { return &d.Deleting }, func(a, b bool) bool { return a == b }),
 }
 
 // PodEntry is an entry of the Pod store: a *corev1.Pod and its PodDerived.
@@ -51,8 +51,10 @@ var PodFields = struct {
 	Bound    state.Field[PodDerived, string]
 	Requests state.Field[PodDerived, corev1.ResourceList]
 }{
-	Bound:    state.FieldAt(0, "multi.PodDerived.Bound", func(d *PodDerived) *string { return &d.Bound }),
-	Requests: state.FieldAt(1, "multi.PodDerived.Requests", func(d *PodDerived) *corev1.ResourceList { return &d.Requests }),
+	Bound: state.FieldAt(0, "multi.PodDerived.Bound", func(d *PodDerived) *string { return &d.Bound }, func(a, b string) bool { return a == b }),
+	Requests: state.FieldAt(1, "multi.PodDerived.Requests", func(d *PodDerived) *corev1.ResourceList { return &d.Requests }, func(a, b corev1.ResourceList) bool {
+		return maps.EqualFunc(a, b, func(x, y resource.Quantity) bool { return x.Cmp(y) == 0 })
+	}),
 }
 
 // nodeInputsSubset is the subset of the entries of the Node store that nodeInputs holds.

@@ -11,7 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/types"
 
-	"github.com/awslabs/operatorpkg/state/gen/testdata/stub/state"
+	"github.com/awslabs/operatorpkg/state"
 )
 
 const (
@@ -87,7 +87,7 @@ func TestSumProperty(t *testing.T) {
 	}
 }
 
-// TestCountReference checks the counts against the stub's state.Count, Karpenter's.
+// TestCountReference checks the counts against the state package's state.Count, Karpenter's.
 func TestCountReference(t *testing.T) {
 	r := rand.New(rand.NewPCG(3, 4))
 	var f NodeCounts
@@ -120,7 +120,7 @@ func TestCountReference(t *testing.T) {
 	}
 }
 
-// TestValueReference checks a value against the stub's state.Value.
+// TestValueReference checks a value against the state package's state.Value.
 func TestValueReference(t *testing.T) {
 	r := rand.New(rand.NewPCG(5, 6))
 	nodes := []*corev1.Node{nil, {}, {}}
@@ -140,7 +140,7 @@ func TestValueReference(t *testing.T) {
 	}
 }
 
-// TestKeyedReference checks both keyeds against the stub's state.Keyed.
+// TestKeyedReference checks both keyeds against the state package's state.Keyed.
 func TestKeyedReference(t *testing.T) {
 	r := rand.New(rand.NewPCG(7, 8))
 	var persistent, ref state.Map[string, LaunchOption]

@@ -6,13 +6,13 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 
-	"github.com/awslabs/operatorpkg/state/gen/testdata/stub/state"
+	"github.com/awslabs/operatorpkg/state"
 )
 
 func TestHolds(t *testing.T) {
-	var store objectStore
+	var store *objectStore = state.NewObjectStore[string, *corev1.Node, NodeClaimDerived](nil)
 	// A held field's handle has Holds; another field's is a plain state.Field, which doesn't compile with Holds.
-	if Fields.Nominations.Holds(&store) == nil || Fields.Usage.Holds(&store) == nil {
+	if Fields.Nominations.Holds(store) == nil || Fields.Usage.Holds(store) == nil {
 		t.Fatal("no holds")
 	}
 	var _ state.Field[NodeClaimDerived, bool] = Fields.Deleting

@@ -39,7 +39,9 @@ import (
 type poolFields struct {
 	poolUsage
 	Reserved int
-	Backoff  backoff
+	// Claims counts a NodePool's NodeClaims, a top-level field of its own.
+	Claims  int
+	Backoff backoff
 }
 
 // backoff is a NodePool's drift back-off, a held-only field: its own contribution, which only what's Set sets.
@@ -49,8 +51,22 @@ func (b backoff) Update(backoff, backoff) backoff { return b }
 func (b backoff) Equal(o backoff) bool            { return b == o }
 func (b backoff) Covers(backoff) bool             { return false }
 
+// poolHandles are poolFields' handles, by slot in declaration order, as state-gen generates them: each field compared
+// with its equal, so a write that leaves it equal moves no version.
+var poolHandles = struct {
+	Usage    Field[poolFields, poolUsage]
+	Reserved Field[poolFields, int]
+	Claims   Field[poolFields, int]
+	Backoff  HoldableField[string, string, poolFields, backoff]
+}{
+	Usage:    FieldAt(0, "poolFields.poolUsage", usageField, func(a, b poolUsage) bool { return a == b }),
+	Reserved: FieldAt(1, "poolFields.Reserved", func(f *poolFields) *int { return &f.Reserved }, func(a, b int) bool { return a == b }),
+	Claims:   FieldAt(2, "poolFields.Claims", func(f *poolFields) *int { return &f.Claims }, func(a, b int) bool { return a == b }),
+	Backoff:  HoldableFieldAt[string, string](3, "poolFields.Backoff", func(f *poolFields) *backoff { return &f.Backoff }),
+}
+
 // backoffField is the HoldableField of each NodePool's back-off.
-var backoffField = HoldableField[string, string, poolFields, backoff]{FieldOf(func(f *poolFields) *backoff { return &f.Backoff })}
+var backoffField = poolHandles.Backoff
 
 // poolUsage is the field of a NodePool's fields its NodeClaims' usage contributes to.
 type poolUsage struct {
@@ -516,12 +532,12 @@ var _ = ginkgo.Describe("Close", func() {
 		cpus := NewStore[string, int64, struct{}]()
 		s := newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(cpus.Reader), func(string, Entry[int64, struct{}]) string { return "x" },
 			func(_ string, e Entry[int64, struct{}]) Count { return Count(e.Object) },
-			func(f *poolFields) *int { return &f.Count })))
+			func(f *poolFields) *int { return &f.Claims })))
 		var notes int
 		note := func(Change[string, int64, struct{}]) { notes++ }
 		cpus.subscribe(note)
 		cpus.Feed("a", 2)
-		Expect(fields(s, "x").Count).To(Equal(2))
+		Expect(fields(s, "x").Claims).To(Equal(2))
 		Expect(notes).To(Equal(1))
 
 		cpus.Close()
@@ -530,7 +546,7 @@ var _ = ginkgo.Describe("Close", func() {
 		Expect(cpus.s.subscribers).To(BeEmpty(), "subscribers of the closed store, once subscribed to")
 		cpus.s.mu.Unlock()
 		cpus.Feed("a", 5)
-		Expect(fields(s, "x").Count).To(Equal(2), "x once its source closed, want what it held")
+		Expect(fields(s, "x").Claims).To(Equal(2), "x once its source closed, want what it held")
 		Expect(notes).To(Equal(1), "notes once the store closed, want none")
 	})
 })
