@@ -1,0 +1,1 @@
+nokind.go:4:1: +state:subset of inputs reads a store's entries, and the package has no +state:derived type

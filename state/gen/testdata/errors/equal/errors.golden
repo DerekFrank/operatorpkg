@@ -1,0 +1,16 @@
+equal.go:11:2: field Bad.Fn: func() is not comparable and has no Equal(func()) bool method; give it one, or a +state:equal marker
+equal.go:12:2: field Bad.Struct: noEqual is not comparable and has no Equal(noEqual) bool method; give it one, or a +state:equal marker
+equal.go:13:2: field Bad.Map: its values: func() is not comparable and has no Equal(func()) bool method; give it one, or a +state:equal marker
+equal.go:14:2: field Bad.Slice: its elements: noEqual is not comparable and has no Equal(noEqual) bool method; give it one, or a +state:equal marker
+equal.go:15:2: field Bad.Array: [2]noEqual is not comparable and has no Equal([2]noEqual) bool method; give it one, or a +state:equal marker
+equal.go:19:1: +state:equal takes no arguments
+equal.go:23:6: +state markers mark a struct type, and NotStruct is a int
+equal.go:26:6: +state markers mark a non-generic struct type, and Generic is generic
+equal.go:29:6: +state markers mark a defined struct type, and Alias is an alias
+equal.go:34:1: unknown marker +state:equals; the markers are +state:equal, +state:derived, +state:subset, +state:contribution, and +state:holds on a field
+equal.go:38:1: duplicate +state:equal marker; the first is at equal.go:37:1
+equal.go:42:6: HasEqual has an Equal method at equal.go:45:17; remove it, or the +state marker that generates one
+equal.go:47:1: +state:equal is not in the doc comment of a type declaration, nor a +state:holds of a struct field
+equal.go:52:2: +state:equal marks a type; a field takes only +state:holds
+equal.go:54:8: +state:holds takes no arguments
+equal.go:57:1: +state:holds marks a field of a +state:derived struct, not a type
