@@ -379,6 +379,9 @@ var _ = Describe("Controller", func() {
 		Expect(GetMetric("operator_customobject_status_condition_transitions_total", conditionLabels(test.ConditionTypeBar, metav1.ConditionUnknown))).To(BeNil())
 	})
 	It("should not race when reconciling status conditions simultaneously", func() {
+		// The reconciles below block on the FakeRecorder and outlive this spec, so they must not read
+		// the suite-level vars that the next BeforeEach reassigns.
+		ctx, controller := ctx, controller
 		var objs []*test.CustomObject
 		for range 100 {
 			testObject := test.Object(&test.CustomObject{})
@@ -1032,6 +1035,9 @@ var _ = Describe("Generic Controller", func() {
 		Expect(GetMetric("operator_testgenericobject_status_condition_transitions_total", conditionLabels(ConditionTypeBaz, metav1.ConditionUnknown))).To(BeNil())
 	})
 	It("should not race when reconciling status conditions simultaneously", func() {
+		// The reconciles below block on the FakeRecorder and outlive this spec, so they must not read
+		// the suite-level vars that the next BeforeEach reassigns.
+		ctx, genericController := ctx, genericController
 		var objs []*TestGenericObject
 		for range 100 {
 			testObject := test.Object(&TestGenericObject{})
