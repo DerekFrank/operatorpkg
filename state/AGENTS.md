@@ -466,17 +466,22 @@ contribution read.
   `Derived`, or a touch a sweep makes, is equal.
 - **`state.EntrySubset(store)` is the Subset that is the whole entry**, which a
   `DerivedField` recomputes on every change and touch without comparing.
-- **Holds are a field's, in one store.** A `+state:holds` field's handle is a
-  `state.HoldableField[K, O, D, F]`, whose type `F` is its own `Contribution[F,
-  F]`. `field.Holds(store)` returns its `*state.Holds` in that `*Store`, for
-  writes: `Reserve`, `ReserveEach`, `Set`, `SetAt`, `Release` and `Remove`. The
-  field has one claimant per store: a second `Holds` of it panics. Any number of
-  `DerivedField`s may also write it. A hold counts in place of its source's
-  real contribution from the first of them, in construction order, from a
-  source keyed by the store's `K` contributing an `F`, which covers it and whose
-  source object it binds to; with none, the field is held-only for its holds. A
-  source that holds skips the subset comparison and commits on every change, so
-  the hold ends when its real contribution covers it or its object goes.
+- **Holds are a field's, in one store.** A `+state:holds[,source=<KeyType>]`
+  field's handle is a `state.HoldableField[KS, K, O, D, F]`, whose type `F` is
+  its own `Contribution[F, F]` and whose `KS` is its holds' source key type,
+  the store's own `K` unless `source=` names another, such as the pods a
+  NodeClaim's nominations are held for. `field.Holds(store)` returns its
+  `*state.Holds[KS, K, O, D, F]` in that `*Store`, for writes: `Reserve`,
+  `ReserveEach`, `Set`, `SetAt`, `Release` and `Remove`, each of a source of
+  key type `KS`. The field has one claimant per store: a second `Holds` of it
+  panics. Any number of `DerivedField`s may also write it. A hold counts in
+  place of its source's real contribution from the first of them, in
+  construction order, from a source keyed by `KS` contributing an `F`, which
+  covers it and whose source object it binds to by UID; with none, a field of
+  the store's own `K` is held-only for its holds, and one of another `KS`
+  panics. A source that holds skips the subset comparison and commits on every
+  change, so the hold ends when its real contribution covers it or its object
+  goes.
 - **A field no `DerivedField` writes is held-only**: only what's `Set` under
   the entry's own key sets it. A record about an object lives in one, such as a
   NodePool's drift back-off, what the pod metrics have seen of a pod
@@ -1572,7 +1577,8 @@ specs build stores of any kind.
    contribution type over it whose `Update` writes each of its fields through a
    shared one, correct on a zero receiver, and, for maps, `Equal`; a custom
    fold only where none fits, saying why.
-4. Mark the `Derived` struct `+state:derived` (and a held field `+state:holds`)
+4. Mark the `Derived` struct `+state:derived` (and a held field `+state:holds`,
+   with `source=<KeyType>` for holds of another store's sources)
    for state-gen, make each field's `DerivedFieldOf` or `DeriveFromSelf` on its
    own, of the subset its key and contribution read, naming the field it writes
    (`&d.X`), build it in with `WithDerived`, and check a contribution type's

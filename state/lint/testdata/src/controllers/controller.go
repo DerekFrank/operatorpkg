@@ -62,13 +62,13 @@ type Controller struct {
 	read *state.Store[string, string, Counts]
 	// held is a store built WithDerived whose holds the controller takes, which read and write it.
 	held  *state.Store[string, string, Counts]
-	holds *state.Holds[string, string, Counts, int]
+	holds *state.Holds[string, string, string, Counts, int]
 }
 
 func active(c *Counts) *int { return &c.Active }
 
 // activeHolds is the holdable field active writes.
-var activeHolds state.HoldableField[string, string, Counts, int]
+var activeHolds state.HoldableField[string, string, string, Counts, int]
 
 // byName is an index of stores of Counts.
 var byName = state.IndexOn(func(string, state.Entry[string, Counts]) []string { return nil })

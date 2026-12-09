@@ -8,6 +8,7 @@ import (
 	"github.com/awslabs/operatorpkg/state"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 // Equal reports whether a and b are equal, field by field.
@@ -45,14 +46,14 @@ type objectStore = state.Store[string, *corev1.Node, NodeClaimDerived]
 // which holds are made on, and a state.Field for any other.
 var Fields = struct {
 	Cost        state.Field[NodeClaimDerived, float64]
-	Nominations state.HoldableField[string, *corev1.Node, NodeClaimDerived, Nominations]
+	Nominations state.HoldableField[types.NamespacedName, string, *corev1.Node, NodeClaimDerived, Nominations]
 	Deleting    state.Field[NodeClaimDerived, bool]
-	Usage       state.HoldableField[string, *corev1.Node, NodeClaimDerived, Usage]
+	Usage       state.HoldableField[string, string, *corev1.Node, NodeClaimDerived, Usage]
 }{
 	Cost:        state.FieldAt(0, "holds.NodeClaimDerived.Cost", func(d *NodeClaimDerived) *float64 { return &d.Cost }, func(a, b float64) bool { return a == b }),
-	Nominations: state.HoldableFieldAt[string, *corev1.Node, NodeClaimDerived](1, "holds.NodeClaimDerived.Nominations", func(d *NodeClaimDerived) *Nominations { return &d.Nominations }),
+	Nominations: state.HoldableFieldAt[types.NamespacedName, string, *corev1.Node, NodeClaimDerived](1, "holds.NodeClaimDerived.Nominations", func(d *NodeClaimDerived) *Nominations { return &d.Nominations }),
 	Deleting:    state.FieldAt(2, "holds.NodeClaimDerived.Deleting", func(d *NodeClaimDerived) *bool { return &d.Deleting }, func(a, b bool) bool { return a == b }),
-	Usage:       state.HoldableFieldAt[string, *corev1.Node, NodeClaimDerived](3, "holds.NodeClaimDerived.Usage", func(d *NodeClaimDerived) *Usage { return &d.Usage }),
+	Usage:       state.HoldableFieldAt[string, string, *corev1.Node, NodeClaimDerived](3, "holds.NodeClaimDerived.Usage", func(d *NodeClaimDerived) *Usage { return &d.Usage }),
 }
 
 // nominationInputsSubset is the subset of the entries of the NodeClaim store that nominationInputs holds.

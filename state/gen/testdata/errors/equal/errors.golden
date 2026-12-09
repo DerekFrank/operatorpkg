@@ -12,5 +12,5 @@ equal.go:38:1: duplicate +state:equal marker; the first is at equal.go:37:1
 equal.go:42:6: HasEqual has an Equal method at equal.go:45:17; remove it, or the +state marker that generates one
 equal.go:47:1: +state:equal is not in the doc comment of a type declaration, nor a +state:holds of a struct field
 equal.go:52:2: +state:equal marks a type; a field takes only +state:holds
-equal.go:54:8: +state:holds takes no arguments
+equal.go:54:8: +state:holds takes only source=<KeyType>
 equal.go:57:1: +state:holds marks a field of a +state:derived struct, not a type

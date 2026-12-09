@@ -5,12 +5,19 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/awslabs/operatorpkg/state"
 )
 
 func TestHolds(t *testing.T) {
-	var store *objectStore = state.NewObjectStore[string, *corev1.Node, NodeClaimDerived](nil)
+	pods := state.NewObjectStore[types.NamespacedName, *corev1.Pod, struct{}](nil)
+	// Nominations are held for pods, so a DerivedField from the pods, which contributes nothing, binds them.
+	nominations := state.DerivedFieldOf[string, *corev1.Node](state.ObjectSubset(pods.Reader),
+		func(types.NamespacedName, state.Object[*corev1.Pod]) string { return "" },
+		func(types.NamespacedName, state.Object[*corev1.Pod]) Nominations { return 0 },
+		func(d *NodeClaimDerived) *Nominations { return &d.Nominations })
+	var store *objectStore = state.NewObjectStore[string, *corev1.Node, NodeClaimDerived](nil, state.WithDerived(nominations))
 	// A held field's handle has Holds; another field's is a plain state.Field, which doesn't compile with Holds.
 	if Fields.Nominations.Holds(store) == nil || Fields.Usage.Holds(store) == nil {
 		t.Fatal("no holds")

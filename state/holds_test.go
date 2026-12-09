@@ -19,6 +19,8 @@ package state
 import (
 	ginkgo "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -105,5 +107,26 @@ var _ = ginkgo.Describe("Holds", func() {
 		_, ok := h.Set("x", []string{"x"}, backoff{Level: 3}, 0, admitAll)
 		Expect(ok).To(BeTrue())
 		Expect(fields(s, "x").Backoff).To(Equal(backoff{Level: 3}))
+	})
+	ginkgo.It("should hold for sources of another key type through the DerivedField from them, bound to their objects", func() {
+		nodeClaims := newNodeClaims()
+		s := newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf,
+			func(types.NamespacedName, nodeClaimEntry) backoff { return backoff{} }, func(f *poolFields) *backoff { return &f.Backoff })))
+		field := HoldableFieldAt[types.NamespacedName, string, string](3, "poolFields.Backoff", func(f *poolFields) *backoff { return &f.Backoff })
+		h := field.Holds(s)
+		s.Feed("x", "pool x")
+		a := types.NamespacedName{Name: "a"}
+		_, _, ok := h.Reserve(a, []string{"x"}, func(backoff, bool) backoff { return backoff{Level: 2} }, 0, nil, admitAll)
+		Expect(ok).To(BeTrue())
+		Expect(fields(s, "x").Backoff).To(Equal(backoff{Level: 2}), "the hold, for a NodeClaim that doesn't exist yet")
+		put(nodeClaims, nodeClaim("a", "x", 1, "1"))
+		Expect(fields(s, "x").Backoff).To(Equal(backoff{Level: 2}), "bound to the first NodeClaim that appears")
+		put(nodeClaims, &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "a", UID: "other", ResourceVersion: "2",
+			Labels: map[string]string{poolLabel: "x"}}})
+		Expect(fields(s, "x").Backoff).To(Equal(backoff{}), "ended by another UID under the name")
+	})
+	ginkgo.It("should panic on Holds of sources of another key type no DerivedField is from", func() {
+		field := HoldableFieldAt[types.NamespacedName, string, string](3, "poolFields.Backoff", func(f *poolFields) *backoff { return &f.Backoff })
+		Expect(func() { field.Holds(newPools()) }).To(PanicWith(ContainSubstring("so no source binds them")))
 	})
 })

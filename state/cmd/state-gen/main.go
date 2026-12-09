@@ -15,10 +15,10 @@
 // on a struct type generates its SubsetSpec, <Type>Subset, filling its fields from the paths in order, and its Equal,
 // store=Name naming the +state:derived store it reads in a package of more than one;
 //
-//	// +state:holds
+//	// +state:holds[,source=<KeyType>]
 //
 // on a field of a +state:derived struct, one whose type is its own state.Contribution, makes its handle in Fields a
-// state.HoldableField, which has Holds; and
+// state.HoldableField, which has Holds, of sources keyed by the store's key, or by the KeyType source= names; and
 //
 //	// +state:contribution=sum|count|value|keyed|latest[,into=F]
 //

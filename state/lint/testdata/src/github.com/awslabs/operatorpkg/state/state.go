@@ -128,36 +128,36 @@ func DeriveFromSelf[K comparable, O, D, T, F any](subset func(K, Entry[O, D]) T,
 }
 
 // HoldableField is a field of a store's Derived holds can be made on.
-type HoldableField[K comparable, O, D, F any] struct{}
+type HoldableField[KS, K comparable, O, D, F any] struct{}
 
-func (HoldableField[K, O, D, F]) Holds(*Store[K, O, D]) *Holds[K, O, D, F] {
-	return &Holds[K, O, D, F]{}
+func (HoldableField[KS, K, O, D, F]) Holds(*Store[K, O, D]) *Holds[KS, K, O, D, F] {
+	return &Holds[KS, K, O, D, F]{}
 }
 
 // Holds are the holds on one HoldableField of a store's entries.
-type Holds[K comparable, O, D, F any] struct{}
+type Holds[KS, K comparable, O, D, F any] struct{}
 
-func (*Holds[K, O, D, F]) Reserve(source K, keys []K, value func(F, bool) F, ttl time.Duration, replacing []K, admit func(K, Entry[O, D]) bool) (*Hold, K, bool) {
+func (*Holds[KS, K, O, D, F]) Reserve(source KS, keys []K, value func(F, bool) F, ttl time.Duration, replacing []KS, admit func(K, Entry[O, D]) bool) (*Hold, K, bool) {
 	var none K
 	return nil, none, false
 }
 
-func (*Holds[K, O, D, F]) ReserveEach(sources iter.Seq[K], keys []K, value func(F, bool) F, ttl time.Duration, replacing []K, admit func(K, Entry[O, D]) bool) []*Hold {
+func (*Holds[KS, K, O, D, F]) ReserveEach(sources iter.Seq[KS], keys []K, value func(F, bool) F, ttl time.Duration, replacing []KS, admit func(K, Entry[O, D]) bool) []*Hold {
 	return nil
 }
 
-func (*Holds[K, O, D, F]) Set(source K, keys []K, value F, ttl time.Duration, admit func(K, Entry[O, D]) bool) (K, bool) {
+func (*Holds[KS, K, O, D, F]) Set(source KS, keys []K, value F, ttl time.Duration, admit func(K, Entry[O, D]) bool) (K, bool) {
 	var none K
 	return none, false
 }
 
-func (*Holds[K, O, D, F]) SetAt(version uint64, source K, keys []K, value F, ttl time.Duration, admit func(K, Entry[O, D]) bool) (K, bool, error) {
+func (*Holds[KS, K, O, D, F]) SetAt(version uint64, source KS, keys []K, value F, ttl time.Duration, admit func(K, Entry[O, D]) bool) (K, bool, error) {
 	var none K
 	return none, false, nil
 }
 
-func (*Holds[K, O, D, F]) Release(K) {}
-func (*Holds[K, O, D, F]) Remove()   {}
+func (*Holds[KS, K, O, D, F]) Release(KS) {}
+func (*Holds[KS, K, O, D, F]) Remove()    {}
 
 // Hold is what Reserve holds.
 type Hold struct{}
@@ -165,7 +165,7 @@ type Hold struct{}
 func (*Hold) Release() {}
 
 // commit is the state package's own: it writes Derived, and reserves for a caller, which only outside it are reported.
-func commit[O, D any](e *Entry[O, D], d D, h *Holds[string, O, D, int]) {
+func commit[O, D any](e *Entry[O, D], d D, h *Holds[string, string, O, D, int]) {
 	e.Derived = d
 	h.Reserve("a", nil, nil, 0, nil, nil)
 }

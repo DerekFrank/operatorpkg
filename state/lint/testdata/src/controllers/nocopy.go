@@ -132,7 +132,7 @@ func writeMethods(pools Pools) {
 
 // writeSources writes the objects of each source of the store's own: a range over an uncopied List, and an entry the
 // function is passed; and a state method named Set*, which writes no object.
-func writeSources(pools Pools, passed PoolEntry, h *state.Holds[string, string, Counts, int]) {
+func writeSources(pools Pools, passed PoolEntry, h *state.Holds[string, string, string, Counts, int]) {
 	for _, e := range pools.List(client.UnsafeDisableDeepCopy) {
 		e.Object.Conditions = nil // want `e.Object.Conditions writes through an object a store holds`
 	}

@@ -21,6 +21,8 @@ type kind struct {
 	prefix string
 	// fields are the Derived struct's fields, by slot.
 	fields []*types.Var
+	// sources are the source key types of the held fields' holds.
+	sources map[*types.Var]types.Type
 }
 
 func (k *kind) entry() string  { return k.prefix + "Entry" }
@@ -118,11 +120,25 @@ func (g *pkgGen) kindOf(m *marked) *kind {
 		if g.invalid(f.Type(), f.Pos(), "field "+m.obj.Name()+"."+f.Name()) {
 			return nil
 		}
-		if pos, ok := m.holds[f]; ok {
+		if h, ok := m.holds[f]; ok {
 			if why := g.notContribution(f.Type()); why != "" {
-				g.errorf(pos, "%s field %s.%s: %s", holdsMarker, m.obj.Name(), f.Name(), why)
+				g.errorf(h.pos, "%s field %s.%s: %s", holdsMarker, m.obj.Name(), f.Name(), why)
 				return nil
 			}
+			source := k.key
+			if h.source != "" {
+				if source, ok = g.resolveType(h.pos, m.obj.Pos(), "holds", "source", h.source); !ok {
+					return nil
+				}
+				if !types.Comparable(source) {
+					g.errorf(h.pos, "%s source=%s is not comparable", holdsMarker, h.source)
+					return nil
+				}
+			}
+			if k.sources == nil {
+				k.sources = map[*types.Var]types.Type{}
+			}
+			k.sources[f] = source
 		}
 		k.fields = append(k.fields, f)
 	}
@@ -206,8 +222,9 @@ func (g *pkgGen) writeDerived(w *bytes.Buffer, k *kind) {
 		name := g.pkg.Name + "." + d + "." + f.Name()
 		ptr := fmt.Sprintf("func(d *%s) *%s { return &d.%s }", d, t, f.Name())
 		if k.holdable(f) {
-			fmt.Fprintf(&decl, "\t%s %s[%s, %s]\n", f.Name(), g.stateRef("HoldableField"), params, t)
-			fmt.Fprintf(&init, "\t%s: %s[%s](%d, %q, %s),\n", f.Name(), g.stateRef("HoldableFieldAt"), params, slot, name, ptr)
+			source := g.typeString(k.sources[f])
+			fmt.Fprintf(&decl, "\t%s %s[%s, %s, %s]\n", f.Name(), g.stateRef("HoldableField"), source, params, t)
+			fmt.Fprintf(&init, "\t%s: %s[%s, %s](%d, %q, %s),\n", f.Name(), g.stateRef("HoldableFieldAt"), source, params, slot, name, ptr)
 			continue
 		}
 		eq, err := g.compare(f.Type())

@@ -38,7 +38,7 @@ func (r Reservations) Release() {
 
 // NodePools reserves nodes against each pool's limit.
 type NodePools struct {
-	nodes *state.Holds[string, string, Counts, int]
+	nodes *state.Holds[string, string, string, Counts, int]
 }
 
 func one(int, bool) int { return 1 }

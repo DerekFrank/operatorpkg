@@ -57,12 +57,12 @@ var poolHandles = struct {
 	Usage    Field[poolFields, poolUsage]
 	Reserved Field[poolFields, int]
 	Claims   Field[poolFields, int]
-	Backoff  HoldableField[string, string, poolFields, backoff]
+	Backoff  HoldableField[string, string, string, poolFields, backoff]
 }{
 	Usage:    FieldAt(0, "poolFields.poolUsage", usageField, func(a, b poolUsage) bool { return a == b }),
 	Reserved: FieldAt(1, "poolFields.Reserved", func(f *poolFields) *int { return &f.Reserved }, func(a, b int) bool { return a == b }),
 	Claims:   FieldAt(2, "poolFields.Claims", func(f *poolFields) *int { return &f.Claims }, func(a, b int) bool { return a == b }),
-	Backoff:  HoldableFieldAt[string, string](3, "poolFields.Backoff", func(f *poolFields) *backoff { return &f.Backoff }),
+	Backoff:  HoldableFieldAt[string, string, string](3, "poolFields.Backoff", func(f *poolFields) *backoff { return &f.Backoff }),
 }
 
 // backoffField is the HoldableField of each NodePool's back-off.
