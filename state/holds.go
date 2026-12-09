@@ -36,12 +36,13 @@ func HoldableFieldAt[K comparable, O, D any, F Contribution[F, F]](slot int, nam
 	return HoldableField[K, O, D, F]{Field: FieldAt(slot, name, ptr, func(a, b F) bool { return a.Equal(b) })}
 }
 
-// Holds returns the holds on f in s, for writes; read-only code reads the field through a Reader. The holds are of the
-// DerivedField WithDerived built into s that writes f from a source keyed by K, contributing an F, so that each source's
-// real contribution covers what's held for it; f written by no DerivedField is held-only, as a record about an object,
-// such as a NodePool's drift back-off, which only what's Set for an entry, under its own key, sets, bound to the object
-// Set sees. A second Holds of f in s panics, as does one of a field written by DerivedFields none of which, or more than
-// one of which, is from a source keyed by K contributing an F.
+// Holds returns the holds on f in s, for writes; read-only code reads the field through a Reader. The holds belong to
+// the field, and f has one claimant per store: a second Holds of f in s panics. Any number of the DerivedFields WithDerived
+// built into s may also write f. A hold is a provisional contribution of a source keyed by K, counted in place of the
+// source's real one from the first of them, in construction order, from a source keyed by K contributing an F, so that the
+// source's real contribution there covers what's held for it, and binds to that source's object. With none, f is
+// held-only for its holds, as a record about an object, such as a NodePool's drift back-off, which only what's Set for an
+// entry, under its own key, sets, bound to the object Set sees.
 func (f HoldableField[K, O, D, F]) Holds(s *Store[K, O, D]) *Holds[K, O, D, F] {
 	c := s.s
 	slot := f.Slot()
@@ -51,24 +52,13 @@ func (f HoldableField[K, O, D, F]) Holds(s *Store[K, O, D]) *Holds[K, O, D, F] {
 		panic(fmt.Sprintf("a second Holds of %s in one store", f.describe()))
 	}
 	c.holds[slot] = true
-	var matches []*derivation[K, K, O, D, F]
-	writers := c.writers[slot]
-	for _, w := range writers {
+	for _, w := range c.writers[slot] {
 		if d, ok := w.(*derivation[K, K, O, D, F]); ok {
-			matches = append(matches, d)
+			c.mu.Unlock()
+			return &Holds[K, O, D, F]{d: d}
 		}
 	}
 	c.mu.Unlock()
-	switch {
-	case len(matches) == 1:
-		return &Holds[K, O, D, F]{d: matches[0]}
-	case len(matches) > 1:
-		panic(fmt.Sprintf("Holds of %s, which %d DerivedFields from a source keyed by %s write: which one's sources hold is ambiguous",
-			f.describe(), len(matches), reflect.TypeFor[K]()))
-	case len(writers) != 0:
-		panic(fmt.Sprintf("Holds of %s, which no DerivedField from a source keyed by %s contributing a %s writes, so none covers a hold",
-			f.describe(), reflect.TypeFor[K](), reflect.TypeFor[F]()))
-	}
 	held := DeriveFromSelf(identityOf[K, O, D], func(K, identity) K {
 		var none K
 		return none

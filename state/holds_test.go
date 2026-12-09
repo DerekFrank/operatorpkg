@@ -85,14 +85,25 @@ var _ = ginkgo.Describe("Holds", func() {
 		Expect(func() { backoffField.Holds(s) }).To(PanicWith(ContainSubstring("a second Holds")))
 		Expect(backoffField.Holds(newPools())).NotTo(BeNil())
 	})
-	ginkgo.It("should panic on Holds of a field more than one DerivedField from the store's own keys writes", func() {
+	ginkgo.It("should hold for the first DerivedField from the store's own keys that writes the field, beside the others", func() {
 		s := newPools(WithDerived(driftedBackoff()), WithDerived(driftedBackoff()))
-		Expect(func() { backoffField.Holds(s) }).To(PanicWith(ContainSubstring("ambiguous")))
+		h := backoffField.Holds(s)
+		s.Feed("x", "drifted")
+		Expect(fields(s, "x").Backoff).To(Equal(backoff{Level: 1}), "the real contributions")
+		_, ok := h.Set("x", []string{"x"}, backoff{Level: 5}, 0, admitAll)
+		Expect(ok).To(BeTrue())
+		Expect(fields(s, "x").Backoff).To(Equal(backoff{Level: 5}), "the hold, in place of the first's real contribution")
+		h.Release("x")
+		Expect(fields(s, "x").Backoff).To(Equal(backoff{Level: 1}), "the real contribution, once released")
 	})
-	ginkgo.It("should panic on Holds of a field only DerivedFields from sources of other keys write", func() {
+	ginkgo.It("should hold a field only DerivedFields from sources of other keys write as held-only, beside them", func() {
 		nodeClaims := newNodeClaims()
 		s := newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf,
 			func(types.NamespacedName, nodeClaimEntry) backoff { return backoff{Level: 1} }, func(f *poolFields) *backoff { return &f.Backoff })))
-		Expect(func() { backoffField.Holds(s) }).To(PanicWith(ContainSubstring("so none covers a hold")))
+		h := backoffField.Holds(s)
+		s.Feed("x", "pool x")
+		_, ok := h.Set("x", []string{"x"}, backoff{Level: 3}, 0, admitAll)
+		Expect(ok).To(BeTrue())
+		Expect(fields(s, "x").Backoff).To(Equal(backoff{Level: 3}))
 	})
 })

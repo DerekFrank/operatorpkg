@@ -469,13 +469,14 @@ contribution read.
 - **Holds are a field's, in one store.** A `+state:holds` field's handle is a
   `state.HoldableField[K, O, D, F]`, whose type `F` is its own `Contribution[F,
   F]`. `field.Holds(store)` returns its `*state.Holds` in that `*Store`, for
-  writes: `Reserve`, `ReserveEach`, `Set`, `SetAt`, `Release` and `Remove`, the
-  holds of the one `DerivedField` built into the store that writes it from a
-  source keyed by the store's `K` contributing an `F`. A second `Holds` of a
-  field in a store panics, as does one of a field two such `DerivedField`s
-  write, or only others do. A source that holds skips the subset comparison and
-  commits on every change, so the hold ends when its real contribution covers
-  it or its object goes.
+  writes: `Reserve`, `ReserveEach`, `Set`, `SetAt`, `Release` and `Remove`. The
+  field has one claimant per store: a second `Holds` of it panics. Any number of
+  `DerivedField`s may also write it. A hold counts in place of its source's
+  real contribution from the first of them, in construction order, from a
+  source keyed by the store's `K` contributing an `F`, which covers it and whose
+  source object it binds to; with none, the field is held-only for its holds. A
+  source that holds skips the subset comparison and commits on every change, so
+  the hold ends when its real contribution covers it or its object goes.
 - **A field no `DerivedField` writes is held-only**: only what's `Set` under
   the entry's own key sets it. A record about an object lives in one, such as a
   NodePool's drift back-off, what the pod metrics have seen of a pod
