@@ -27,8 +27,8 @@ import (
 )
 
 // Contribution is what one entry of a store contributes to one field of the Derived fields of an entry of another: the
-// field its DeriveFrom names. F is that field's type, never the whole Derived struct.
-// DeriveFrom dispatches each change to Update, and removes a contribution with the zero C as the receiver:
+// field its DerivedField names. F is that field's type, never the whole Derived struct.
+// DerivedField dispatches each change to Update, and removes a contribution with the zero C as the receiver:
 //   - new to a key: next.Update(field, zero);
 //   - same key, contribution changed: next.Update(field, prev);
 //   - same key, contribution equal: nothing;
@@ -38,7 +38,7 @@ import (
 // The zero C contributes nothing: zero.Update(field, zero) is field, zero.Update(c.Update(field, zero), c) is field
 // again, and next.Update(field, prev) equals next.Update(zero.Update(field, prev), zero). So Update is correct on a zero
 // receiver: what it needs to take prev's part out, such as the key of the pod prev holds, it reads from prev, never from
-// the receiver or the DeriveFrom's source key. Update returns a new field and leaves the one it gets intact. Count, Sum
+// the receiver or the DerivedField's source key. Update returns a new field and leaves the one it gets intact. Count, Sum
 // and Value are shared contributions, as is resources.Resources outside this package; a contribution of its own writes
 // each of its fields through one of them where one fits.
 type Contribution[F, C any] interface {
@@ -51,16 +51,16 @@ type Contribution[F, C any] interface {
 	// Covers reports whether the receiver, a source's real contribution, counts what a provisional one Reserve holds for
 	// the source counted, such as a NodeClaim's launched capacity for the largest capacity it could launch with, so that
 	// the commit that counts it ends the hold. The shared contributions cover once the real one contributes something,
-	// so a field of a DeriveFrom whose real records are always zero, which only its holds move, is never covered.
+	// so a field of a DerivedField whose real records are always zero, which only its holds move, is never covered.
 	Covers(provisional C) bool
 }
 
 // derivation is a DerivedField's state in the store it's built into: what each source contributes, and what Holds hold
 // for it, under the store's lock.
 type derivation[K1, K2 comparable, O2, D2, C any] struct {
-	// update writes next in place of prev to the field the DeriveFrom names.
+	// update writes next in place of prev to the field the DerivedField names.
 	update func(fields *D2, next, prev C)
-	// field is the field the DeriveFrom names, as the target registers it.
+	// field is the field the DerivedField names, as the target registers it.
 	field *registeredField[D2]
 	// equal is the contribution's Equal: whether next would leave the field as prev did.
 	equal func(prev, next C) bool
@@ -94,9 +94,9 @@ type derivation[K1, K2 comparable, O2, D2, C any] struct {
 	// unheld is whether Holds.Remove ended its holds, after which it grants none, under to's lock.
 	unheld bool
 	// mayHold are the sources Reserve held for, stored under to's lock before the hold binds to the source's slot, so that
-	// a DeriveFrom that reads it without the lock skips no change of a source that holds. A hold that ends drops its source,
-	// as a Remove or a refused Reserve may not, until a DeriveFrom's commit finds it without one. mayHolds counts them,
-	// added to before a source is stored, so that a DeriveFrom that reads none skips the map: the common case, no holds.
+	// a DerivedField that reads it without the lock skips no change of a source that holds. A hold that ends drops its source,
+	// as a Remove or a refused Reserve may not, until a DerivedField's commit finds it without one. mayHolds counts them,
+	// added to before a source is stored, so that a DerivedField that reads none skips the map: the common case, no holds.
 	mayHold  sync.Map // K1 -> struct{}
 	mayHolds atomic.Int64
 
@@ -202,10 +202,10 @@ func (c *core[K, O, D]) goneLocked(key K) {
 	}
 }
 
-// DeriveOption configures a DeriveFrom: OnExpire.
+// DeriveOption configures a DerivedField: OnExpire.
 type DeriveOption interface{ deriveOption() }
 
-// deriveConfig is a DeriveFrom's options.
+// deriveConfig is a DerivedField's options.
 type deriveConfig struct {
 	expired func()
 }
@@ -217,13 +217,13 @@ func deriveConfigOf[O1 any](opts []DeriveOption) deriveConfig {
 		case onExpire:
 			cfg.expired = o.fn
 		default:
-			panic(fmt.Sprintf("%T doesn't configure a DeriveFrom of a store of %s", opt, reflect.TypeFor[O1]()))
+			panic(fmt.Sprintf("%T doesn't configure a DerivedField of a store of %s", opt, reflect.TypeFor[O1]()))
 		}
 	}
 	return cfg
 }
 
-// recordKeys returns the func that computes a source's record, without its value, from a DeriveFrom's key, of its
+// recordKeys returns the func that computes a source's record, without its value, from a DerivedField's key, of its
 // source subset, and whether the record is keyed by a set.
 //
 // A key that returns a GenericSelector returns no record func, and the func that returns the selector, whose keys the
@@ -239,7 +239,7 @@ func recordKeys[K1 comparable, A any, K2 comparable, C any](key any) (func(K1, A
 	case func(K1, A) GenericSelector[K2]:
 		return nil, k, true
 	default:
-		panic(fmt.Sprintf("%T isn't the key of a DeriveFrom", key))
+		panic(fmt.Sprintf("%T isn't the key of a DerivedField", key))
 	}
 }
 

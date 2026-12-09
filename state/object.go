@@ -46,8 +46,8 @@ type indexOption[K comparable, O, D any] struct{ index storeIndex[K, O, D] }
 func (indexOption[K, O, D]) storeOption() {}
 
 // WithIndex builds idx, an IndexOn, IndexOnSubset, OrderedIndexOn or LabelIndexOn, into the store, which keeps it from
-// its first entry: an index is bound only as its store is built, so nothing backfills it. An index is built into one
-// store; a second panics.
+// its first entry: an index is bound only as its store is built, so nothing backfills it. One index may be built into
+// any number of stores, into each once; a second WithIndex of it into one store panics.
 func WithIndex[K comparable, O, D any](idx storeIndex[K, O, D]) StoreOption {
 	return indexOption[K, O, D]{index: idx}
 }
@@ -62,8 +62,8 @@ type derivedOption[K comparable, O, D any] struct{ derived storeDerived[K, O, D]
 func (derivedOption[K, O, D]) storeOption() {}
 
 // WithDerived builds df, a DerivedFieldOf or a DeriveFromSelf, into the store: the store follows df's source from the
-// moment it's built, after its indexes, in the order of its options, so nothing attaches to a store once it's built. A
-// DerivedField is built into one store; a second panics.
+// moment it's built, after its indexes, in the order of its options, so nothing attaches to a store once it's built. One
+// DerivedField may be built into any number of stores, into each once; a second WithDerived of it into one store panics.
 func WithDerived[K comparable, O, D any](df storeDerived[K, O, D]) StoreOption {
 	return derivedOption[K, O, D]{derived: df}
 }

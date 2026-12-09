@@ -77,7 +77,7 @@ func (c *committedSlots[K1, O1, D1, T]) store(k K1, v any, exists bool) {
 // to the field that field points to in the Derived fields under each key key(key, subset) returns in the store, dispatched to
 // the contribution's Update as Contribution describes. field returns the address of one field of the fields it's
 // given, such as func(f *NodePoolFields) *int { return &f.Drifted }, never the fields themselves: a Derived that is
-// the field alone is a one-field struct. A join is a DeriveFrom onto an entry, such as a Node onto its NodeClaim's
+// the field alone is a one-field struct. A join is a DerivedField onto an entry, such as a Node onto its NodeClaim's
 // entry.
 //
 // key returns one key, a zero key meaning a source contributes to nothing, a set of keys, a single key being a set of
@@ -88,7 +88,7 @@ func (c *committedSlots[K1, O1, D1, T]) store(k K1, v any, exists bool) {
 //
 // The subset is the part of the source entry key and contribution read, and nothing else of the store: ObjectSubset for
 // the object alone, EntrySubset, or the source store's Reader, for the whole entry, or a SubsetOf. A subset that depends on another store's entries reads
-// them from the source's own entry, where a DeriveFrom of that store carries them, as a pod's Volumes carry its PVCs'
+// them from the source's own entry, where a DerivedField of that store carries them, as a pod's Volumes carry its PVCs'
 // drivers; a key that depends on them is a GenericSelector, which a write of the target re-resolves.
 //
 // A change of a source entry runs the source subset, and only a subset unequal to the one the source's committed record was
@@ -311,7 +311,7 @@ const (
 	// touch, and keeps no committed record to compare with, which on the cluster benchmarks costs more than it saves.
 	never comparing = iota
 	// compared compares a change's subsets, and the subset of the slot an apply reads with the one its committed record was
-	// computed from: a DeriveFrom's.
+	// computed from: a DerivedField's.
 	compared
 )
 

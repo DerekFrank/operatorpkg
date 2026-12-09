@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package state keeps the objects in a cluster and the fields Karpenter derives about them, holds among them, in
+// Package state keeps the objects in a cluster and the fields an operator derives about them, holds among them, in
 // stores: maps from a key to an entry {Object, Derived}. It knows no object kinds.
 package state
 
@@ -59,10 +59,10 @@ func (e Entry[O, D]) Equal(o Entry[O, D]) bool {
 	return e.objectVersion == o.objectVersion && e.versions.same(o.versions)
 }
 
-// EntrySubset returns the Subset of store's entries that is the whole entry, for a DeriveFrom whose key or contribution
+// EntrySubset returns the Subset of store's entries that is the whole entry, for a DerivedField whose key or contribution
 // reads the entry's Derived fields, such as a NodeClaim's cost onto its NodePool, which reads the NodeClaim's own
-// Derived.Cost. A DeriveFrom of it recomputes on every change and touch without comparing subsets: an entry moves on
-// nearly every change, so keeping what to compare with costs more than the recomputes it saves. A DeriveFrom that
+// Derived.Cost. A DerivedField of it recomputes on every change and touch without comparing subsets: an entry moves on
+// nearly every change, so keeping what to compare with costs more than the recomputes it saves. A DerivedField that
 // reads less takes a narrower Subset, as one that reads only the object takes ObjectSubset.
 func EntrySubset[K comparable, O, D any](store Reader[K, O, D]) *Subset[K, O, D, Entry[O, D]] {
 	t := SubsetOf(store, func(_ K, e Entry[O, D]) Entry[O, D] { return e })
@@ -75,7 +75,7 @@ type Change[K comparable, O, D any] struct {
 	Key             K
 	Old, New        Entry[O, D]
 	Existed, Exists bool
-	// touched is whether a sweep's touch made the change, which changes nothing, so that a DeriveFrom compares the
+	// touched is whether a sweep's touch made the change, which changes nothing, so that a DerivedField compares the
 	// entry with the one its record was computed from rather than skip it from the change alone.
 	touched bool
 }
@@ -144,12 +144,12 @@ type core[K comparable, O, D any] struct {
 	holds map[int]bool
 }
 
-// Reader reads a store: Get, List, Synced, and Source, the one way to follow it. pkg/cluster exports Readers, so that a
-// store's entries are written only by the writers the model names.
+// Reader reads a store: Get, List, Synced, and Source, the one way to follow it. A package that owns stores exports
+// Readers, so that a store's entries are written only by the writers its model names; read-only code takes a Reader.
 type Reader[K comparable, O, D any] struct{ s *core[K, O, D] }
 
-// Store is a store and its writes: Feed, of a store from NewStore. A DerivedField's target and an Index's take a Store; a
-// hold is reserved through the *DerivedField it holds against.
+// Store is a store and its writes: Feed, of a store from NewStore, and the Holds of a HoldableField of its entries, which
+// take a *Store.
 type Store[K comparable, O, D any] struct{ Reader[K, O, D] }
 
 func newCore[K comparable, O, D any](clk clock.WithDelayedExecution) *core[K, O, D] {

@@ -124,8 +124,8 @@ func (v fieldVersions) same(o fieldVersions) bool {
 // however many DerivedFields write it: what a commit that writes the field compares and versions.
 type registeredField[D any] struct {
 	slot int
-	// changed returns whether the field differs in b from a: by == for a comparable field holding no interface, and
-	// always otherwise, a false unequal costing only a version.
+	// changed returns whether the field differs in b from a: by the equal FieldAt gave its slot, and always for a field
+	// no FieldAt named, a false unequal costing only a version.
 	changed func(a, b *D) bool
 }
 

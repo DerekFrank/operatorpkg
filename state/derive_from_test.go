@@ -212,8 +212,8 @@ var _ = ginkgo.Describe("DeriveFrom", func() {
 		Expect(pooled(pools)).To(Equal(map[string]poolFields{"y": {poolUsage: poolUsage{Count: 1}}}))
 	})
 	ginkgo.It("should recompute on an apply that finds a slot of another subset than the one committed, before its change is applied", func() {
-		// An apply that reads a slot the DeriveFrom's own subscription hasn't applied yet, as a retry or a dep's apply
-		// may: a subscriber ahead of the DeriveFrom's applies it during the change's notify.
+		// An apply that reads a slot the DerivedField's own subscription hasn't applied yet, as a retry or a dep's apply
+		// may: a subscriber ahead of the DerivedField's applies it during the change's notify.
 		nodeClaims := newNodeClaims()
 		var d *derivation[types.NamespacedName, string, string, poolFields, launchUsage]
 		var p *pools
