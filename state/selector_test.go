@@ -161,6 +161,28 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 		sources.Feed("ds", selecting{})
 		Expect([]int64{usageAt(targets, "a").CPU, usageAt(targets, "b").CPU}).To(Equal([]int64{0, 0}), "a source gone")
 	})
+	ginkgo.It("should keep no superseded object to compare a subset with after a write of Derived fields alone, once the object is written", func() {
+		// A DerivedField from the targets onto themselves, of a subset their label alone moves, beside one from the
+		// sources that writes their Derived fields alone.
+		sources, idx := NewStore[string, selecting, struct{}](), LabelIndexOn[string, *corev1.Node, poolFields]()
+		targets := objectStore[string, *corev1.Node, poolFields](WithIndex(idx),
+			WithDerived(DerivedFieldOf[string, *corev1.Node](EntrySubset(sources.Reader), labelSelected(idx), selectingUsage, usageField)),
+			WithDerived(DeriveFromSelf(func(_ string, e targetEntry) Object[string] { return Object[string]{Object: e.Object.Labels["zone"]} },
+				func(k string, _ Object[string]) string { return k },
+				func(string, Object[string]) Count { return 1 }, poolHandles.Claims)))
+		var freed atomic.Int32
+		first := target("a", 1, "zone=a")
+		runtime.SetFinalizer(first, func(*corev1.Node) { freed.Add(1) })
+		put(targets, first)
+		sources.Feed("ds", selecting{Selectors: []string{"zone=a"}, CPU: 1})
+		Expect(usageAt(targets, "a").CPU).To(Equal(int64(1)), "a write of the target's Derived fields alone")
+		put(targets, target("a", 2, "zone=a"))
+		Eventually(func() int32 {
+			runtime.GC()
+			return freed.Load()
+		}).Should(Equal(int32(1)), "kept the object a write of an equal subset replaced, after a write of Derived fields alone")
+		Expect(fields(targets, "a").Claims).To(Equal(1))
+	})
 	ginkgo.It("should keep no selector a source's later Equal one replaced, nor what it was built from", func() {
 		sources, idx := NewStore[string, selecting, struct{}](), LabelIndexOn[string, *corev1.Node, poolFields]()
 		var freed atomic.Int32
