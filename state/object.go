@@ -134,9 +134,9 @@ func (filterOption[S]) storeOption() {}
 // WithFilter holds only the objects in accepts: those for which in returns true. A store holds every object of its
 // kind, and a DerivedField's zero key does the filtering; a filter is for a kind whose objects cost memory to hold,
 // measured first. in runs on each read of an object's newest version, on the goroutine of the source's notification or
-// of the store's sweep, under no store's lock, and again under this store's lock when a removal re-checks that the source
-// no longer serves the object the store holds: so in may read any store, whose reads take no lock, but never blocks or
-// writes one. A filter whose answer for an object changes without the object changing is applied only on the
+// of the store's sweep, under no store's lock, and again under this store's lock when a removal re-checks that the
+// source no longer serves the object the store holds: so in may read any store, whose reads take no lock, but never
+// blocks or writes one. A filter whose answer for an object changes without the object changing is applied only on the
 // object's next notification.
 func WithFilter[S client.Object](in func(S) bool) StoreOption { return filterOption[S]{in: in} }
 

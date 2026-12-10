@@ -133,9 +133,9 @@ func (x *Index[K, O, D, V]) in(c *core[K, O, D]) *indexState[K, O, D, V] {
 func (x *indexState[K, O, D, V]) descriptor() any { return x.index }
 
 // List returns the entries of store that exist and that return v, such as the pods bound to a Node: matching a field is
-// the index's List, where the client's would take client.MatchingFields. An index from OrderedIndexOn lists them ordered
-// by key, by its cmp; any other lists them in the order their keys came to return v, the earliest first, a key that
-// stops returning v and returns it again coming last, however many keys v has.
+// the index's List, where the client's would take client.MatchingFields. An index from OrderedIndexOn lists them
+// ordered by key, by its cmp; any other lists them in the order their keys came to return v, the earliest first, a key
+// that stops returning v and returns it again coming last, however many keys v has.
 //
 // List reads v's keys once, without a lock, when it's called: they're a version of the index that no later write
 // changes, so ranging the sequence, now, later or again, yields from the same keys, whatever was written since. It Gets

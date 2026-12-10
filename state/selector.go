@@ -52,10 +52,9 @@ type GenericSelector[K comparable] interface {
 // KeyMatcher is a GenericSelector whose answer for one key reads only that key's entry and its index values, such as a
 // label selector: Matches returns whether Resolve would return key. A target write re-checks only the key it wrote, in
 // place of a whole Resolve, which a selector without it runs on every touch of one of its Terms. The re-check moves the
-// key into or out of the source's keys by a set lookup of the key, O(1) however many keys the selector resolves to, so a
-// write costs one Matches per source the key's Terms register; a source that holds a hold also moves the hold's keys, in
-// time linear in them. Matches agrees with Resolve, or the DerivedField's keys
-// drift from Resolve's.
+// key into or out of the source's keys by a set lookup of the key, O(1) however many keys the selector resolves to, so
+// a write costs one Matches per source the key's Terms register; a source that holds a hold also moves the hold's keys,
+// in time linear in them. Matches agrees with Resolve, or the DerivedField's keys drift from Resolve's.
 type KeyMatcher[K comparable] interface {
 	Matches(l Lookup[K], key K) bool
 }

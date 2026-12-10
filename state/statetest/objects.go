@@ -85,8 +85,8 @@ func (o *Objects) SetSynced() {
 	}
 }
 
-// Client returns the overlay client over the Objects' informers, overlaying kinds, whose Sources a store follows. The client
-// writes to a fake client of its own, which no informer watches.
+// Client returns the overlay client over the Objects' informers, overlaying kinds, whose Sources a store follows. The
+// client writes to a fake client of its own, which no informer watches.
 func (o *Objects) Client(kinds ...client.Object) *overlay.Client {
 	lo.Must0(o.client.Overlay(context.Background(), kinds...))
 	return o.client

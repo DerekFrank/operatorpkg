@@ -93,11 +93,11 @@ func (c *committedSlots[K1, O1, D1, T]) store(k K1, v any, exists bool) {
 // is skipped if the two are Equal, or if a SubsetSpec's ReadsDerived shows the subset unmoved without computing it. Any
 // other change recomputes key and contribution from the entry the store holds then and commits them, and an unchanged
 // contribution to the same keys moves no field and notifies no one. A sweep's touch, and a commit redone because its
-// source slot changed, instead compare the subset with the one the source's committed record was computed from, without the
-// target's lock, and an equal one commits nothing. A source that holds a hold Reserve granted skips the comparison and
-// commits on every change, so the hold ends when its object goes. A recompute that read a source slot before it changed
-// is refused at commit, and the change's own recompute holds. An EntrySubset is never compared: each change and touch of
-// its source recomputes it.
+// source slot changed, instead compare the subset with the one the source's committed record was computed from, without
+// the target's lock, and an equal one commits nothing. A source that holds a hold Reserve granted skips the comparison
+// and commits on every change, so the hold ends when its object goes. A recompute that read a source slot before it
+// changed is refused at commit, and the change's own recompute holds. An EntrySubset is never compared: each change and
+// touch of its source recomputes it.
 //
 // key and contribution run under no store's lock, on the goroutine that changed the source, after it released source's
 // lock, or on the one building the store, for its sweep of source's entries. So they may block, and may read or write
@@ -106,14 +106,14 @@ func (c *committedSlots[K1, O1, D1, T]) store(k K1, v any, exists bool) {
 // WithDerived and the store's sync, until they return. The subset and its Equal run there too, and also under the
 // target's lock, when a commit compares the subset with the one its committed record was computed from, so they're pure
 // and cheap and never block, as Subset says. A GenericSelector's Resolve, Terms and Equal, and field, run under the
-// target's lock too. What key and contribution read of a store other than through the subset isn't followed: a change of
-// it recomputes nothing.
+// target's lock too. What key and contribution read of a store other than through the subset isn't followed: a change
+// of it recomputes nothing.
 //
 // The DerivedField is unbound: WithDerived builds it into one store, of K2 and O2, which Go can't infer from the
-// arguments and the caller names, as in DerivedFieldOf[string, *v1.NodePool](...). The store applies source's entries as
-// it's built, and each change of them after source's lock is released, so it can briefly lag source; it's synced once
-// source is. A HoldableField's Holds hold on the field it writes, as provisional contributions of its sources, which
-// their real ones cover.
+// arguments and the caller names, as in DerivedFieldOf[string, *v1.NodePool](...). The store applies source's entries
+// as it's built, and each change of them after source's lock is released, so it can briefly lag source; it's synced
+// once source is. A HoldableField's Holds hold on the field it writes, as provisional contributions of its sources,
+// which their real ones cover.
 //
 // It panics if an opt doesn't configure a DerivedField, or if field is the zero Field. Building it into a store panics if
 // it's built into that store already.

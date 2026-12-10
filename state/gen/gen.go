@@ -60,8 +60,8 @@ type File struct {
 // marker's comment, at the column of its //, for a malformed marker, a bad option or argument of one, such as a key= or
 // source= type that doesn't resolve, a marker where none belongs, and a generated name that clashes; the type name's
 // identifier for a type that can't have its markers or already has a method they generate; and the field's name for a
-// field of a marked type that can't be generated, such as one whose type isn't comparable. A clash of a generated helper
-// is at the first file's package clause. Pos is never the column of an argument within a marker.
+// field of a marked type that can't be generated, such as one whose type isn't comparable. A clash of a generated
+// helper is at the first file's package clause. Pos is never the column of an argument within a marker.
 type Error struct {
 	Pos token.Position
 	Msg string

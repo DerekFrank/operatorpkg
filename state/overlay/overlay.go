@@ -64,11 +64,11 @@ import (
 // and the cache's copy is served.
 //
 // The overlay holds a write until the informer delivers an event of the kind, of any object, at the write's
-// resourceVersion or newer: the informer's store then holds the write or something newer, and the overlay evicts it, and
-// tells each Source subscriber its key. A write no newer than the newest version the informer has delivered is never
-// held, and one held but no newer than it is ignored by Get and a Source until its eviction. A List pins the informer's newest
-// delivered version as it starts: until it returns, no write newer than that is evicted, so a write the cache's List
-// may have missed is still there to merge, while a later one may or may not be.
+// resourceVersion or newer: the informer's store then holds the write or something newer, and the overlay evicts it,
+// and tells each Source subscriber its key. A write no newer than the newest version the informer has delivered is
+// never held, and one held but no newer than it is ignored by Get and a Source until its eviction. A List pins the
+// informer's newest delivered version as it starts: until it returns, no write newer than that is evicted, so a write
+// the cache's List may have missed is still there to merge, while a later one may or may not be.
 type Client struct {
 	client.Client
 
@@ -326,8 +326,8 @@ func (c *Client) Get(ctx context.Context, key client.ObjectKey, obj client.Objec
 // List lists from the cache, then merges the writes the overlay holds that are newer than the informer's newest
 // delivered version when the List started, which it pins until it returns. A listed object the overlay holds a newer
 // write of is replaced by that write, or dropped if the write no longer matches the List's namespace, label selector or
-// a field selector on a field IndexField recorded; one that matches a field selector the overlay can't evaluate keeps the
-// write. A held write the cache's List didn't return is added only if it matches every selector, and the client
+// a field selector on a field IndexField recorded; one that matches a field selector the overlay can't evaluate keeps
+// the write. A held write the cache's List didn't return is added only if it matches every selector, and the client
 // created the object or the informer's store holds it, so that a write the informer already delivered the delete of
 // isn't resurrected; with an equality field selector on a recorded field, only the writes indexed under its value are
 // considered. Objects the client deleted, by UID, as of the List's start or its end, are dropped, until the informer's
@@ -514,9 +514,9 @@ func (c *Client) Source(obj client.Object) (*Source, error) {
 }
 
 // Get returns the newest version of the object under key, and whether it exists, read when it's called: the informer's
-// store's object, GetByKey, unless the client deleted it, or the client's own write when the overlay holds one newer than
-// it, or of an object the client created that the store doesn't hold yet. The object is the informer's or the overlay's
-// own, so it's read-only.
+// store's object, GetByKey, unless the client deleted it, or the client's own write when the overlay holds one newer
+// than it, or of an object the client created that the store doesn't hold yet. The object is the informer's or the
+// overlay's own, so it's read-only.
 func (s *Source) Get(key types.NamespacedName) (client.Object, bool) { return s.o.newestOf(key) }
 
 // Keys returns, read when it's called, the keys the informer's store holds, ListKeys, then the keys of the writes the
