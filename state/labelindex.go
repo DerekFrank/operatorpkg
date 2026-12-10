@@ -271,11 +271,23 @@ func (Unfiltered[K, O, D]) Equal(Unfiltered[K, O, D]) bool { return true }
 func (Unfiltered[K, O, D]) Matches(K, Entry[O, D]) bool    { return true }
 func (Unfiltered[K, O, D]) Terms() []Term                  { return nil }
 
-// labelSelector is the selector of the entries whose labels match any of selectors, and that filter keeps.
+// labelSelector is the selector of the entries whose labels match any of selectors, and that filter keeps. Its
+// alternatives are first, then rest, n in all, so that the selector of one, the common one, is one allocation, its
+// own, and a pointer to it is a GenericSelector without another.
 type labelSelector[K comparable, O, D any, F LabelFilter[K, O, D, F]] struct {
 	idx    *LabelIndex[K, O, D]
 	filter F
-	alts   []labelAlt
+	n      int
+	first  labelAlt
+	rest   []labelAlt
+}
+
+// alt returns the selector's i-th alternative, of n.
+func (s *labelSelector[K, O, D, F]) alt(i int) *labelAlt {
+	if i == 0 {
+		return &s.first
+	}
+	return &s.rest[i-1]
 }
 
 // labelAlt is one ORed alternative of a label selector: its requirements, ANDed, and their selector's String, which
@@ -294,17 +306,20 @@ type labelAlt struct {
 // entry it wrote alone. No selectors selects nothing; labels.Everything() selects every entry. Resolving it through a
 // store WithIndex didn't build idx into panics.
 func MatchingLabels[K comparable, O, D any, F LabelFilter[K, O, D, F]](idx *LabelIndex[K, O, D], filter F, selectors ...labels.Selector) GenericSelector[K] {
-	alts := make([]labelAlt, 0, len(selectors))
-	for _, s := range selectors {
-		reqs, _ := s.Requirements()
-		alts = append(alts, labelAlt{requirements: reqs, selector: s, text: s.String()})
+	s := &labelSelector[K, O, D, F]{idx: idx, filter: filter, n: len(selectors)}
+	if len(selectors) > 1 {
+		s.rest = make([]labelAlt, len(selectors)-1)
 	}
-	return labelSelector[K, O, D, F]{idx: idx, filter: filter, alts: alts}
+	for i, sel := range selectors {
+		reqs, _ := sel.Requirements()
+		*s.alt(i) = labelAlt{requirements: reqs, selector: sel, text: sel.String()}
+	}
+	return s
 }
 
 // narrowing returns the Terms whose postings hold every entry r can match, and false for a requirement any entry
 // lacking its key may match.
-func (s labelSelector[K, O, D, F]) narrowing(r labels.Requirement) ([]Term, bool) {
+func (s *labelSelector[K, O, D, F]) narrowing(r labels.Requirement) ([]Term, bool) {
 	switch r.Operator() {
 	case selection.In, selection.Equals, selection.DoubleEquals:
 		terms := make([]Term, 0, r.Values().Len())
@@ -318,10 +333,11 @@ func (s labelSelector[K, O, D, F]) narrowing(r labels.Requirement) ([]Term, bool
 	return nil, false
 }
 
-func (s labelSelector[K, O, D, F]) Resolve(l Lookup[K]) iter.Seq[K] {
+func (s *labelSelector[K, O, D, F]) Resolve(l Lookup[K]) iter.Seq[K] {
 	return func(yield func(K) bool) {
 		st := s.idx.in(l)
-		for _, alt := range s.alts {
+		for i := range s.n {
+			alt := s.alt(i)
 			candidates := []Term{s.idx.EveryTerm()}
 			count := l.Count(candidates[0])
 			for _, r := range alt.requirements {
@@ -349,7 +365,7 @@ func (s labelSelector[K, O, D, F]) Resolve(l Lookup[K]) iter.Seq[K] {
 }
 
 // matches returns whether key's entry exists, alt matches its labels and the filter keeps it.
-func (s labelSelector[K, O, D, F]) matches(st *labelState[K, O, D], key K, alt labelAlt) bool {
+func (s *labelSelector[K, O, D, F]) matches(st *labelState[K, O, D], key K, alt *labelAlt) bool {
 	l, ok := st.labels[key]
 	if !ok || !alt.selector.Matches(labels.Set(l)) {
 		return false
@@ -358,26 +374,26 @@ func (s labelSelector[K, O, D, F]) matches(st *labelState[K, O, D], key K, alt l
 	return s.filter.Matches(key, sl.entry)
 }
 
-func (s labelSelector[K, O, D, F]) Matches(l Lookup[K], key K) bool {
+func (s *labelSelector[K, O, D, F]) Matches(l Lookup[K], key K) bool {
 	st := s.idx.in(l)
-	for _, alt := range s.alts {
-		if s.matches(st, key, alt) {
+	for i := range s.n {
+		if s.matches(st, key, s.alt(i)) {
 			return true
 		}
 	}
 	return false
 }
 
-func (s labelSelector[K, O, D, F]) Terms() []Term {
+func (s *labelSelector[K, O, D, F]) Terms() []Term {
 	var terms []Term
 	add := func(t Term) {
 		if !slices.Contains(terms, t) {
 			terms = append(terms, t)
 		}
 	}
-	for _, alt := range s.alts {
+	for i := range s.n {
 		present := false
-		for _, r := range alt.requirements {
+		for _, r := range s.alt(i).requirements {
 			switch r.Operator() {
 			case selection.In, selection.Equals, selection.DoubleEquals:
 				present = true
@@ -401,8 +417,15 @@ func (s labelSelector[K, O, D, F]) Terms() []Term {
 	return terms
 }
 
-func (s labelSelector[K, O, D, F]) Equal(o GenericSelector[K]) bool {
-	other, ok := o.(labelSelector[K, O, D, F])
-	return ok && other.idx == s.idx && slices.EqualFunc(other.alts, s.alts, func(a, b labelAlt) bool { return a.text == b.text }) &&
-		other.filter.Equal(s.filter)
+func (s *labelSelector[K, O, D, F]) Equal(o GenericSelector[K]) bool {
+	other, ok := o.(*labelSelector[K, O, D, F])
+	if !ok || other.idx != s.idx || other.n != s.n {
+		return false
+	}
+	for i := range s.n {
+		if other.alt(i).text != s.alt(i).text {
+			return false
+		}
+	}
+	return other.filter.Equal(s.filter)
 }
