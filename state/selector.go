@@ -332,9 +332,12 @@ func (s *selections[K1, K2]) placeLocked(source K1, keys keySet[K2], contributes
 func (d *derivation[K1, K2, O2, D2, C]) lookup() Lookup[K2] { return Lookup[K2]{c: d.to} }
 
 // resolveLocked returns the keys source's selector sel resolves to, registering source on sel's Terms in place of its
-// old selector's. A selector Equal to the one source holds keeps the keys its record holds, which touches keep current.
+// old selector's. A selector Equal to the one source holds keeps the keys its record holds, which touches keep current,
+// and its registrations, and takes the old one's place, so that what the old one was built from, such as a superseded
+// version of the source's object, isn't kept for as long as the selector stays Equal.
 func (d *derivation[K1, K2, O2, D2, C]) resolveLocked(source K1, sel GenericSelector[K2], s sourceSlot[K2, C]) keySet[K2] {
 	if old, ok := d.selected.of[source]; ok && s.hasReal && old.Equal(sel) {
+		d.selected.of[source] = sel
 		return s.real.keys
 	}
 	d.unregisterLocked(source)

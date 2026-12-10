@@ -20,7 +20,9 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
+	"runtime"
 	"strings"
+	"sync/atomic"
 
 	ginkgo "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -98,6 +100,13 @@ func labelUsage(sources *selectingStore, idx *LabelIndex[string, *corev1.Node, p
 	return DerivedFieldOf[string, *corev1.Node](EntrySubset(sources.Reader), labelSelected(idx), selectingUsage, usageField)
 }
 
+// builtFrom is a LabelFilter that keeps every entry, and holds the value its selector was built from.
+type builtFrom struct{ built *selecting }
+
+func (builtFrom) Equal(builtFrom) bool             { return true }
+func (builtFrom) Matches(string, targetEntry) bool { return true }
+func (builtFrom) Terms() []Term                    { return nil }
+
 // usageAt returns the usage target holds, or the zero usage for none.
 func usageAt(s *targetStore, name string) poolUsage { return fields(s, name).poolUsage }
 
@@ -151,6 +160,27 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 		Expect([]int64{usageAt(targets, "a").CPU, usageAt(targets, "b").CPU}).To(Equal([]int64{0, 3}), "an equal selector, a new value")
 		sources.Feed("ds", selecting{})
 		Expect([]int64{usageAt(targets, "a").CPU, usageAt(targets, "b").CPU}).To(Equal([]int64{0, 0}), "a source gone")
+	})
+	ginkgo.It("should keep no selector a source's later Equal one replaced, nor what it was built from", func() {
+		sources, idx := NewStore[string, selecting, struct{}](), LabelIndexOn[string, *corev1.Node, poolFields]()
+		var freed atomic.Int32
+		targets := objectStore[string, *corev1.Node, poolFields](WithIndex(idx), WithDerived(DerivedFieldOf[string, *corev1.Node](EntrySubset(sources.Reader),
+			func(_ string, e Entry[selecting, struct{}]) GenericSelector[string] {
+				// Each selector is built from a value of its own, as one of a source's object is: the first one's is followed.
+				built := &selecting{Name: e.Object.Name}
+				if built.Name == "first" {
+					runtime.SetFinalizer(built, func(*selecting) { freed.Add(1) })
+				}
+				return MatchingLabels(idx, builtFrom{built: built}, parsed(e.Object.Selectors)...)
+			}, selectingUsage, usageField)))
+		put(targets, target("a", 1, "zone=a"))
+		sources.Feed("ds", selecting{Selectors: []string{"zone=a"}, Name: "first", CPU: 1})
+		sources.Feed("ds", selecting{Selectors: []string{"zone=a"}, CPU: 2})
+		Expect(usageAt(targets, "a").CPU).To(Equal(int64(2)))
+		Eventually(func() int32 {
+			runtime.GC()
+			return freed.Load()
+		}).Should(Equal(int32(1)), "kept the selector an Equal one replaced")
 	})
 	ginkgo.It("should not equal a label selector that selects nothing to one that selects everything", func() {
 		idx := LabelIndexOn[string, *corev1.Node, poolFields]()
