@@ -9,7 +9,7 @@ import (
 	"github.com/awslabs/operatorpkg/state/gen/testdata/golden/crossa"
 )
 
-// Quota compares crossa's Limits, Usage and a slice of Limits by their generated Equal.
+// Quota compares crossa's Limits, Usage and a slice of Limits by their generated Equal, and its Window by ==.
 //
 // +state:equal
 type Quota struct {
@@ -17,6 +17,7 @@ type Quota struct {
 	Limits crossa.Limits
 	Tiers  []crossa.Limits
 	Usage  crossa.Usage
+	Window crossa.Window
 }
 
 // NodeDerived holds crossa's Usage, a contribution of itself generated in crossa.

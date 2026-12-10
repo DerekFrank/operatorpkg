@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"go/types"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -114,8 +115,9 @@ func isNamed(t types.Type, path, name string) bool {
 	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == path && n.Obj().Name() == name
 }
 
-// hasEqual reports whether t, other than a pointer, has Equal(t) bool, or is a type of the package whose Equal the
-// generated file declares.
+// hasEqual reports whether t, other than a pointer, has Equal(t) bool declared in source, or is a type whose Equal a
+// generated file declares, of the run or of a marked dependency, as its markers say. An Equal declared in a
+// dependency's generated file doesn't count: that file may be stale, and the markers alone decide what it declares.
 func (g *pkgGen) hasEqual(t types.Type) bool {
 	if _, ok := t.Underlying().(*types.Pointer); ok {
 		return false
@@ -125,7 +127,7 @@ func (g *pkgGen) hasEqual(t types.Type) bool {
 	}
 	obj, _, _ := types.LookupFieldOrMethod(t, true, g.pkg.Types, "Equal")
 	fn, ok := obj.(*types.Func)
-	if !ok {
+	if !ok || filepath.Base(g.pkg.Fset.Position(fn.Pos()).Filename) == g.cfg.OutputFile {
 		return false
 	}
 	sig := fn.Type().(*types.Signature)

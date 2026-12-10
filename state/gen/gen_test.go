@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -142,8 +143,8 @@ func TestDeterministic(t *testing.T) {
 }
 
 // TestDependencyWithoutFile generates crossb alone, a dependency of which, crossa, has its Equals and contribution
-// generated: with crossa's generated file missing, and then stale, crossb's file is still its golden file, as it reads
-// crossa's markers, not its generated file.
+// generated: with crossa's generated file missing, then stale, then declaring an Equal of a type crossa doesn't mark,
+// crossb's file is still its golden file, as it reads crossa's markers, not its generated file.
 func TestDependencyWithoutFile(t *testing.T) {
 	path := filepath.Join("testdata/golden/crossa", gen.DefaultOutputFile)
 	original, err := os.ReadFile(path)
@@ -162,6 +163,9 @@ func TestDependencyWithoutFile(t *testing.T) {
 		{"missing", func() error { return os.Remove(path) }},
 		{"stale", func() error {
 			return os.WriteFile(path, []byte("package crossa\n\nfunc (a Limits) Equal() {}\n"), 0o644)
+		}},
+		{"declaring an Equal no marker asks for", func() error {
+			return os.WriteFile(path, append(slices.Clip(original), []byte("\nfunc (a Window) Equal(b Window) bool { return a == b }\n")...), 0o644)
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {

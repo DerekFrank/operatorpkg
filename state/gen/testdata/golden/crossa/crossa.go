@@ -11,6 +11,12 @@ type Limits struct {
 	CPU, Memory int64
 }
 
+// Window is comparable, without a generated Equal, so another package's Equal compares it by ==, whatever a stale
+// generated file of this package declares.
+type Window struct {
+	Start, End int64
+}
+
 // Usage is a generated contribution into itself, not comparable, which another package's held field may be.
 //
 // +state:contribution=sum

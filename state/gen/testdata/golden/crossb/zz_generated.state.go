@@ -13,6 +13,7 @@ import (
 // Equal reports whether a and b are equal, field by field.
 func (a Quota) Equal(b Quota) bool {
 	return a.Name == b.Name &&
+		a.Window == b.Window &&
 		a.Limits.Equal(b.Limits) &&
 		a.Usage.Equal(b.Usage) &&
 		slices.EqualFunc(a.Tiers, b.Tiers, func(x, y crossa.Limits) bool { return x.Equal(y) })
