@@ -123,9 +123,9 @@ type equalOption[O any] struct{ equal func(a, b O) bool }
 func (equalOption[O]) storeOption() {}
 
 // WithEqual makes a store from NewStore compare an object Feed reports with the one it holds by equal, rather than by
-// reflect.DeepEqual, for an O whose values reflection mustn't walk: one holding scheduling.Requirements, whose String
-// caches itself lazily, which a DeepEqual reads while another goroutine's String writes it, and which makes two equal
-// Requirements compare unequal by whether either has been printed.
+// reflect.DeepEqual, for an O whose values reflection mustn't walk: one holding a value whose String caches itself
+// lazily, which a DeepEqual reads while another goroutine's String writes it, and which makes two equal values compare
+// unequal by whether either has been printed.
 func WithEqual[O any](equal func(a, b O) bool) StoreOption { return equalOption[O]{equal: equal} }
 
 type filterOption[S client.Object] struct{ in func(S) bool }

@@ -26,7 +26,7 @@ import (
 // HoldableField is a Field of the Derived fields of a store of K, O and D that holds can be made on: one whose type is
 // its own Contribution, so that what's held for a source is the field's own value, which the source's real contribution
 // covers. KS is the key type of the holds' sources: the store's own K for a record about the entry itself, or another
-// store's, such as the pods a nomination is held for on a NodeClaim's entry. Make one with HoldableFieldAt, as a
+// store's, such as the pods a binding is held for on a Node's entry. Make one with HoldableFieldAt, as a
 // generated handle of a field marked +state:holds is, with source=KS for a source of another key type.
 type HoldableField[KS, K comparable, O, D any, F Contribution[F, F]] struct {
 	Field[D, F]
@@ -44,7 +44,7 @@ func HoldableFieldAt[KS, K comparable, O, D any, F Contribution[F, F]](slot int,
 // place of the source's real one from the first of them, in construction order, from a source keyed by KS contributing
 // an F, so that the source's real contribution there covers what's held for it, and the hold binds to that source's
 // object by its UID. With none, a field whose KS is the store's K is held-only for its holds, as a record about an
-// object, such as a NodePool's drift back-off, which only what's Set for an entry, under its own key, sets, bound to
+// object, such as a Node's drain back-off, which only what's Set for an entry, under its own key, sets, bound to
 // the object Set sees; one of another KS panics, as no source binds its holds.
 func (f HoldableField[KS, K, O, D, F]) Holds(s *Store[K, O, D]) *Holds[KS, K, O, D, F] {
 	c := s.s
@@ -92,7 +92,7 @@ type Holds[KS, K comparable, O, D any, F Contribution[F, F]] struct {
 }
 
 // Reserve holds value as source's contribution to every one of keys, all or none, under the store's lock, for a
-// decision whose object will record it: such as the name of a NodeClaim about to be created, or of one about to be
+// decision whose object will record it: such as the name of a pod about to be created, or of one about to be
 // patched. value is computed from source's real contribution, if it has one, so that a provisional contribution over
 // an object that already counts, such as a reboot's, carries everything else the object contributes. keys are one key
 // for a field whose DerivedField is keyed by one, several of which panic, and a set for one keyed by a set.
@@ -105,7 +105,7 @@ type Holds[KS, K comparable, O, D any, F Contribution[F, F]] struct {
 //
 // admit sees each key's entry with the hold counted in its Derived fields: source's current contribution there, and
 // what replacing contribute there, taken out, and value put in. It must not change the entry. replacing are sources
-// that stop contributing before source counts, such as the nodes a disruption replaces, each credited once. One
+// that stop contributing before source counts, such as the pods a rollout replaces, each credited once. One
 // refusal holds nothing, leaves a hold source had as it was, and returns the key that refused.
 //
 // A source whose real contribution already covers value is counted already, so Reserve holds nothing and succeeds,
@@ -119,8 +119,9 @@ func (h *Holds[KS, K, O, D, F]) Reserve(source KS, keys []K, value func(real F, 
 
 // ReserveEach holds value for each of sources in turn, as Reserve does, under one hold of the store's lock, until one
 // is refused, and returns the holds of those before it, so sources may yield names as they're asked for, under the
-// lock, cheaply and without blocking: a decision for several objects at once, such as a static NodePool's replicas,
-// that no other admission interleaves with. admit sees the entries with the holds granted before each counted.
+// lock, cheaply and without blocking: a decision for several objects at once, such as the pods a controller creates
+// together, that no other admission interleaves with. admit sees the entries with the holds granted before each
+// counted.
 func (h *Holds[KS, K, O, D, F]) ReserveEach(sources iter.Seq[KS], keys []K, value func(real F, exists bool) F, ttl time.Duration,
 	replacing []KS, admit func(key K, e Entry[O, D]) bool) []*Hold {
 	return h.d.ReserveEach(sources, keys, value, ttl, replacing, admit)
@@ -128,7 +129,7 @@ func (h *Holds[KS, K, O, D, F]) ReserveEach(sources iter.Seq[KS], keys []K, valu
 
 // Set holds value as source's contribution to every one of keys, all or none, under the store's lock, as Reserve does,
 // for a held-only field: one no source's real contribution ever covers, so that only what's Set sets it, such as a
-// NodePool's drift back-off. It returns no Hold: what Set holds ends by Release(source), at ttl on the store's clock
+// Node's drain back-off. It returns no Hold: what Set holds ends by Release(source), at ttl on the store's clock
 // (never, for a ttl that isn't positive), with the source object or another UID replacing it, or with the entry of a
 // key, so a writer whose values replace each other needn't keep each one's Hold. It's bound to the source object Set
 // sees, never a later one: what's Set for a source that doesn't exist ends once an object appears for it, so that a
@@ -153,7 +154,7 @@ func (h *Holds[KS, K, O, D, F]) SetAt(version uint64, source KS, keys []K, value
 
 // Release ends the hold source holds, whichever Reserve or Set made it, and moves the field back to source's real
 // contribution, for a writer that ends a value it holds without keeping each Reserve's Hold: one whose holds replace
-// each other, such as a NodePool's drift back-off, which each failure re-reserves at its next level. Release of a
+// each other, such as a Node's drain back-off, which each failure re-reserves at its next level. Release of a
 // source that holds nothing does nothing.
 func (h *Holds[KS, K, O, D, F]) Release(source KS) { h.d.Release(source) }
 

@@ -30,7 +30,7 @@ func pooled(s *pools) map[string]poolFields {
 	return got
 }
 
-// during returns a contribution of usageOf that runs the write once, the first time it computes a contribution after
+// during returns a contribution of of that runs the write once, the first time it computes a contribution after
 // arm, between the apply's read of the source and its commit, as a write another goroutine stores meanwhile would.
 func during[K comparable, E any](of func(K, E) usage) (contribution func(K, E) usage, arm func(write func())) {
 	var pending func()

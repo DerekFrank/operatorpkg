@@ -97,7 +97,7 @@ func New(ctx context.Context, c client.Client, informers cache.Informers, kinds 
 }
 
 // Overlay overlays writes of the kinds too, as New does, from the informers New was given: kinds known only once the
-// client exists, such as the kinds of NodeClass a cloud provider built with the client supports. A kind the client
+// client exists, such as the kinds a component built with the client finds it supports. A kind the client
 // already overlays is left as it is. Call it before the client's first write of the kinds: an overlay holds only the
 // writes it sees.
 func (c *Client) Overlay(ctx context.Context, kinds ...client.Object) error {
@@ -342,7 +342,7 @@ func (c *Client) List(ctx context.Context, list client.ObjectList, opts ...clien
 	}
 	w0 := o.begin()
 	defer o.end(w0)
-	wasBuried := o.buriedUIDs()
+	wasBuried := o.buriedTombstones()
 	if err := c.Client.List(ctx, list, opts...); err != nil {
 		return err
 	}

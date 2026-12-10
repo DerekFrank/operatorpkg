@@ -157,7 +157,7 @@ var _ = Describe("overlay", func() {
 		o.bury(a)
 		Expect(o.hidden(a)).To(BeTrue(), "a is hidden while the informer still holds it")
 		// The read starts here, and copies a.
-		buried := o.buriedUIDs()
+		buried := o.buriedTombstones()
 		// The informer drops a, which prunes its tombstone, before the read hides what it copied.
 		delete(store, types.NamespacedName{Name: "a"})
 		o.prune(types.NamespacedName{Name: "a"})

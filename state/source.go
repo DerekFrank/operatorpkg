@@ -109,10 +109,10 @@ type waker interface {
 }
 
 // Wake makes sources enqueue one empty request for every change, for a controller that reconciles the whole cluster
-// at once, such as disruption: the controller runs when something changed, and the workqueue folds the changes made
+// at once, such as a rebalancer: the controller runs when something changed, and the workqueue folds the changes made
 // while it runs into one more run. count, if it isn't nil, is called for each change before the request is enqueued,
 // so that the run the change wakes sees it counted, for a controller that skips work while nothing it wakes on
-// changed, as consolidation does; it must be cheap and never block. Each source is a store's Source or a Wake, or Wake
+// changed, as a rebalancer does; it must be cheap and never block. Each source is a store's Source or a Wake, or Wake
 // panics.
 func Wake(count func(), sources ...source.SyncingSource) source.SyncingSource {
 	w := wakes{count: count}

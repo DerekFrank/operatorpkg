@@ -60,8 +60,8 @@ func (e Entry[O, D]) Equal(o Entry[O, D]) bool {
 }
 
 // EntrySubset returns the Subset of store's entries that is the whole entry, for a DerivedField whose key or
-// contribution reads the entry's Derived fields, such as a NodeClaim's cost onto its NodePool, which reads the
-// NodeClaim's own Derived.Cost. A DerivedField of it recomputes on every change and touch without comparing subsets: an
+// contribution reads the entry's Derived fields, such as a pod's eviction cost onto its Node, which reads the
+// pod's own Derived.Cost. A DerivedField of it recomputes on every change and touch without comparing subsets: an
 // entry moves on nearly every change, so keeping what to compare with costs more than the recomputes it saves. A
 // DerivedField that reads less takes a narrower Subset, as one that reads only the object takes ObjectSubset.
 func EntrySubset[K comparable, O, D any](store Reader[K, O, D]) *Subset[K, O, D, Entry[O, D]] {
@@ -168,7 +168,7 @@ func newCore[K comparable, O, D any](clk clock.WithDelayedExecution) *core[K, O,
 }
 
 // NewStore returns a store of Go types a feed reports, such as a PVC's resolved driver, or of keys alone, such as the
-// singleton Cluster{} or a NodePool's unhealthy Node counts: an entry exists while a feed reports its object (Feed) or
+// singleton Cluster{} or a zone's unhealthy Node counts: an entry exists while a feed reports its object (Feed) or
 // something contributes to it, a DerivedField or a hold. An entry that exists only by its contributions holds the zero
 // O, so its reader reads its key. Its holds expire on the clock WithClock gives, or on the real clock;
 // Feed compares objects by WithEqual's func, or by reflect.DeepEqual. WithIndex and WithDerived build indexes and

@@ -33,8 +33,8 @@ const (
 
 // keySet is an Index value's keys, never changed once stored, so that a reader reads them without a lock: a slice while
 // they're few, which a change copies and a read ranges over fastest, and a persistent Map beyond keySetMax, which a
-// change copies O(log n) of, so that a value many entries return, such as an instance type every NodeClaim in flight
-// could launch as, costs each entry's write what it changes rather than a copy of every key. An ordered index's keys
+// change copies O(log n) of, so that a value many entries return, such as a Node every pending pod could
+// schedule to, costs each entry's write what it changes rather than a copy of every key. An ordered index's keys
 // stay in a slice, in order.
 //
 // The Map holds each key's sequence, the order it was added in, so that its keys flatten in that order, as a slice

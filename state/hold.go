@@ -94,7 +94,7 @@ func (h *Hold) Release() {
 }
 
 // Reserve holds value as source's contribution to every one of keys, all or none, under the target store's lock, for a
-// decision whose object will record it: such as the name of a NodeClaim about to be created, or of one about to be
+// decision whose object will record it: such as the name of a pod about to be created, or of one about to be
 // patched. value is computed from source's real contribution, if it has one, so that a provisional contribution over
 // an object that already counts, such as a reboot's, carries everything else the object contributes. keys are one key
 // for a DerivedField keyed by one, and a set for a DerivedField keyed by a set.
@@ -107,13 +107,14 @@ func (h *Hold) Release() {
 //
 // admit sees each key's entry with the hold counted in its Derived fields: source's current contribution there, and
 // what replacing contribute there, taken out, and value put in. It must not change the entry. replacing are sources
-// that stop contributing before source counts, such as the nodes a disruption replaces, each credited once. One
+// that stop contributing before source counts, such as the pods a rollout replaces, each credited once. One
 // refusal holds nothing, leaves a hold source had as it was, and returns the key that refused.
 //
 // A source whose real contribution already covers value is counted already, and a Reserve of no keys holds on none, so
-// either holds nothing and succeeds, with an empty Hold, ending a hold source had. A Reserve for a source that holds already replaces its hold, all or none, as one move of the
-// field: a decision that narrows or redoes what it holds. One that holds what the hold holds, to the same keys, only
-// moves its expiry to ttl from now, and writes and notifies nothing.
+// either holds nothing and succeeds, with an empty Hold, ending a hold source had. A Reserve for a source that holds
+// already replaces its hold, all or none, as one move of the field: a decision that narrows or redoes what it holds.
+// One that holds what the hold holds, to the same keys, only moves its expiry to ttl from now, and writes and notifies
+// nothing.
 func (d *builtField[K1, K2, O2, D2, C]) Reserve(source K1, keys []K2, value func(real C, exists bool) C, ttl time.Duration,
 	replacing []K1, admit func(key K2, e Entry[O2, D2]) bool) (*Hold, K2, bool) {
 	store := d.to
@@ -125,7 +126,7 @@ func (d *builtField[K1, K2, O2, D2, C]) Reserve(source K1, keys []K2, value func
 
 // Set holds value as source's contribution to every one of keys, all or none, under the target store's lock, as Reserve
 // does, for a held-only field: one no source's real contribution ever covers, so that only what's Set sets it, such as
-// a NodePool's drift back-off. It returns no Hold: what Set holds ends by Release(source), at ttl on the store's clock
+// a Node's drain back-off. It returns no Hold: what Set holds ends by Release(source), at ttl on the store's clock
 // (never, for a ttl that isn't positive), with the source object or another UID replacing it, or with the target
 // entry of a key, so a writer whose values replace each other needn't keep each one's Hold. It's bound to the source
 // object Set sees, never a later one: what's Set for a source that doesn't exist ends once an object appears for it,
@@ -177,9 +178,9 @@ func (c *Conflict) Error() string {
 
 // ReserveEach holds value for each of sources in turn, as Reserve does, under one hold of the target store's lock,
 // until one is refused, and returns the holds of those before it, so sources may yield names as they're asked for,
-// under the lock, cheaply and without blocking: a decision for several objects at once, such as a static
-// NodePool's replicas, that no other admission interleaves with. admit sees the entries with the holds granted before
-// each counted.
+// under the lock, cheaply and without blocking: a decision for several objects at once, such as the pods a controller
+// creates together, that no other admission interleaves with. admit sees the entries with the holds granted before each
+// counted.
 func (d *builtField[K1, K2, O2, D2, C]) ReserveEach(sources iter.Seq[K1], keys []K2, value func(real C, exists bool) C, ttl time.Duration,
 	replacing []K1, admit func(key K2, e Entry[O2, D2]) bool) []*Hold {
 	store := d.to
@@ -229,7 +230,7 @@ func (d *builtField[K1, K2, O2, D2, C]) reserveLocked(source K1, keys []K2, valu
 	}
 	// A hold is on keys as the caller resolved them. In a DerivedField keyed by selectors, a source that exists moves
 	// its hold to what its selector resolves to on its next commit or touch, and one that doesn't exist yet, such as a
-	// NodeClaim about to be created, keeps keys until it appears.
+	// pod about to be created, keeps keys until it appears.
 	next := d.recordOf(keys, v)
 	credited := make([]record[K2, C], 0, len(replacing))
 	for i, r := range replacing {
@@ -350,7 +351,7 @@ func (d *builtField[K1, K2, O2, D2, C]) endLocked(s *sourceSlot[K2, C]) {
 
 // Release ends the hold source holds, whichever Reserve made it, and moves the field back to source's real
 // contribution, for a writer that ends a value it holds without keeping each Reserve's Hold: one whose holds replace
-// each other, such as a NodePool's drift back-off, which each failure re-reserves at its next level. Release of a
+// each other, such as a Node's drain back-off, which each failure re-reserves at its next level. Release of a
 // source that holds nothing does nothing.
 func (d *builtField[K1, K2, O2, D2, C]) Release(source K1) {
 	d.to.lock()

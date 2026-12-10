@@ -25,7 +25,7 @@ import (
 
 // Map is a persistent map from K to V: Set and Delete return a new Map and leave the one they're called on as it was,
 // so that a field of a Map, which a reader reads without a lock, never changes under it. Each costs O(log n), copying
-// only the path to the key, so that a field many sources each set one key of, such as a NodeClaim's instance types,
+// only the path to the key, so that a field many sources each set one key of, such as the drivers of a pod's PVCs,
 // costs a touch of one source what the touch changes, not the whole map. The zero Map is empty.
 type Map[K comparable, V any] struct {
 	root *mapNode[K, V]
@@ -206,8 +206,8 @@ func (m Map[K, V]) Equal(o Map[K, V], eq func(a, b V) bool) bool {
 	return true
 }
 
-// Keyed is a contribution of one source's value to a Map field, under its own key, such as an instance type's capacity
-// to the NodeClaims that could launch as it: Update sets Key to Value, and the zero Keyed, which removes a source,
+// Keyed is a contribution of one source's value to a Map field, under its own key, such as a PVC's driver to the pods
+// that mount it: Update sets Key to Value, and the zero Keyed, which removes a source,
 // deletes the key it set. It keeps the contribution laws while each key of the field has at most one contributor, as
 // Value does for a whole field: a source's own key, such as its store key, is one.
 type Keyed[K comparable, V Equaler[V]] struct {

@@ -5,7 +5,7 @@
 //
 // on a struct type generates its Equal, field by field;
 //
-//	// +state:derived:store=NodeClaim,key=string,object=*v1.NodeClaim
+//	// +state:derived:store=Node,key=string,object=*corev1.Node
 //
 // on a Derived struct generates the aliases of its store's types, Entry, Reader, Change and Store, and its
 // Fields, by slot, store= being needed, and prefixing them, only in a package of more than one; and

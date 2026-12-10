@@ -39,8 +39,8 @@ import (
 // again, and next.Update(field, prev) equals next.Update(zero.Update(field, prev), zero). So Update is correct on a
 // zero receiver: what it needs to take prev's part out, such as the key of the pod prev holds, it reads from prev,
 // never from the receiver or the DerivedField's source key. Update returns a new field and leaves the one it gets
-// intact. Count, Sum and Value are shared contributions, as is resources.Resources outside this package; a contribution
-// of its own writes each of its fields through one of them where one fits.
+// intact. Count, Sum and Value are shared contributions, and a consumer may share its own, such as a sum of resource
+// lists; a contribution of its own writes each of its fields through one of them where one fits.
 type Contribution[F, C any] interface {
 	// Update returns field with the receiver contributing to it in place of prev, the zero C if the source is new to
 	// the key. The zero receiver takes prev out.
@@ -48,10 +48,11 @@ type Contribution[F, C any] interface {
 	// Equal reports whether Update would leave the field the same holding the receiver or the other: only then is a
 	// recompute's contribution compared away. A false equal loses an update; a false unequal costs a write.
 	Equal(C) bool
-	// Covers reports whether the receiver, a source's real contribution, counts what a provisional one Reserve holds for
-	// the source counted, such as a NodeClaim's launched capacity for the largest capacity it could launch with, so that
-	// the commit that counts it ends the hold. The shared contributions cover once the real one contributes something,
-	// so a field of a DerivedField whose real records are always zero, which only its holds move, is never covered.
+	// Covers reports whether the receiver, a source's real contribution, counts what a provisional one Reserve holds
+	// for the source counted, such as a pod's requests once it's created for the most it could request, reserved
+	// before, so that the commit that counts it ends the hold. The shared contributions cover once the real one
+	// contributes something, so a field of a DerivedField whose real records are always zero, which only its holds
+	// move, is never covered.
 	Covers(provisional C) bool
 }
 

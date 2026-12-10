@@ -18,8 +18,8 @@ package state
 
 import "reflect"
 
-// Count is a contribution of n to an int field that sums every source's, such as one to a NodePool's count of Drifted
-// NodeClaims. The zero Count contributes nothing.
+// Count is a contribution of n to an int field that sums every source's, such as one to a Node's count of terminating
+// pods. The zero Count contributes nothing.
 type Count int
 
 // Update returns f with n in place of prev.
@@ -45,7 +45,7 @@ func (x Sum) Equal(o Sum) bool { return x == o }
 // Covers returns whether the real sum adds anything.
 func (x Sum) Covers(Sum) bool { return x != 0 }
 
-// Value is a contribution that sets a field to V, for a join such as a Node onto its NodeClaim's entry: Update sets the
+// Value is a contribution that sets a field to V, for a join such as a Node onto each pod bound to it: Update sets the
 // field to V, so the zero Value, which removes a source, zeroes it. It keeps the contribution laws only while each key
 // has at most one contributor: a second source contributing to the same key overwrites the first, and the first one's
 // removal zeroes the field the second still contributes to. A field many sources fold into is a Count, a Sum or a

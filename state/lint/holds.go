@@ -146,7 +146,7 @@ const returnsImplicitly = token.Pos(-1)
 
 func itoa(i int) string { return constant.MakeInt64(int64(i)).String() }
 
-// follow adds v to the values that hold the holds, and follows its uses.
+// follow adds v to the values that carry the holds, and follows its uses.
 func (f *holdFlow) follow(v ssa.Value) {
 	if f.values[v] {
 		return

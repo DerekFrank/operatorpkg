@@ -31,7 +31,7 @@ import (
 // Index relates each value of type V that an entry of a store returns to the keys of the entries that return it, such
 // as the pods that mount each PVC. It's a description, which holds no entries: make one with IndexOn, IndexOnSubset or
 // OrderedIndexOn, as a package-level value, build it into any number of stores with WithIndex, and read it with the
-// store, as in ByNodePool.List(store, v).
+// store, as in ByNode.List(store, v).
 type Index[K comparable, O, D any, V comparable] struct {
 	// newValues returns the values of an index built into one store, and what it forgets of a key that stops existing.
 	newValues func() (values func(K, Entry[O, D]) ([]V, bool), forget func(K))
@@ -98,7 +98,7 @@ func IndexOnSubset[K comparable, O, D any, T Equaler[T], V comparable](fn func(K
 }
 
 // OrderedIndexOn is IndexOn whose List returns each value's entries ordered by their keys, by cmp, such as a
-// NodeClass's instance types by name: each write that moves a key into a value inserts it in order, which costs what
+// Node's pods by name: each write that moves a key into a value inserts it in order, which costs what
 // IndexOn's append does, so a reader that wants the order doesn't sort on every read.
 func OrderedIndexOn[K comparable, O, D any, V comparable](values func(K, Entry[O, D]) []V, cmp func(a, b K) int) *Index[K, O, D, V] {
 	return &Index[K, O, D, V]{newValues: func() (func(K, Entry[O, D]) ([]V, bool), func(K)) { return entryValues(values), nil }, cmp: cmp}
@@ -309,7 +309,7 @@ func (x *indexState[K, O, D, V]) removeLocked(v V, key K) {
 }
 
 // linearMax is the most values unique and diff compare pairwise: beyond it, they compare through a set, so that an
-// entry with many values, such as a NodeClaim naming every instance type it could launch as, costs O(values).
+// entry with many values, such as a pod mounting many PVCs, costs O(values).
 const linearMax = 16
 
 // unique returns values without repeats, in their order, copying them only if they repeat, since they can be the

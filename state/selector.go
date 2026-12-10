@@ -167,8 +167,8 @@ func (x *indexState[K, O, D, V]) postingsLocked(value any) iter.Seq[K] {
 
 func (x *indexState[K, O, D, V]) countLocked(value any) int { return x.lookup(value.(V)).len() }
 
-// holdsLocked reads the value's keys rather than the key's values, which can be many, such as a NodeClaim's launch
-// options, where a value's keys are a keySet.
+// holdsLocked reads the value's keys rather than the key's values, which can be many, such as the PVCs a pod mounts,
+// where a value's keys are a keySet.
 func (x *indexState[K, O, D, V]) holdsLocked(value any, key K) bool {
 	return x.lookup(value.(V)).has(key)
 }
@@ -201,7 +201,7 @@ func (e exact[K]) Equal(o GenericSelector[K]) bool {
 type tiered[K comparable] struct{ tiers []Term }
 
 // Tiered is the selector of the keys the first of tiers that holds any holds, such as a Node named by its providerID,
-// else by its NodeClaim's UID, else by its name: each tier is a Term of an index of the target store, or a KeyTerm. It
+// else by its name: each tier is a Term of an index of the target store, or a KeyTerm. It
 // registers every tier, as a later tier appearing, or an earlier one going, changes which one wins. It resolves anew on
 // every touch of a tier, O(tiers). A store whose entry identity is known by several names is aliasing, not a selector:
 // it keys by one, and indexes the others.
@@ -265,7 +265,7 @@ func (c containing[K, O, D, V]) indexKeysLocked(l Lookup[K]) keySet[K] {
 // indexedSelector is a selector that resolves to the keys one index holds under one value, as Containing does: its
 // source's record shares the index's keySet, never changed once stored, rather than copying it, and a touch of one key
 // takes the index's keySet as of the write, rather than moving the key in a copy of its own, so that a value many
-// entries return, such as an instance type every NodeClaim in flight could launch as, is held once, by its index.
+// entries return, such as a Node every pending pod could schedule to, is held once, by its index.
 type indexedSelector[K comparable] interface {
 	indexKeysLocked(l Lookup[K]) keySet[K]
 }

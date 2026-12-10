@@ -106,12 +106,11 @@ func (c *committedSlots[K1, O1, D1, T]) store(k K1, v any, exists bool) {
 }
 
 // DerivedFieldOf keeps one field of the Derived fields of a store's entries up to date from the subsets of source's
-// entries, another store's, such
-// as each NodeClaim's capacity summed onto its NodePool's Usage. Each source entry contributes contribution(key,
-// subset) to field in the Derived fields under each key key(key, subset) returns in the store, dispatched to the
-// contribution's Update as Contribution describes. field is the field's generated handle in its Fields, a Field or a
-// HoldableField, such as nodepool.Fields.Drifted. A join is a DerivedField onto an entry, such as a Node onto its
-// NodeClaim's entry.
+// entries, another store's, such as each pod's requests summed onto its Node's usage. Each source entry contributes
+// contribution(key, subset) to field in the Derived fields under each key key(key, subset) returns in the store,
+// dispatched to the contribution's Update as Contribution describes. field is the field's generated handle in its
+// Fields, a Field or a HoldableField, such as Fields.Usage. A join is a DerivedField onto an entry, such as a Node
+// onto the entry of each pod bound to it.
 //
 // key returns one key, a zero key meaning a source contributes to nothing, a set of keys, a single key being a set of
 // one and the zero key the empty set, a key it returns twice counting once, or a GenericSelector, which the commit
@@ -130,11 +129,11 @@ func (c *committedSlots[K1, O1, D1, T]) store(k K1, v any, exists bool) {
 // other change recomputes key and contribution from the entry the store holds then and commits them, and an unchanged
 // contribution to the same keys moves no field and notifies no one. A sweep's touch, and a commit redone because its
 // source slot changed, instead compare the subset with the one the source's committed record was computed from, without
-// the target's lock, and an equal one commits nothing. A source that holds a hold Reserve granted is compared as any
-// is: a change that leaves its subset Equal moves no contribution, and the hold ends on the commit whose contribution
-// covers it, or when its object goes. A recompute that read a source slot before it
-// changed is refused at commit, and the change's own recompute holds. An EntrySubset is never compared: each change and
-// touch of its source recomputes it.
+// the target's lock, and an equal one commits nothing. A source that holds a hold Reserve granted is skipped as any is
+// on a change that leaves its subset Equal, which moves no contribution, but its touch or redone commit skips the
+// comparison and commits, so the hold ends on the commit whose contribution covers it, or when its object goes. A
+// recompute that read a source slot before it changed is refused at commit, and the change's own recompute holds. An
+// EntrySubset is never compared: each change and touch of its source recomputes it.
 //
 // key and contribution run under no store's lock, on the goroutine that changed the source, after it released source's
 // lock, or on the one building the store, for its sweep of source's entries. So they may block, and may read or write
@@ -147,7 +146,7 @@ func (c *committedSlots[K1, O1, D1, T]) store(k K1, v any, exists bool) {
 // of it recomputes nothing.
 //
 // The DerivedField is unbound: WithDerived builds it into one store, of K2 and O2, which Go can't infer from the
-// arguments and the caller names, as in DerivedFieldOf[string, *v1.NodePool](...). The store applies source's entries
+// arguments and the caller names, as in DerivedFieldOf[string, *corev1.Node](...). The store applies source's entries
 // as it's built, and each change of them after source's lock is released, so it can briefly lag source; it's synced
 // once source is. A HoldableField's Holds hold on the field it writes, as provisional contributions of its sources,
 // which their real ones cover.

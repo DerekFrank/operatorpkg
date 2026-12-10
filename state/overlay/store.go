@@ -278,10 +278,10 @@ func (o *overlay) hidden(obj client.Object) bool {
 	return o.tombstoneOf(client.ObjectKeyFromObject(obj)).has(obj.GetUID())
 }
 
-// buriedUIDs returns each key's tombstone, or nil when the overlay holds none. A read of the informer's objects takes
-// them before it reads: a tombstone is pruned as soon as the informer's store drops the object it buries, so a read
-// that copied the object before the informer dropped it must hide it even though the tombstone is gone.
-func (o *overlay) buriedUIDs() map[types.NamespacedName]*tombstone {
+// buriedTombstones returns each key's tombstone, or nil when the overlay holds none. A read of the informer's objects
+// takes them before it reads: a tombstone is pruned as soon as the informer's store drops the object it buries, so a
+// read that copied the object before the informer dropped it must hide it even though the tombstone is gone.
+func (o *overlay) buriedTombstones() map[types.NamespacedName]*tombstone {
 	if !o.buried() {
 		return nil
 	}
