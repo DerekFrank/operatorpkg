@@ -78,6 +78,8 @@ type builtField[K1, K2 comparable, O2, D2, C any] struct {
 	set bool
 	// selected is the state of a DerivedField keyed by GenericSelectors, nil for one keyed by keys.
 	selected *selections[K1, K2]
+	// resolved is the buffer resolveAllLocked collects a selector's keys into, under to's lock.
+	resolved []K2
 	// covers is C's Covers.
 	covers func(real, held C) bool
 	// onExpire, if set, is called under to's lock for each hold that expires.

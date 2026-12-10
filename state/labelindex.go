@@ -385,7 +385,8 @@ func (s *labelSelector[K, O, D, F]) Matches(l Lookup[K], key K) bool {
 }
 
 func (s *labelSelector[K, O, D, F]) Terms() []Term {
-	var terms []Term
+	// A selector registers a Term or two of each alternative, and its filter's, so the Terms take one allocation.
+	terms := make([]Term, 0, 2*s.n+2)
 	add := func(t Term) {
 		if !slices.Contains(terms, t) {
 			terms = append(terms, t)
