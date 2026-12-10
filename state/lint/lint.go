@@ -106,7 +106,7 @@ var builders = map[string]builderArgs{
 const derivedOption = "WithDerived"
 
 // subsetBuilders are the functions that make a Subset of the store they're passed, which a Source of it takes.
-var subsetBuilders = []string{"SubsetOf", "EntrySubset", "ObjectSubset", "SemanticSubsetOf"}
+var subsetBuilders = []string{"SubsetOf", "EntrySubset", "ObjectSubset"}
 
 // syncGates are the functions that read only whether the stores they're passed are synced.
 var syncGates = []string{"Requires"}

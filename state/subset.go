@@ -73,11 +73,6 @@ type Semantic struct{ V any }
 // Equal compares the values semantically.
 func (s Semantic) Equal(o Semantic) bool { return equality.Semantic.DeepEqual(s.V, o.V) }
 
-// SemanticSubsetOf returns the Subset of what fn returns of store's entries, compared semantically.
-func SemanticSubsetOf[K comparable, O, D any](store Reader[K, O, D], fn func(K, Entry[O, D]) any) *Subset[K, O, D, Semantic] {
-	return SubsetOf(store, func(k K, e Entry[O, D]) Semantic { return Semantic{V: fn(k, e)} })
-}
-
 // subset is a Subset of a store's entries, whatever its value: what Source narrows a store to.
 type subset[K comparable, O, D any] interface {
 	reader() Reader[K, O, D]

@@ -34,8 +34,8 @@ examples use Pods, Nodes and PVCs as illustrations only.
 - **`state`** holds the primitives: `Entry`, `Store` and `Reader`
   (`NewObjectStore`, `NewStore` and their options), the `DerivedField`s
   (`DerivedFieldOf`, `DeriveFromSelf`, `Contribution`) of a `Subset`
-  (`SubsetOf`, `ObjectSubset`, `EntrySubset`, `SemanticSubsetOf`,
-  `SubsetSpec`), the field handles and versions (`Field`, `VersionOf`,
+  (`SubsetOf`, `ObjectSubset`, `EntrySubset`, `SubsetSpec`), the field
+  handles and versions (`Field`, `VersionOf`,
   `Versioned`), the shared contributions `Count`, `Sum`, `Value` and `Keyed`
   (of a persistent `Map`), the index descriptors (`IndexOn`, `IndexOnSubset`,
   `OrderedIndexOn`, `LabelIndexOn`), the selectors (`GenericSelector`), the
@@ -363,8 +363,8 @@ nodes := state.NewObjectStore[string, *corev1.Node, NodeDerived](from, state.Wit
   `Derived`, or a touch a sweep makes, is equal.
 - **`state.EntrySubset(store)` is the Subset that is the whole entry**, which a
   `DerivedField` recomputes on every change and touch without comparing.
-- **`state.SemanticSubsetOf(store, fn)`** is a Subset of a value without an
-  `Equal`, a `state.Semantic`, compared semantically.
+- **A `state.Semantic` is a subset value without an `Equal` of its own**,
+  compared semantically: `state.SubsetOf(store, fn)` of an `fn` returning one.
 - **Holds are a field's, in one store.** A `+state:holds[,source=<KeyType>]`
   field's handle is a `state.HoldableField[KS, K, O, D, F]`, whose type `F` is
   its own `Contribution[F, F]` and whose `KS` is its holds' source key type,
@@ -800,11 +800,11 @@ A controller wakes on a store's source, narrowed to the fields it acts on:
 ```go
 controllerruntime.NewControllerManagedBy(m).
 	Named("node.termination").
-	WatchesRawSource(nodes.Source(state.SemanticSubsetOf(nodes.Reader, func(_ string, e NodeEntry) any {
+	WatchesRawSource(nodes.Source(state.SubsetOf(nodes.Reader, func(_ string, e NodeEntry) state.Semantic {
 		if e.Object.DeletionTimestamp.IsZero() {
-			return nil
+			return state.Semantic{}
 		}
-		return e.Derived.Usage.Pods
+		return state.Semantic{V: e.Derived.Usage.Pods}
 	}))).
 	Complete(c)
 ```
@@ -813,8 +813,9 @@ controllerruntime.NewControllerManagedBy(m).
   appears, disappears, or whose subset of `Old` and of `New` differ, by the
   subset's `Equal`. The subset is the store's own, or `Source` panics, so a
   controller's wake and a `DerivedField` can share one. A subset of a value
-  without an `Equal` is a `state.SemanticSubsetOf`, compared semantically. The
-  subset runs twice on every change. `Source(nil)` enqueues every change.
+  without an `Equal` is a `SubsetOf` of a `state.Semantic`, compared
+  semantically. The subset runs twice on every change. `Source(nil)`
+  enqueues every change.
 - **A `Source` waits for its store to sync.** Its `WaitForSync` returns once
   the store is `Synced`, so a controller watching it never acts on partial
   fields; controller-runtime bounds the wait with its `CacheSyncTimeout`,
