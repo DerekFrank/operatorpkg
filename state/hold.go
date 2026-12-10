@@ -69,12 +69,6 @@ func (d *builtField[K1, K2, O2, D2, C]) storeSlotLocked(k K1, s sourceSlot[K2, C
 	d.slots[k] = s
 }
 
-// realLocked returns source's real record, and whether it contributes one.
-func (d *builtField[K1, K2, O2, D2, C]) realLocked(source K1) (record[K2, C], bool) {
-	s := d.slots[source]
-	return s.real, s.hasReal
-}
-
 type onExpire struct{ fn func() }
 
 func (onExpire) deriveOption() {}

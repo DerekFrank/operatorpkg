@@ -502,7 +502,6 @@ func objectOf(pass *analysis.Pass, e ast.Expr) types.Object {
 	return nil
 }
 
-// importsAny returns whether pkg imports any of paths directly.
 // dependsOn returns whether pkg imports path, directly or through the packages it imports, each visited once.
 func dependsOn(pkg *types.Package, path string, seen map[*types.Package]bool) bool {
 	for _, imp := range pkg.Imports() {
@@ -512,17 +511,6 @@ func dependsOn(pkg *types.Package, path string, seen map[*types.Package]bool) bo
 		if !seen[imp] {
 			seen[imp] = true
 			if dependsOn(imp, path, seen) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func importsAny(pkg *types.Package, paths ...string) bool {
-	for _, imp := range pkg.Imports() {
-		for _, path := range paths {
-			if imp.Path() == path {
 				return true
 			}
 		}
