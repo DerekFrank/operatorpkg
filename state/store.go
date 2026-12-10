@@ -103,6 +103,10 @@ type core[K comparable, O, D any] struct {
 	subscribers []*func(Change[K, O, D])
 	// pending are the changes made under mu, notified once it's released.
 	pending []Change[K, O, D]
+	// pendingBuf is the slice pending appends to, taken from pendingBufs, or nil for one allocated: the unlock clears
+	// it once notified and puts it back, so that a commit's changes reuse a slice an earlier commit notified from.
+	pendingBuf  *[]Change[K, O, D]
+	pendingBufs sync.Pool // of *[]Change[K, O, D]
 	// writing is one more than the index in pending of the change of the write whose Terms the selector DerivedFields
 	// re-resolve (touchedLocked), or 0: what they contribute to the written key in the same commit merges into it.
 	writing int
@@ -319,7 +323,7 @@ func (c *core[K, O, D]) touch(key K) {
 	}
 	next := *cur
 	c.slots.Store(key, &next)
-	c.pending = append(c.pending, Change[K, O, D]{Key: key, Old: cur.entry, New: next.entry, Existed: true, Exists: true, touched: true})
+	c.appendChangeLocked(Change[K, O, D]{Key: key, Old: cur.entry, New: next.entry, Existed: true, Exists: true, touched: true})
 	c.unlock()
 }
 
@@ -367,10 +371,11 @@ func (s *Store[K, O, D]) Feed(key K, obj O) {
 // unlock releases the lock, notifies the changes made under it, and then arms the expiry timer if a write under it
 // moved the timer's deadline, so that nothing calls the clock under the lock.
 func (c *core[K, O, D]) unlock() {
-	changed, subscribers, arm := c.pending, c.subscribers, c.expiry.rearm
-	c.pending, c.expiry.rearm = nil, false
+	changed, buf, subscribers, arm := c.pending, c.pendingBuf, c.subscribers, c.expiry.rearm
+	c.pending, c.pendingBuf, c.expiry.rearm = nil, nil, false
 	c.mu.Unlock()
 	notify(subscribers, changed)
+	c.keepPending(changed, buf)
 	if arm {
 		c.arm()
 	}
@@ -481,8 +486,35 @@ func (c *core[K, O, D]) appendPendingLocked(change Change[K, O, D]) int {
 	if n := len(c.pending); n > 0 && merges(n-1) {
 		return n - 1
 	}
-	c.pending = append(c.pending, change)
+	c.appendChangeLocked(change)
 	return len(c.pending) - 1
+}
+
+// pendingBufMax is the largest slice of changes an unlock keeps for the next commit: a sweep's commit of many is dropped.
+const pendingBufMax = 64
+
+// appendChangeLocked appends change to pending, starting it on a slice an earlier commit notified from if one is kept.
+func (c *core[K, O, D]) appendChangeLocked(change Change[K, O, D]) {
+	if c.pending == nil {
+		if buf, ok := c.pendingBufs.Get().(*[]Change[K, O, D]); ok {
+			c.pendingBuf, c.pending = buf, (*buf)[:0]
+		}
+	}
+	c.pending = append(c.pending, change)
+}
+
+// keepPending clears changed, the slice an unlock notified, and keeps it in pendingBufs for a later commit, in buf, the
+// pointer it was taken in, or a new one.
+func (c *core[K, O, D]) keepPending(changed []Change[K, O, D], buf *[]Change[K, O, D]) {
+	if cap(changed) == 0 || cap(changed) > pendingBufMax {
+		return
+	}
+	clear(changed)
+	if buf == nil {
+		buf = new([]Change[K, O, D])
+	}
+	*buf = changed[:0]
+	c.pendingBufs.Put(buf)
 }
 
 // touchedLocked tells each selector DerivedField onto the store of the Terms a write of key touched.
