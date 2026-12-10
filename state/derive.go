@@ -66,10 +66,6 @@ type derivation[K1, K2 comparable, O2, D2, C any] struct {
 	equal func(prev, next C) bool
 	// applyFrom applies a source key's latest entry: it recomputes the contribution only once the entry's subset changes.
 	applyFrom func(K1)
-	// recompute reads a source key's latest entry and computes its contribution, and returns the commit of it, which
-	// returns false, committing nothing, if the source's slot changed since: apply's two halves, which an apply runs
-	// back to back.
-	recompute func(K1) func() bool
 	current   func(K1) any
 	// uidOf returns the UID of the source object a slot read holds, the empty UID for a source that isn't an API
 	// object, and whether the source exists.
@@ -167,11 +163,6 @@ func (r record[K, C]) has(k K) bool {
 func (c *core[K, O, D]) lock() { c.mu.Lock() }
 
 func (c *core[K, O, D]) now() time.Time { return c.clock.Now() }
-
-func (c *core[K, O, D]) derivedOfLocked(key K) D {
-	sl, _ := c.load(key)
-	return sl.entry.Derived
-}
 
 // entryLocked returns key's entry as the store holds it, without copying it.
 func (c *core[K, O, D]) entryLocked(key K) Entry[O, D] {

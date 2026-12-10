@@ -522,7 +522,7 @@ func (d *derivation[K1, K2, O2, D2, C]) shareKeyLocked(s *sourceSlot[K2, C], sel
 // moveHoldLocked moves s's hold to keys, what its source's selector resolves to now, taking it out of the keys it
 // leaves and putting it into those it joins: a hold applies to whatever its source's selector resolves to, not to the
 // keys Reserve resolved. This is the one place a hold moves, and it isn't admitted again at its new keys, as the write
-// that moves it, such as a relabel, isn't: whether it should be is still open.
+// that moves it, such as a relabel, isn't.
 func (d *derivation[K1, K2, O2, D2, C]) moveHoldLocked(s *sourceSlot[K2, C], keys keySet[K2]) {
 	prev := s.held.record
 	if !prev.set || sameKeys(prev.keys, keys) {
@@ -558,10 +558,3 @@ func sameKeys[K comparable](a, b keySet[K]) bool {
 	removed, added := diffSets(a, b)
 	return len(removed) == 0 && len(added) == 0
 }
-
-// heldKeysLocked returns the keys a hold Reserve makes for source holds at first: keys, as Reserve's caller resolved
-// them, which admit checks. In a DerivedField keyed by selectors, a source that exists moves its hold to what its
-// selector resolves to on its next commit or touch, and a source that doesn't exist yet, such as a NodeClaim about to
-// be created, keeps keys until it appears, when its selector takes over. This is the one seam for the hold of a source
-// not yet in its store, which no selector of its own resolves while it isn't.
-func (d *derivation[K1, K2, O2, D2, C]) heldKeysLocked(_ K1, keys []K2) []K2 { return keys }

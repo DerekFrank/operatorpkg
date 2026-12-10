@@ -113,12 +113,6 @@ func (t *Subset[K, O, D, T]) load(k K) (any, T, bool) {
 	return v, t.fn(k, sl.entry), true
 }
 
-// value returns the subset of k's entry as the store holds it, and whether it exists.
-func (t *Subset[K, O, D, T]) value(k K) (T, bool) {
-	_, v, ok := t.load(k)
-	return v, ok
-}
-
 // uidOf returns the UID of the source object a slot load returned holds, the empty UID for a source that isn't an API
 // object, and whether the source exists.
 func (t *Subset[K, O, D, T]) uidOf(v any) (types.UID, bool) {

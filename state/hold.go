@@ -233,7 +233,10 @@ func (d *derivation[K1, K2, O2, D2, C]) reserveLocked(source K1, keys []K2, valu
 		}
 		return &Hold{}, none, true
 	}
-	next := d.recordOf(d.heldKeysLocked(source, keys), v)
+	// A hold is on keys as the caller resolved them. In a DerivedField keyed by selectors, a source that exists moves
+	// its hold to what its selector resolves to on its next commit or touch, and one that doesn't exist yet, such as a
+	// NodeClaim about to be created, keeps keys until it appears.
+	next := d.recordOf(keys, v)
 	credited := make([]record[K2, C], 0, len(replacing))
 	for i, r := range replacing {
 		if r == source || slices.Contains(replacing[:i], r) {

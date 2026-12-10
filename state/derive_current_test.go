@@ -30,44 +30,56 @@ func pooled(s *pools) map[string]poolFields {
 	return got
 }
 
-// staleRead reads key as an apply does, and returns whether the commit of that read, run later, commits.
-func staleRead[K1, K2 comparable, O2, D2, C any](d *derivation[K1, K2, O2, D2, C], key K1) func() bool {
-	return d.recompute(key)
+// during returns a contribution of usageOf that runs the write once, the first time it computes a contribution after
+// arm, between the apply's read of the source and its commit, as a write another goroutine stores meanwhile would.
+func during[K comparable, E any](of func(K, E) usage) (contribution func(K, E) usage, arm func(write func())) {
+	var pending func()
+	contribution = func(k K, e E) usage {
+		if write := pending; write != nil {
+			pending = nil
+			write()
+		}
+		return of(k, e)
+	}
+	return contribution, func(write func()) { pending = write }
 }
 
-var _ = ginkgo.Describe("Derive commit-if-current", func() {
+var _ = ginkgo.Describe("DerivedField commit-if-current", func() {
+	newInterleaved := func() (*nodeClaimStore, *pools, func(write func())) {
+		nodeClaims := newNodeClaims()
+		contribution, arm := during(usageOf)
+		return nodeClaims, newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, contribution, usageField))), arm
+	}
 	ginkgo.It("should not commit a recompute from an entry the source has replaced", func() {
-		nodeClaims, s, d := newStores()
-		key := types.NamespacedName{Name: "a"}
+		nodeClaims, s, arm := newInterleaved()
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
-		commit := staleRead(d, key)
-		put(nodeClaims, nodeClaim("a", "y", 2, "4"))
-		Expect(commit()).To(BeFalse(), "a commit from the replaced entry, want it refused")
-		Expect(pooled(s)).To(Equal(map[string]poolFields{"y": {poolUsage: poolUsage{CPU: 4, Count: 1}}}))
+		arm(func() { put(nodeClaims, nodeClaim("a", "y", 3, "4")) })
+		put(nodeClaims, nodeClaim("a", "x", 2, "3"))
+		Expect(pooled(s)).To(Equal(map[string]poolFields{"y": {poolUsage: poolUsage{CPU: 4, Count: 1}}}),
+			"committed the recompute from the replaced entry")
 	})
 	ginkgo.It("should not commit a recompute from before the source's removal", func() {
-		nodeClaims, s, d := newStores()
-		key := types.NamespacedName{Name: "a"}
+		nodeClaims, s, arm := newInterleaved()
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
-		commit := staleRead(d, key)
-		remove(nodeClaims, key)
-		Expect(commit()).To(BeFalse(), "a commit from the removed entry, want it refused")
-		Expect(pooled(s)).To(BeEmpty(), "want the removal to hold")
+		arm(func() { remove(nodeClaims, types.NamespacedName{Name: "a"}) })
+		put(nodeClaims, nodeClaim("a", "x", 2, "3"))
+		Expect(pooled(s)).To(BeEmpty(), "committed the recompute from the removed entry")
 	})
 	ginkgo.It("should apply a key that drops and reappears in a derived store, and refuse a recompute from before it dropped", func() {
 		nodeClaims, pools, _ := newStores()
-		d := DerivedFieldOf[string, string](EntrySubset(pools.Reader), func(string, Entry[string, poolFields]) string { return "all" },
-			func(_ string, e Entry[string, poolFields]) usage {
-				return usage{CPU: e.Derived.CPU, Count: 1}
-			}, usageField)
-		totals := newPools(WithDerived(d))
+		contribution, arm := during(func(_ string, e Entry[string, poolFields]) usage {
+			return usage{CPU: e.Derived.CPU, Count: 1}
+		})
+		totals := newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(pools.Reader), func(string, Entry[string, poolFields]) string { return "all" },
+			contribution, usageField)))
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
-		commit := staleRead(d.in(totals), "x")
-		remove(nodeClaims, types.NamespacedName{Name: "a"})
-		_, ok := pools.Get("x")
-		Expect(ok).To(BeFalse(), "x once nothing contributes to it")
-		put(nodeClaims, nodeClaim("b", "x", 2, "5"))
-		Expect(commit()).To(BeFalse(), "a commit from before x dropped, want it refused")
+		arm(func() {
+			remove(nodeClaims, types.NamespacedName{Name: "a"})
+			_, ok := pools.Get("x")
+			Expect(ok).To(BeFalse(), "x once nothing contributes to it")
+			put(nodeClaims, nodeClaim("b", "x", 3, "5"))
+		})
+		put(nodeClaims, nodeClaim("a", "x", 2, "3"))
 		Expect(pooled(totals)).To(Equal(map[string]poolFields{"all": {poolUsage: poolUsage{CPU: 5, Count: 1}}}),
 			"the totals once x reappears, want its new entry, not the recompute from before it dropped")
 	})

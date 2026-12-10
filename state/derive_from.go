@@ -305,11 +305,6 @@ func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contri
 		}
 		return subsetCommitted
 	}
-	d.recompute = func(k K1) func() bool {
-		v, t, exists := src.load(k)
-		next, sel, contributes := compute(k, t, exists)
-		return func() bool { return commit(k, v, t, exists, next, sel, contributes, false) != subsetRefused }
-	}
 	// applySubset applies k's latest entry. compare is whether to compare its subset with the committed record's first,
 	// without the lock, which a change that moved the subset has no need of: the commit compares them again under it.
 	applySubset := func(k K1, compare bool) {
