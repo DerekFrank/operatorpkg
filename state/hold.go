@@ -265,7 +265,6 @@ func (d *builtField[K1, K2, O2, D2, C]) reserveLocked(source K1, keys []K2, valu
 		}
 	}
 	held := &provisional[K2, C]{record: next, pinned: pinned}
-	d.markMayHold(source)
 	held.uid, held.bound = d.uidOf(d.current(source))
 	held.bound = held.bound || pinned
 	same := s.held != nil && d.sameRecord(s.held.record, next)
@@ -324,7 +323,6 @@ func (d *builtField[K1, K2, O2, D2, C]) targetGoneLocked(key K2) {
 			continue
 		}
 		d.endLocked(&s)
-		d.clearMayHold(source)
 		after, has := s.counted()
 		d.moveLocked(before, true, after, has)
 		d.storeSlotLocked(source, s)
@@ -380,7 +378,6 @@ func (d *builtField[K1, K2, O2, D2, C]) releaseLocked(source K1, held *provision
 	}
 	before, had := s.counted()
 	d.endLocked(&s)
-	d.clearMayHold(source)
 	after, has := s.counted()
 	d.moveLocked(before, had, after, has)
 	d.storeSlotLocked(source, s)
@@ -396,34 +393,6 @@ func (d *builtField[K1, K2, O2, D2, C]) expireLocked(source K1, held *provisiona
 		d.onExpire()
 	}
 	d.releaseLocked(source, held)
-}
-
-// markMayHold records that source may hold, under to's lock, before the hold reads the source's slot.
-func (d *builtField[K1, K2, O2, D2, C]) markMayHold(source K1) {
-	if _, ok := d.mayHold.Load(source); ok {
-		return
-	}
-	d.mayHolds.Add(1)
-	d.mayHold.Store(source, struct{}{})
-}
-
-// clearMayHold drops source from those that may hold, under to's lock.
-func (d *builtField[K1, K2, O2, D2, C]) clearMayHold(source K1) {
-	if d.mayHolds.Load() == 0 {
-		return
-	}
-	if _, ok := d.mayHold.LoadAndDelete(source); ok {
-		d.mayHolds.Add(-1)
-	}
-}
-
-// mayHoldFor returns whether source may hold, without to's lock.
-func (d *builtField[K1, K2, O2, D2, C]) mayHoldFor(source K1) bool {
-	if d.mayHolds.Load() == 0 {
-		return false
-	}
-	_, ok := d.mayHold.Load(source)
-	return ok
 }
 
 // identity is the subset of an entry that is its object's UID, the empty UID for an object that isn't an API object.

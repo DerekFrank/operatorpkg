@@ -19,7 +19,6 @@ package state
 import (
 	"fmt"
 	"reflect"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -89,13 +88,6 @@ type builtField[K1, K2 comparable, O2, D2, C any] struct {
 	removed bool
 	// unheld is whether Holds.Remove ended its holds, after which it grants none, under to's lock.
 	unheld bool
-	// mayHold are the sources Reserve held for, stored under to's lock before the hold binds to the source's slot, so that
-	// a DerivedField that reads it without the lock skips no change of a source that holds. A hold that ends drops its
-	// source, as a Remove or a refused Reserve may not, until a DerivedField's commit finds it without one. mayHolds
-	// counts them, added to before a source is stored, so that a DerivedField that reads none skips the map: the common
-	// case, no holds.
-	mayHold  sync.Map // K1 -> struct{}
-	mayHolds atomic.Int64
 
 	swept       atomic.Bool
 	unsubscribe func()

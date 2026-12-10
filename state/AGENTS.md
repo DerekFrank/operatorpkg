@@ -353,7 +353,11 @@ nodes := state.NewObjectStore[string, *corev1.Node, NodeDerived](from, state.Wit
   refused unless the source's slot is still the one it read, and a commit
   rechecks the slot once it has stored what it compared against, so a change
   that compared against the record before it is applied again. The committed
-  record is the source's slot itself, so a commit allocates nothing. An unequal
+  record is the subset it was computed from, kept under the target's lock for
+  a source the target keeps a slot for, a real record or a hold, so a commit
+  allocates nothing, a source that contributes nothing, such as a terminal pod,
+  keeps nothing, and no version of a source entry outlives the store's
+  replacing it, whichever of its fields a change moves. An unequal
   subset recomputes the key and contribution and commits them, comparing the
   contribution with its own `Equal`. A sweep's touch, which changes nothing, is
   compared with the committed record rather than skipped from the change

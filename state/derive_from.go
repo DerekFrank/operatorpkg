@@ -19,90 +19,12 @@ package state
 import (
 	"fmt"
 	"reflect"
-	"sync"
-	"sync/atomic"
 )
 
 // KeysOf is a DerivedFieldOf's key, of the source subset: the one key in to that a source contributes to, the zero key
 // for none, the set of keys it contributes to, each once, empty for none, or a GenericSelector of them.
 type KeysOf[K1 comparable, T any, K2 comparable] interface {
 	func(K1, T) K2 | func(K1, T) []K2 | func(K1, T) GenericSelector[K2]
-}
-
-// committedSlots holds the source store's slot each source's committed record was computed from, written under the
-// target's lock, read without it. A store never changes a slot once stored, so a commit allocates nothing: a change
-// that leaves the slot as it was is unchanged, and any other runs the subset of the committed slot's entry again to
-// compare. A source keeps its holder while it has a record, so that a commit stores no new map entry. A slot of an
-// equal subset takes the committed slot's place when an apply finds it, and when a change that writes the entry's
-// object stores it, so that the holder never keeps an object the store replaced (advance).
-type committedSlots[K1 comparable, O1, D1 any, T Equaler[T]] struct {
-	m      sync.Map // K1 -> *atomic.Pointer[slot]
-	source *Subset[K1, O1, D1, T]
-}
-
-// unchanged returns whether the source slot v of k, of subset t, is the one k's committed record was computed from, or
-// of an equal subset. A slot of an equal subset takes the committed slot's place, so that k's committed record keeps
-// the slot the store holds rather than one it replaced (advance).
-func (c *committedSlots[K1, O1, D1, T]) unchanged(k K1, v any, t T, exists bool) bool {
-	var h *atomic.Pointer[slot[O1, D1]]
-	var last *slot[O1, D1]
-	if held, ok := c.m.Load(k); ok {
-		h = held.(*atomic.Pointer[slot[O1, D1]])
-		last = h.Load()
-	}
-	switch {
-	case last == nil:
-		return !exists
-	case !exists:
-		return false
-	case any(last) == v:
-		return true
-	}
-	if !c.source.fn(k, last.entry).Equal(t) {
-		return false
-	}
-	h.CompareAndSwap(last, v.(*slot[O1, D1]))
-	return true
-}
-
-// advance moves k's committed slot to next, a slot a change that left k's subset equal stored: from prev, the slot the
-// change replaced, or from any slot of next's subset. A slot holds its entry's object and Derived fields, so a
-// committed slot no change moved on, such as the first slot of a subset that never moves, would keep that version of
-// the entry, a superseded object and the maps of its Derived fields, for as long as its key exists. Only a change that
-// writes the object advances, which looks the holder up: one of Derived fields alone, the commonest, leaves the
-// committed slot on the entry's object as of its last write, and at most its Derived fields as of then, until the
-// next. Without the lock, a commit storing another slot meanwhile wins, and the compare-and-swap moves nothing.
-func (c *committedSlots[K1, O1, D1, T]) advance(k K1, prev, next *slot[O1, D1]) {
-	if next == nil {
-		return
-	}
-	held, ok := c.m.Load(k)
-	if !ok {
-		return
-	}
-	h := held.(*atomic.Pointer[slot[O1, D1]])
-	last := h.Load()
-	if last == nil || last == next {
-		return
-	}
-	if last == prev || c.source.fn(k, last.entry).Equal(c.source.fn(k, next.entry)) {
-		h.CompareAndSwap(last, next)
-	}
-}
-
-// store holds k's committed record, of the source slot v, or drops k's for a source that's gone.
-func (c *committedSlots[K1, O1, D1, T]) store(k K1, v any, exists bool) {
-	if !exists {
-		if h, ok := c.m.LoadAndDelete(k); ok {
-			h.(*atomic.Pointer[slot[O1, D1]]).Store(nil)
-		}
-		return
-	}
-	h, ok := c.m.Load(k)
-	if !ok {
-		h, _ = c.m.LoadOrStore(k, new(atomic.Pointer[slot[O1, D1]]))
-	}
-	h.(*atomic.Pointer[slot[O1, D1]]).Store(v.(*slot[O1, D1]))
 }
 
 // DerivedFieldOf keeps one field of the Derived fields of a store's entries up to date from the subsets of source's
@@ -129,8 +51,9 @@ func (c *committedSlots[K1, O1, D1, T]) store(k K1, v any, exists bool) {
 // is skipped if the two are Equal, or if a SubsetSpec's ReadsDerived shows the subset unmoved without computing it. Any
 // other change recomputes key and contribution from the entry the store holds then and commits them, and an unchanged
 // contribution to the same keys moves no field and notifies no one. A sweep's touch, and a commit redone because its
-// source slot changed, instead compare the subset with the one the source's committed record was computed from, without
-// the target's lock, and an equal one commits nothing. A source that holds a hold Reserve granted is compared as any
+// source slot changed, instead compare the subset with the one the source's committed record was computed from, under
+// the target's lock, and an equal one commits nothing; a source whose record contributes nothing and holds no hold keeps
+// no subset to compare with, so that a pod that counts nowhere costs the target nothing, and recomputes. A source that holds a hold Reserve granted is compared as any
 // is: a change that leaves its subset Equal moves no contribution, and the hold ends on the commit whose contribution
 // covers it, or when its object goes. A recompute that read a source slot before it
 // changed is refused at commit, and the change's own recompute holds. An EntrySubset is never compared: each change and
@@ -263,10 +186,39 @@ func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contri
 	if selOf != nil {
 		d.selected = newSelection[K1, K2]()
 	}
-	committed := &committedSlots[K1, O1, D1, T]{source: src}
-	// unchanged returns whether k's slot v, of subset t, is what k's committed record was computed from, for a
-	// DerivedField that compares.
-	unchanged := func(k K1, v any, t T, exists bool) bool { return compares && committed.unchanged(k, v, t, exists) }
+	// committed are the subsets each source's committed record was computed from, under to's lock, for a DerivedField
+	// that compares: only of a source the target keeps a slot for, with a real record or a hold, so that a source that
+	// contributes nothing, such as a terminal pod, keeps nothing, and an apply that finds it recomputes its record, which
+	// is none. A subset holds only what the DerivedField reads, never the source's slot, so no version of the source
+	// entry, its object or its Derived fields, outlives the store's replacing it, however the entry changes.
+	committed := map[K1]T{}
+	// unchangedLocked returns whether k's subset t is the one its committed record was computed from, for a DerivedField
+	// that compares, and holds t in its place, so that the record keeps the subset of the newest slot it was found equal
+	// to.
+	unchangedLocked := func(k K1, t T, exists bool) bool {
+		if !compares {
+			return false
+		}
+		last, ok := committed[k]
+		switch {
+		case !ok:
+			return !exists
+		case !exists || !last.Equal(t):
+			return false
+		}
+		committed[k] = t
+		return true
+	}
+	// unchanged is unchangedLocked for an apply, which holds no lock: it takes to's, and finds a source that holds a hold
+	// changed, so that its apply checks the hold.
+	unchanged := func(k K1, t T, exists bool) bool {
+		if !compares {
+			return false
+		}
+		d.to.mu.Lock()
+		defer d.to.mu.Unlock()
+		return d.slots[k].held == nil && unchangedLocked(k, t, exists)
+	}
 	// compute computes k's record from the source slot v, of subset t.
 	compute := func(k K1, t T, exists bool) (record[K2, C], GenericSelector[K2], bool) {
 		if !exists {
@@ -291,27 +243,26 @@ func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contri
 		if d.removed {
 			return subsetSkipped
 		}
-		if d.slots[k].held == nil {
-			d.clearMayHold(k)
-			if compare && unchanged(k, v, t, exists) {
-				return subsetSkipped
-			}
+		if compare && d.slots[k].held == nil && unchangedLocked(k, t, exists) {
+			return subsetSkipped
 		}
 		d.commitLocked(k, v, next, sel, contributes)
-		if d.slots[k].held == nil {
-			d.clearMayHold(k)
-		}
 		if compares {
-			committed.store(k, v, exists)
+			_, kept := d.slots[k]
+			if kept && exists {
+				committed[k] = t
+			} else {
+				delete(committed, k)
+			}
 		}
 		return subsetCommitted
 	}
 	// applySubset applies k's latest entry. compare is whether to compare its subset with the committed record's first,
-	// without the lock, which a change that moved the subset has no need of: the commit compares them again under it.
+	// before computing the record, which a change that moved the subset has no need of: the commit compares them again.
 	applySubset := func(k K1, compare bool) {
 		for ; ; compare = true {
 			v, t, exists := src.load(k)
-			if compare && !d.mayHoldFor(k) && unchanged(k, v, t, exists) {
+			if compare && unchanged(k, t, exists) {
 				return
 			}
 			next, sel, contributes := compute(k, t, exists)
@@ -347,8 +298,6 @@ func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contri
 			applySubset(c.Key, true)
 		case how == never || !c.Existed || !c.Exists || !src.same(c):
 			applySubset(c.Key, false)
-		case c.Old.objectVersion != c.New.objectVersion:
-			committed.advance(c.Key, c.oldSlot, c.newSlot)
 		}
 	})
 	for k := range src.keys() {
