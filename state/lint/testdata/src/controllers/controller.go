@@ -153,6 +153,11 @@ func (u untested) Update(f int, prev untested) int { return f + int(u-prev) }
 func (u untested) Equal(o untested) bool           { return u == o }
 func (u untested) Covers(untested) bool            { return u != 0 }
 
+// generatedSum is a Contribution state-gen generates, which owes no law test: state-gen's golden tests check it.
+//
+// +state:contribution=sum,into=int
+type generatedSum struct{ N int }
+
 // notContribution has an Update of another shape.
 type notContribution int
 

@@ -26,7 +26,7 @@ limitations under the License.
 //     with //statelint:deadline <reason>, or polls what no store holds, on a line that says so with
 //     //statelint:poll <what it polls>.
 //   - contributiontest: every Contribution has a statetest.ExpectContribution test in the package that declares it,
-//     the shared ones in the state package too.
+//     the shared ones in the state package too, but for one state-gen generates, which its golden tests check.
 //   - bounded: a map or slice field of a store's Derived fields says what bounds it with a // bounded: comment.
 //   - wakefilter: a store built WithDerived has a reader besides a source: waking a controller on part of an entry is
 //     Source's job.

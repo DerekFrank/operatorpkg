@@ -543,7 +543,8 @@ contribution's arithmetic is written and tested once:
   the receiver, or `ExpectContributionWith` for fields that `equality.Semantic`
   can't compare. The shared contributions are checked once, in the state
   package; a named contribution is checked in its package over its field's
-  type.
+  type; a generated one is checked by state-gen's golden tests, not again in
+  its package.
 - **A sample is chosen at read time from an index**, such as a DaemonSet's
   newest pod, rather than kept in a field, which would have to choose it again
   whenever it leaves, unless a field that depends on history fits: a
@@ -886,7 +887,8 @@ function was passed or a struct field holds, or a local holding one.
   it polls>`;
 - `contributiontest`: a `Contribution` type without a
   `statetest.ExpectContribution` test in the package that declares it, the
-  state package included: a package that only uses one owes no test of it;
+  state package included: a package that only uses one owes no test of it,
+  nor one whose `Update` state-gen wrote, which its golden tests check;
 - `bounded`: a map or slice field of a store's `Derived` fields, or of a struct
   they nest, without a `// bounded:` comment;
 - `wakefilter`: outside tests, a store built `WithDerived`, assigned to a
