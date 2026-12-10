@@ -27,7 +27,8 @@ nothing admits against is a held-only field, or the object of a plain
 
 The package knows no object kinds: outside its `_test` files, it and its
 subpackages import no kind's API types, such as `k8s.io/api/core/v1`. Its
-examples use Pods, Nodes and PVCs as illustrations only.
+examples, here and in its godoc, name kinds such as Pods, Nodes, PVCs and
+Karpenter's NodeClaims as illustrations only.
 
 ## Layout
 
@@ -92,14 +93,15 @@ There are two kinds of store. They differ only in where the object comes from:
   notification.** On every key its source notifies, from an informer event, a
   write or a delete, it reads that object's newest version and commits it, or
   drops the entry once it's gone, then reads again and repeats until what it
-  read is what it committed, so a read from before a removal can't commit after
-  it. `overlay.Source` returns the newer of the cache's object and the client's
+  read is what it committed, so a read from before a removal that commits after
+  it is undone by the read that follows, visibly: subscribers see its commit and
+  then the removal. `overlay.Source` returns the newer of the cache's object and the client's
   own write, and hides an object the client deleted until the informer's store
   drops it. A `Delete` decides from the server's response: a response being
   deleted with finalizers or a grace period remains in storage, and is recorded
   as the client's write; any other outcome removed the object, which is hidden
-  by the UID of the object deleted, the response's or, for a stub object naming
-  only the key, the newest version's. A newer resourceVersion wins, within one
+  by the UID of the object passed to `Delete` or, for a stub object naming only
+  the key, of the newest version the client reads. A newer resourceVersion wins, within one
   UID and across UIDs under one name. A removed UID is kept in the store's
   `gone` set while the source still holds it, so a stale read of it loses.
 - **Every kind a store follows is overlaid**, so notifications come only from
@@ -379,8 +381,9 @@ nodes := state.NewObjectStore[string, *corev1.Node, NodeDerived](from, state.Wit
   construction order, from a source keyed by `KS` contributing an `F`, which
   covers it and whose source object it binds to by UID; with none, a field of
   the store's own `K` is held-only for its holds, and one of another `KS`
-  panics. A source that holds skips the subset comparison and commits on every
-  change, so the hold ends when its real contribution covers it or its object
+  panics. A source's hold is checked on each commit of it: a change that leaves
+  its subset Equal moves no contribution, so it is skipped as any is, and the
+  hold ends on the commit whose real contribution covers it or when its object
   goes.
 - **A field no `DerivedField` writes is held-only**: only what's `Set` under
   the entry's own key sets it. A record about an object lives in one, such as

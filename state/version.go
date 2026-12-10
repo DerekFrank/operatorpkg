@@ -211,9 +211,9 @@ func VersionedOf[O, D, F any](f Field[D, F], e Entry[O, D]) Versioned[F] {
 	return Versioned[F]{Version: e.versions.of(f.slot), Value: *f.ptr(&e.Derived)}
 }
 
-// VersionOf returns the version of f in e: it moves on every commit that changes f to a value that isn't == to the one
-// before, for a comparable field, and on every commit that writes f otherwise, whoever wrote it: a DerivedField's
-// contribution, a Reserve, a Set or a Release. A commit whose contribution is Equal to the one before writes nothing,
+// VersionOf returns the version of f in e: it moves on every commit that writes f to a value the equal its FieldAt
+// was given says differs from the one before, whoever wrote it: a DerivedField's contribution, a Reserve, a Set or a
+// Release. A commit whose contribution is Equal to the one before writes nothing,
 // so it moves nothing. A field no commit has changed is at version 0, and a field's version never repeats within its
 // store, nor moves with writes of the entry's object or its other fields. It doesn't allocate.
 func VersionOf[O, D, F any](e Entry[O, D], f Field[D, F]) uint64 { return e.versions.of(f.slot) }

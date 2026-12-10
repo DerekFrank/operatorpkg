@@ -130,8 +130,9 @@ func (c *committedSlots[K1, O1, D1, T]) store(k K1, v any, exists bool) {
 // other change recomputes key and contribution from the entry the store holds then and commits them, and an unchanged
 // contribution to the same keys moves no field and notifies no one. A sweep's touch, and a commit redone because its
 // source slot changed, instead compare the subset with the one the source's committed record was computed from, without
-// the target's lock, and an equal one commits nothing. A source that holds a hold Reserve granted skips the comparison
-// and commits on every change, so the hold ends when its object goes. A recompute that read a source slot before it
+// the target's lock, and an equal one commits nothing. A source that holds a hold Reserve granted is compared as any
+// is: a change that leaves its subset Equal moves no contribution, and the hold ends on the commit whose contribution
+// covers it, or when its object goes. A recompute that read a source slot before it
 // changed is refused at commit, and the change's own recompute holds. An EntrySubset is never compared: each change and
 // touch of its source recomputes it.
 //
