@@ -104,13 +104,16 @@ func (s SubsetSpec[K, O, D, T]) In(store Reader[K, O, D]) *Subset[K, O, D, T] {
 // load returns the store's slot for k, the subset of its entry, and whether the entry exists. The slot is what the
 // store holds under k, nil for none, so that a commit can check it's still current.
 func (t *Subset[K, O, D, T]) load(k K) (any, T, bool) {
-	v, _ := t.store.s.slots.Load(k)
-	sl, _ := v.(*slot[O, D])
-	if sl == nil || !sl.exists {
+	sl, ok := t.store.s.slots.Load(k)
+	if !ok {
 		var zero T
-		return v, zero, false
+		return nil, zero, false
 	}
-	return v, t.fn(k, sl.entry), true
+	if !sl.exists {
+		var zero T
+		return sl, zero, false
+	}
+	return sl, t.fn(k, sl.entry), true
 }
 
 // uidOf returns the UID of the source object a slot load returned holds, the empty UID for a source that isn't an API
@@ -127,8 +130,10 @@ func (t *Subset[K, O, D, T]) uidOf(v any) (types.UID, bool) {
 }
 
 func (t *Subset[K, O, D, T]) current(k K) any {
-	v, _ := t.store.s.slots.Load(k)
-	return v
+	if sl, ok := t.store.s.slots.Load(k); ok {
+		return sl
+	}
+	return nil
 }
 
 func (t *Subset[K, O, D, T]) keys() iter.Seq[K] {

@@ -95,7 +95,7 @@ type slot[O, D any] struct {
 
 // core is a store's state, shared by its Reader and its Store.
 type core[K comparable, O, D any] struct {
-	slots sync.Map // K -> *slot[O, D]
+	slots cmap[K, slot[O, D]] // written under mu, read without it
 
 	mu sync.Mutex
 	// refs counts each key's contributions, holds among them, under mu.
@@ -217,11 +217,10 @@ func (r Reader[K, O, D]) Get(key K, opts ...client.GetOption) (Entry[O, D], bool
 
 // get returns key's entry as Get does, without copying it.
 func (r Reader[K, O, D]) get(key K) (Entry[O, D], bool) {
-	v, ok := r.s.slots.Load(key)
+	sl, ok := r.s.slots.Load(key)
 	if !ok {
 		return Entry[O, D]{}, false
 	}
-	sl := v.(*slot[O, D])
 	return sl.entry, sl.exists
 }
 
@@ -250,9 +249,8 @@ func (r Reader[K, O, D]) List(opts ...client.ListOption) iter.Seq2[K, Entry[O, D
 // list returns every entry that exists, as List does, without copying it.
 func (r Reader[K, O, D]) list() iter.Seq2[K, Entry[O, D]] {
 	return func(yield func(K, Entry[O, D]) bool) {
-		r.s.slots.Range(func(k, v any) bool {
-			sl := v.(*slot[O, D])
-			return !sl.exists || yield(k.(K), sl.entry)
+		r.s.slots.Range(func(k K, sl *slot[O, D]) bool {
+			return !sl.exists || yield(k, sl.entry)
 		})
 	}
 }
@@ -379,11 +377,11 @@ func (c *core[K, O, D]) unlock() {
 }
 
 func (c *core[K, O, D]) load(key K) (*slot[O, D], bool) {
-	v, ok := c.slots.Load(key)
+	sl, ok := c.slots.Load(key)
 	if !ok {
 		return &slot[O, D]{}, false
 	}
-	return v.(*slot[O, D]), true
+	return sl, true
 }
 
 // derivedLocked updates key's Derived field f in the copy of its slot it stores, and adds refs to the key's

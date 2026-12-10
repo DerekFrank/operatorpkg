@@ -17,7 +17,6 @@ limitations under the License.
 package state
 
 import (
-	"hash/maphash"
 	"iter"
 	"math/bits"
 	"slices"
@@ -31,10 +30,6 @@ type Map[K comparable, V any] struct {
 	root *mapNode[K, V]
 	n    int
 }
-
-// mapSeed hashes every Map's keys. A process's Maps share it, so a Map built in one goroutine reads the same in
-// another.
-var mapSeed = maphash.MakeSeed()
 
 // mapBits is the hash bits each level of a Map's trie consumes: 32 children per branch.
 const mapBits = 5
@@ -58,7 +53,7 @@ func (m Map[K, V]) Len() int { return m.n }
 
 // Get returns the value of key, and whether the map holds it.
 func (m Map[K, V]) Get(key K) (V, bool) {
-	h := maphash.Comparable(mapSeed, key)
+	h := hashOf(key)
 	for n, shift := m.root, 0; n != nil; shift += mapBits {
 		if n.entries != nil {
 			for _, e := range n.entries {
@@ -102,7 +97,7 @@ func (n *mapNode[K, V]) all(yield func(K, V) bool) bool {
 
 // Set returns the map with key set to val.
 func (m Map[K, V]) Set(key K, val V) Map[K, V] {
-	root, added := m.root.set(mapEntry[K, V]{hash: maphash.Comparable(mapSeed, key), key: key, val: val}, 0)
+	root, added := m.root.set(mapEntry[K, V]{hash: hashOf(key), key: key, val: val}, 0)
 	if added {
 		m.n++
 	}
@@ -112,10 +107,13 @@ func (m Map[K, V]) Set(key K, val V) Map[K, V] {
 
 func (n *mapNode[K, V]) set(e mapEntry[K, V], shift int) (*mapNode[K, V], bool) {
 	if n == nil {
-		return &mapNode[K, V]{entries: []mapEntry[K, V]{e}}, true
+		return newLeaf(e), true
 	}
 	if n.entries != nil {
 		if i := slices.IndexFunc(n.entries, func(o mapEntry[K, V]) bool { return o.key == e.key }); i >= 0 {
+			if len(n.entries) == 1 {
+				return newLeaf(e), false
+			}
 			entries := slices.Clone(n.entries)
 			entries[i] = e
 			return &mapNode[K, V]{entries: entries}, false
@@ -124,23 +122,23 @@ func (n *mapNode[K, V]) set(e mapEntry[K, V], shift int) (*mapNode[K, V], bool) 
 			return &mapNode[K, V]{entries: append(slices.Clip(n.entries), e)}, true
 		}
 		// Two hashes differ at some bit, so a branch at some level below separates them.
-		branch := &mapNode[K, V]{bitmap: uint32(1) << ((n.entries[0].hash >> shift) & 31), kids: []*mapNode[K, V]{n}}
+		branch := newBranch(uint32(1)<<((n.entries[0].hash>>shift)&31), []*mapNode[K, V]{n}, -1, nil)
 		return branch.set(e, shift)
 	}
 	bit := uint32(1) << ((e.hash >> shift) & 31)
 	i := bits.OnesCount32(n.bitmap & (bit - 1))
 	if n.bitmap&bit == 0 {
-		return &mapNode[K, V]{bitmap: n.bitmap | bit, kids: slices.Insert(slices.Clip(n.kids), i, &mapNode[K, V]{entries: []mapEntry[K, V]{e}})}, true
+		return newBranch(n.bitmap|bit, n.kids, i, newLeaf(e)), true
 	}
 	kid, added := n.kids[i].set(e, shift+mapBits)
-	kids := slices.Clone(n.kids)
-	kids[i] = kid
-	return &mapNode[K, V]{bitmap: n.bitmap, kids: kids}, added
+	b := newBranch(n.bitmap, n.kids, -1, nil)
+	b.kids[i] = kid
+	return b, added
 }
 
 // Delete returns the map without key.
 func (m Map[K, V]) Delete(key K) Map[K, V] {
-	root, removed := m.root.delete(maphash.Comparable(mapSeed, key), key, 0)
+	root, removed := m.root.delete(hashOf(key), key, 0)
 	if removed {
 		m.root, m.n = root, m.n-1
 	}
@@ -171,14 +169,77 @@ func (n *mapNode[K, V]) delete(h uint64, key K, shift int) (*mapNode[K, V], bool
 		return n, false
 	}
 	if kid != nil {
-		kids := slices.Clone(n.kids)
-		kids[i] = kid
-		return collapse(&mapNode[K, V]{bitmap: n.bitmap, kids: kids}), true
+		b := newBranch(n.bitmap, n.kids, -1, nil)
+		b.kids[i] = kid
+		return collapse(b), true
 	}
 	if len(n.kids) == 1 {
 		return nil, true
 	}
 	return collapse(&mapNode[K, V]{bitmap: n.bitmap &^ bit, kids: slices.Delete(slices.Clone(n.kids), i, i+1)}), true
+}
+
+// newLeaf returns a leaf of e alone, in one allocation with its entries.
+func newLeaf[K comparable, V any](e mapEntry[K, V]) *mapNode[K, V] {
+	l := &struct {
+		n mapNode[K, V]
+		e [1]mapEntry[K, V]
+	}{e: [1]mapEntry[K, V]{e}}
+	l.n.entries = l.e[:]
+	return &l.n
+}
+
+// newBranch returns a branch of bitmap whose kids are kids, with kid inserted at i unless i is negative, in one
+// allocation with its kids, of the next power of two of them, up to the 32 a branch holds: a write copies the path to
+// its key, and each branch on it costs one allocation rather than two.
+func newBranch[K comparable, V any](bitmap uint32, kids []*mapNode[K, V], i int, kid *mapNode[K, V]) *mapNode[K, V] {
+	n := len(kids)
+	if i >= 0 {
+		n++
+	}
+	var b *mapNode[K, V]
+	var arr []*mapNode[K, V]
+	switch {
+	case n <= 2:
+		x := &struct {
+			n mapNode[K, V]
+			k [2]*mapNode[K, V]
+		}{}
+		b, arr = &x.n, x.k[:n]
+	case n <= 4:
+		x := &struct {
+			n mapNode[K, V]
+			k [4]*mapNode[K, V]
+		}{}
+		b, arr = &x.n, x.k[:n]
+	case n <= 8:
+		x := &struct {
+			n mapNode[K, V]
+			k [8]*mapNode[K, V]
+		}{}
+		b, arr = &x.n, x.k[:n]
+	case n <= 16:
+		x := &struct {
+			n mapNode[K, V]
+			k [16]*mapNode[K, V]
+		}{}
+		b, arr = &x.n, x.k[:n]
+	default:
+		x := &struct {
+			n mapNode[K, V]
+			k [32]*mapNode[K, V]
+		}{}
+		b, arr = &x.n, x.k[:n:n]
+	}
+	if i < 0 {
+		copy(arr, kids)
+	} else {
+		copy(arr, kids[:i])
+		arr[i] = kid
+		copy(arr[i+1:], kids[i:])
+	}
+	b.bitmap, b.kids = bitmap, slices.Clip(arr)
+	return b
 }
 
 // collapse returns a branch's only kid in its place when that kid is a leaf, which a lookup finds by its keys at any
