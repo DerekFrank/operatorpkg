@@ -262,6 +262,11 @@ func (d *builtField[K1, K2, O2, D2, C]) stop() {
 	if d.selected != nil {
 		d.to.removeListenerLocked(d)
 	}
+	// Only a hold in the store's expiry heap has a deadline to drop, so a store that expires none skips its sources: a
+	// Close costs O(holds), not O(sources), however many entries the DerivedField counts.
+	if len(d.to.expiry.heap) == 0 {
+		return
+	}
 	for _, s := range d.slots {
 		if s.held != nil {
 			d.to.unscheduleLocked(s.held.expiry)
