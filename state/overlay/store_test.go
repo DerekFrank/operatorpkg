@@ -164,6 +164,25 @@ var _ = Describe("overlay", func() {
 		Expect(o.hidden(a)).To(BeFalse(), "the tombstone is pruned once the informer drops the object")
 		Expect(o.hiddenSince(buried, a)).To(BeTrue(), "the read shows a, which the client had deleted when it started")
 	})
+	It("should hide each object of one name the client deleted while the informer still holds the first", func() {
+		// The client deletes a, creates b under its name and deletes b too, before the informer delivers a's delete.
+		a := versionOf("a", 10)
+		b := &metav1.PartialObjectMetadata{ObjectMeta: metav1.ObjectMeta{Name: "a", UID: "b", ResourceVersion: "12"}}
+		store := map[types.NamespacedName]client.Object{{Name: "a"}: a}
+		o.lookup = func(key types.NamespacedName) (client.Object, bool) {
+			obj, ok := store[key]
+			return obj, ok
+		}
+		o.remove(a)
+		o.record(b, nil, true)
+		o.remove(b)
+		Expect(o.hidden(a)).To(BeTrue(), "a is hidden while the informer still holds it")
+		_, ok := o.newestOf(types.NamespacedName{Name: "a"})
+		Expect(ok).To(BeFalse(), "served an object the client deleted")
+		delete(store, types.NamespacedName{Name: "a"})
+		o.prune(types.NamespacedName{Name: "a"})
+		Expect(o.buried()).To(BeFalse(), "a tombstone once the informer holds none of the objects it buries")
+	})
 	It("should observe tombstones", func() {
 		o.record(versionOf("a", 10), nil, true)
 		o.observe(toolscache.DeletedFinalStateUnknown{Key: "a", Obj: versionOf("a", 10)})

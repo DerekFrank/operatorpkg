@@ -305,12 +305,12 @@ func (c *Client) Get(ctx context.Context, key client.ObjectKey, obj client.Objec
 		return c.Client.Get(ctx, key, obj, opts...)
 	}
 	e, ok := o.get(key)
-	buriedUID, wasBuried := o.buriedUID(key)
+	wasBuried := o.tombstoneOf(key)
 	err = c.Client.Get(ctx, key, obj, opts...)
 	if err != nil && !apierrors.IsNotFound(err) {
 		return err
 	}
-	if err == nil && (o.hidden(obj) || (wasBuried && buriedUID == obj.GetUID())) {
+	if err == nil && (o.hidden(obj) || wasBuried.has(obj.GetUID())) {
 		err = apierrors.NewNotFound(schema.GroupResource{Group: gvk.Group, Resource: gvk.Kind}, key.Name)
 	}
 	if !ok || (err == nil && !e.newerThan(obj)) {

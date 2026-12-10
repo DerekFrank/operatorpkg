@@ -47,8 +47,8 @@ type overlay struct {
 	cached func(types.NamespacedName) bool
 	// lookup reads the informer's own object, without the tombstones; nil without an informer store.
 	lookup func(types.NamespacedName) (client.Object, bool)
-	// tombstones are the UIDs of the objects the client deleted, by key, which reads hide while the informer's store
-	// still holds them.
+	// tombstones are the UIDs of the objects the client deleted, a *tombstone by key, which reads hide while the
+	// informer's store still holds them.
 	tombstones sync.Map
 	buriedN    atomic.Int64
 
@@ -198,26 +198,65 @@ func (o *overlay) remove(obj client.Object) {
 	o.notifyKeys(key)
 }
 
+// tombstone is the UIDs of the objects under one key the client deleted that the informer's store may still hold:
+// each object deleted since the informer's store last held none of them, so that one name deleted, recreated and
+// deleted again within the informer's lag hides each. It's replaced, never changed.
+type tombstone struct {
+	uids []types.UID // bounded: the objects of one name deleted within the informer's lag
+}
+
+// has returns whether the tombstone buries uid; a nil tombstone buries nothing.
+func (t *tombstone) has(uid types.UID) bool { return t != nil && slices.Contains(t.uids, uid) }
+
 // bury records that the client deleted the object, so that reads hide the informer's copy of it until the informer's
 // store drops it. A new object under the same name has another UID, and reads show it.
 func (o *overlay) bury(obj client.Object) {
 	key := client.ObjectKeyFromObject(obj)
-	if _, loaded := o.tombstones.Swap(key, obj.GetUID()); !loaded {
-		o.buriedN.Add(1)
+	uid := obj.GetUID()
+	for {
+		v, loaded := o.tombstones.Load(key)
+		if !loaded {
+			if _, loaded := o.tombstones.LoadOrStore(key, &tombstone{uids: []types.UID{uid}}); !loaded {
+				o.buriedN.Add(1)
+				break
+			}
+			continue
+		}
+		t := v.(*tombstone)
+		if t.has(uid) || o.tombstones.CompareAndSwap(key, t, &tombstone{uids: append(slices.Clip(t.uids), uid)}) {
+			break
+		}
 	}
 	// The informer may have delivered the delete before the tombstone was stored; prune after storing it, since the
 	// informer's store only moves forward.
 	o.prune(key)
 }
 
-// prune drops the key's tombstone once the informer's store no longer holds the object it buries.
+// prune drops each UID of the key's tombstone the informer's store no longer holds, and the tombstone once it buries
+// none. The informer's store holds one object per key, so a tombstone keeps at most its UID once pruned.
 func (o *overlay) prune(key types.NamespacedName) {
-	uid, ok := o.tombstones.Load(key)
-	if !ok {
-		return
-	}
-	if cached, ok := o.lookupCache(key); (!ok || cached.GetUID() != uid) && o.tombstones.CompareAndDelete(key, uid) {
-		o.buriedN.Add(-1)
+	for {
+		v, ok := o.tombstones.Load(key)
+		if !ok {
+			return
+		}
+		t := v.(*tombstone)
+		cached, inCache := o.lookupCache(key)
+		var kept []types.UID
+		if inCache && t.has(cached.GetUID()) {
+			kept = []types.UID{cached.GetUID()}
+		}
+		switch {
+		case len(kept) == len(t.uids):
+			return
+		case len(kept) == 0:
+			if o.tombstones.CompareAndDelete(key, t) {
+				o.buriedN.Add(-1)
+				return
+			}
+		case o.tombstones.CompareAndSwap(key, t, &tombstone{uids: kept}):
+			return
+		}
 	}
 }
 
@@ -236,44 +275,40 @@ func (o *overlay) hidden(obj client.Object) bool {
 	if !o.buried() {
 		return false
 	}
-	uid, ok := o.tombstones.Load(client.ObjectKeyFromObject(obj))
-	return ok && uid == obj.GetUID()
+	return o.tombstoneOf(client.ObjectKeyFromObject(obj)).has(obj.GetUID())
 }
 
-// buriedUIDs returns the UID each tombstone holds, by key, or nil when the overlay holds none. A read of the informer's
-// objects takes them before it reads: a tombstone is pruned as soon as the informer's store drops the object it buries,
-// so a read that copied the object before the informer dropped it must hide it even though the tombstone is gone.
-func (o *overlay) buriedUIDs() map[types.NamespacedName]types.UID {
+// buriedUIDs returns each key's tombstone, or nil when the overlay holds none. A read of the informer's objects takes
+// them before it reads: a tombstone is pruned as soon as the informer's store drops the object it buries, so a read
+// that copied the object before the informer dropped it must hide it even though the tombstone is gone.
+func (o *overlay) buriedUIDs() map[types.NamespacedName]*tombstone {
 	if !o.buried() {
 		return nil
 	}
-	uids := map[types.NamespacedName]types.UID{}
-	o.tombstones.Range(func(key, uid any) bool {
-		uids[key.(types.NamespacedName)] = uid.(types.UID)
+	tombstones := map[types.NamespacedName]*tombstone{}
+	o.tombstones.Range(func(key, t any) bool {
+		tombstones[key.(types.NamespacedName)] = t.(*tombstone)
 		return true
 	})
-	return uids
+	return tombstones
 }
 
-// buriedUID returns the UID key's tombstone holds, if any.
-func (o *overlay) buriedUID(key types.NamespacedName) (types.UID, bool) {
+// tombstoneOf returns key's tombstone, nil for none.
+func (o *overlay) tombstoneOf(key types.NamespacedName) *tombstone {
 	if !o.buried() {
-		return "", false
+		return nil
 	}
-	uid, ok := o.tombstones.Load(key)
+	v, ok := o.tombstones.Load(key)
 	if !ok {
-		return "", false
+		return nil
 	}
-	return uid.(types.UID), true
+	return v.(*tombstone)
 }
 
 // hiddenSince returns whether obj, the informer's copy of an object, is one the client deleted, either by now or by the
 // time the read that copied obj started, which buried holds.
-func (o *overlay) hiddenSince(buried map[types.NamespacedName]types.UID, obj client.Object) bool {
-	if uid, ok := buried[client.ObjectKeyFromObject(obj)]; ok && uid == obj.GetUID() {
-		return true
-	}
-	return o.hidden(obj)
+func (o *overlay) hiddenSince(buried map[types.NamespacedName]*tombstone, obj client.Object) bool {
+	return buried[client.ObjectKeyFromObject(obj)].has(obj.GetUID()) || o.hidden(obj)
 }
 
 // cachedVisible returns the informer's object under key, unless the client deleted it.
