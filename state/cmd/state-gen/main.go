@@ -7,7 +7,7 @@
 //
 //	// +state:derived:store=NodeClaim,key=string,object=*v1.NodeClaim
 //
-// on a Derived struct generates the aliases of its store's types, Entry, Reader, Change and objectStore, and its
+// on a Derived struct generates the aliases of its store's types, Entry, Reader, Change and Store, and its
 // Fields, by slot, store= being needed, and prefixing them, only in a package of more than one; and
 //
 //	// +state:subset=Object.Status.ProviderID,Derived.Deleting

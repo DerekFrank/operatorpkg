@@ -17,7 +17,7 @@ func TestHolds(t *testing.T) {
 		func(types.NamespacedName, state.Object[*corev1.Pod]) string { return "" },
 		func(types.NamespacedName, state.Object[*corev1.Pod]) Nominations { return 0 },
 		func(d *NodeClaimDerived) *Nominations { return &d.Nominations })
-	var store *objectStore = state.NewObjectStore[string, *corev1.Node, NodeClaimDerived](nil, state.WithDerived(nominations))
+	var store *Store = state.NewObjectStore[string, *corev1.Node, NodeClaimDerived](nil, state.WithDerived(nominations))
 	// A held field's handle has Holds; another field's is a plain state.Field, which doesn't compile with Holds.
 	if Fields.Nominations.Holds(store) == nil || Fields.Usage.Holds(store) == nil {
 		t.Fatal("no holds")

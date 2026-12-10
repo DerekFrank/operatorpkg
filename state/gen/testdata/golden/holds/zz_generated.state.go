@@ -39,8 +39,8 @@ type Reader = state.Reader[string, *corev1.Node, NodeClaimDerived]
 // Change is a change of an entry of the NodeClaim store.
 type Change = state.Change[string, *corev1.Node, NodeClaimDerived]
 
-// objectStore is the NodeClaim store and its writes.
-type objectStore = state.Store[string, *corev1.Node, NodeClaimDerived]
+// Store is the NodeClaim store and its writes.
+type Store = state.Store[string, *corev1.Node, NodeClaimDerived]
 
 // Fields are NodeClaimDerived's fields, by slot, in declaration order: a state.HoldableField for one marked +state:holds,
 // which holds are made on, and a state.Field for any other.

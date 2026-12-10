@@ -6,8 +6,6 @@ import (
 	"go/token"
 	"go/types"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 )
 
 // kind is a store's kind, a +state:derived marker's: its Derived struct, key and object types, and the names of what
@@ -31,12 +29,7 @@ func (k *kind) change() string { return k.prefix + "Change" }
 func (k *kind) fieldsVar() string {
 	return k.prefix + "Fields"
 }
-func (k *kind) objectStore() string {
-	if k.prefix == "" {
-		return "objectStore"
-	}
-	return lowerFirst(k.prefix) + "ObjectStore"
-}
+func (k *kind) storeType() string { return k.prefix + "Store" }
 
 // what names the kind's store in doc comments.
 func (k *kind) what() string {
@@ -60,11 +53,6 @@ func (k *kind) slot(f *types.Var) int {
 		}
 	}
 	return -1
-}
-
-func lowerFirst(s string) string {
-	r, n := utf8.DecodeRuneInString(s)
-	return string(unicode.ToLower(r)) + s[n:]
 }
 
 // derivedKinds returns the package's kinds by their Derived type, reporting what's wrong with their markers.
@@ -199,7 +187,7 @@ func (g *pkgGen) resolveType(markerPos, pos token.Pos, marker, opt, expr string)
 // writeDerived writes the kind's aliases and Fields.
 func (g *pkgGen) writeDerived(w *bytes.Buffer, k *kind) {
 	pos := k.m.derived.pos
-	for _, name := range []string{k.entry(), k.reader(), k.change(), k.objectStore(), k.fieldsVar()} {
+	for _, name := range []string{k.entry(), k.reader(), k.change(), k.storeType(), k.fieldsVar()} {
 		if !g.declare(name, pos) {
 			return
 		}
@@ -213,8 +201,8 @@ func (g *pkgGen) writeDerived(w *bytes.Buffer, k *kind) {
 	fmt.Fprintf(w, "type %s = %s[%s]\n\n", k.reader(), g.stateRef("Reader"), params)
 	fmt.Fprintf(w, "// %s is a change of an entry of %s.\n", k.change(), k.what())
 	fmt.Fprintf(w, "type %s = %s[%s]\n\n", k.change(), g.stateRef("Change"), params)
-	fmt.Fprintf(w, "// %s is %s and its writes.\n", k.objectStore(), k.what())
-	fmt.Fprintf(w, "type %s = %s[%s]\n\n", k.objectStore(), g.stateRef("Store"), params)
+	fmt.Fprintf(w, "// %s is %s and its writes.\n", k.storeType(), k.what())
+	fmt.Fprintf(w, "type %s = %s[%s]\n\n", k.storeType(), g.stateRef("Store"), params)
 
 	var decl, init strings.Builder
 	for slot, f := range k.fields {
