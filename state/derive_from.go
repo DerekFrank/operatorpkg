@@ -167,7 +167,7 @@ func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contri
 	compares := how == compared
 	d.uidOf = src.uidOf
 	d.update = func(fields *D2, next, prev C) {
-		f := field.ptr(fields)
+		f := field.at(fields)
 		*f = next.Update(*f, prev)
 	}
 	d.equal = func(prev, next C) bool { return next.Equal(prev) }

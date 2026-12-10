@@ -267,7 +267,9 @@ func (x *indexState[K, O, D, V]) updateLocked(key K, next *slot[O, D], touched *
 	if slices.Equal(prev, values) {
 		return
 	}
-	removed, added := diff(prev, values)
+	// An entry moves few values, such as a pod's Node and namespace, so the diff fills buffers on the stack.
+	var removedBuf, addedBuf [4]V
+	removed, added := diffInto(prev, values, removedBuf[:0], addedBuf[:0])
 	for _, v := range removed {
 		x.removeLocked(v, key)
 	}
@@ -345,7 +347,10 @@ func unique[V comparable](values []V) []V {
 }
 
 // diff returns the values of prev not in next, and those of next not in prev, each unique.
-func diff[V comparable](prev, next []V) (removed, added []V) {
+func diff[V comparable](prev, next []V) (removed, added []V) { return diffInto(prev, next, nil, nil) }
+
+// diffInto is diff appending to removed and added.
+func diffInto[V comparable](prev, next, removed, added []V) ([]V, []V) {
 	if len(prev) <= linearMax && len(next) <= linearMax {
 		for _, v := range prev {
 			if !slices.Contains(next, v) {
