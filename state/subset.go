@@ -20,7 +20,6 @@ import (
 	"iter"
 	"slices"
 
-	"k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -65,13 +64,6 @@ func (o Object[O]) Equal(other Object[O]) bool { return o.Object == other.Object
 func ObjectSubset[K comparable, O comparable, D any](store Reader[K, O, D]) *Subset[K, O, D, Object[O]] {
 	return SubsetOf(store, func(_ K, e Entry[O, D]) Object[O] { return Object[O]{Object: e.Object} })
 }
-
-// Semantic is a subset value compared as equality.Semantic.DeepEqual compares, for a Subset, such as a controller's
-// Source, of a value without an Equal of its own.
-type Semantic struct{ V any }
-
-// Equal compares the values semantically.
-func (s Semantic) Equal(o Semantic) bool { return equality.Semantic.DeepEqual(s.V, o.V) }
 
 // subset is a Subset of a store's entries, whatever its value: what Source narrows a store to.
 type subset[K comparable, O, D any] interface {

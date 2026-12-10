@@ -363,8 +363,6 @@ nodes := state.NewObjectStore[string, *corev1.Node, NodeDerived](from, state.Wit
   `Derived`, or a touch a sweep makes, is equal.
 - **`state.EntrySubset(store)` is the Subset that is the whole entry**, which a
   `DerivedField` recomputes on every change and touch without comparing.
-- **A `state.Semantic` is a subset value without an `Equal` of its own**,
-  compared semantically: `state.SubsetOf(store, fn)` of an `fn` returning one.
 - **Holds are a field's, in one store.** A `+state:holds[,source=<KeyType>]`
   field's handle is a `state.HoldableField[KS, K, O, D, F]`, whose type `F` is
   its own `Contribution[F, F]` and whose `KS` is its holds' source key type,
@@ -373,7 +371,10 @@ nodes := state.NewObjectStore[string, *corev1.Node, NodeDerived](from, state.Wit
   `*state.Holds[KS, K, O, D, F]` in that `*Store`, for writes: `Reserve`,
   `ReserveEach`, `Set`, `SetAt`, `Release` and `Remove`, each of a source of
   key type `KS`. The field has one claimant per store: a second `Holds` of it
-  panics. Any number of `DerivedField`s may also write it. A hold counts in
+  panics. Its writer claims it once, in its controller's `Register`, and builds
+  the handle it writes through over the claimed `Holds`; a field with several
+  writers is claimed once where the consumer builds its stores, and handed to
+  each. Any number of `DerivedField`s may also write it. A hold counts in
   place of its source's real contribution from the first of them, in
   construction order, from a source keyed by `KS` contributing an `F`, which
   covers it and whose source object it binds to by UID; with none, a field of
@@ -802,13 +803,21 @@ for _, p := range pods.List(client.UnsafeDisableDeepCopy) { // the store's own o
 A controller wakes on a store's source, narrowed to the fields it acts on:
 
 ```go
+// terminating is what the termination controller acts on of a Node's entry.
+//
+// +state:equal
+type terminating struct {
+	Deleting bool
+	Pods     int
+}
+
 controllerruntime.NewControllerManagedBy(m).
 	Named("node.termination").
-	WatchesRawSource(nodes.Source(state.SubsetOf(nodes.Reader, func(_ string, e NodeEntry) state.Semantic {
+	WatchesRawSource(nodes.Source(state.SubsetOf(nodes.Reader, func(_ string, e NodeEntry) terminating {
 		if e.Object.DeletionTimestamp.IsZero() {
-			return state.Semantic{}
+			return terminating{}
 		}
-		return state.Semantic{V: e.Derived.Usage.Pods}
+		return terminating{Deleting: true, Pods: e.Derived.Usage.Pods}
 	}))).
 	Complete(c)
 ```
@@ -816,9 +825,9 @@ controllerruntime.NewControllerManagedBy(m).
 - **`Source(subset)`** enqueues every key the store holds, then each key that
   appears, disappears, or whose subset of `Old` and of `New` differ, by the
   subset's `Equal`. The subset is the store's own, or `Source` panics, so a
-  controller's wake and a `DerivedField` can share one. A subset of a value
-  without an `Equal` is a `SubsetOf` of a `state.Semantic`, compared
-  semantically. The subset runs twice on every change. `Source(nil)`
+  controller's wake and a `DerivedField` can share one. A subset's value is a
+  comparable scalar or a `+state:equal` type, whose `Equal` state-gen
+  generates. The subset runs twice on every change. `Source(nil)`
   enqueues every change.
 - **A `Source` waits for its store to sync.** Its `WaitForSync` returns once
   the store is `Synced`, so a controller watching it never acts on partial
@@ -861,7 +870,8 @@ controllerruntime.NewControllerManagedBy(m).
    `DerivedField`s count nothing.
 2. **It adds each object store to the manager, once,** as a runnable.
 3. **A controller's `Register`** declares its sources, each a store's `Source`
-   or a `Wake` of them, and passes its policy to any builder of the
+   or a `Wake` of them, claims the `Holds` of each field it writes, building
+   its handle over them, and passes its policy to any builder of the
    consumer's that needs one, which builds its field once: a second call
    panics.
 4. **`WaitForSync` orders startup.** Each object store applies its source once

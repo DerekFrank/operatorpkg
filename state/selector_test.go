@@ -21,6 +21,7 @@ import (
 	"maps"
 	"math/rand/v2"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -99,6 +100,13 @@ func newSelected(derived ...func(*selectingStore, *LabelIndex[string, *corev1.No
 // labelUsage is the DerivedField of each source's usage onto the targets its label selectors select.
 func labelUsage(sources *selectingStore, idx *LabelIndex[string, *corev1.Node, poolFields]) *DerivedField[string, string, *corev1.Node, poolFields, launchUsage] {
 	return DerivedFieldOf[string, *corev1.Node](EntrySubset(sources.Reader), labelSelected(idx), selectingUsage, usageField)
+}
+
+// selectingValue is a source's object as a subset value, compared field by field.
+type selectingValue struct{ selecting }
+
+func (s selectingValue) Equal(o selectingValue) bool {
+	return slices.Equal(s.Selectors, o.Selectors) && s.Name == o.Name && s.CPU == o.CPU
 }
 
 // builtFrom is a LabelFilter that keeps every entry, and holds the value its selector was built from.
@@ -386,16 +394,16 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 		r := rand.New(rand.NewPCG(7, 11)) //nolint:gosec // a seeded source makes failures reproducible
 		selectorTexts := []string{"zone=a", "zone in (a,b)", "zone notin (a)", "zone", "!zone", "gpu", "!gpu,zone=b", ""}
 		labelTexts := []string{"", "zone=a", "zone=b", "zone=c", "gpu=1", "zone=a,gpu=1", "zone=b,gpu=1"}
-		for _, from := range []string{"Derive", "DeriveFrom"} {
+		for _, from := range []string{"the entry", "a subset"} {
 			derived := labelUsage
-			if from != "Derive" {
+			if from != "the entry" {
 				derived = func(sources *selectingStore, idx *LabelIndex[string, *corev1.Node, poolFields]) *DerivedField[string, string, *corev1.Node, poolFields, launchUsage] {
-					return DerivedFieldOf[string, *corev1.Node](SubsetOf(sources.Reader, func(_ string, e Entry[selecting, struct{}]) Semantic { return Semantic{V: e.Object} }),
-						func(_ string, t Semantic) GenericSelector[string] {
-							return MatchingLabels(idx, Unfiltered[string, *corev1.Node, poolFields]{}, parsed(t.V.(selecting).Selectors)...)
+					return DerivedFieldOf[string, *corev1.Node](SubsetOf(sources.Reader, func(_ string, e Entry[selecting, struct{}]) selectingValue { return selectingValue{e.Object} }),
+						func(_ string, t selectingValue) GenericSelector[string] {
+							return MatchingLabels(idx, Unfiltered[string, *corev1.Node, poolFields]{}, parsed(t.Selectors)...)
 						},
-						func(_ string, t Semantic) launchUsage {
-							return launchUsage{usage: usage{CPU: t.V.(selecting).CPU, Count: 1}}
+						func(_ string, t selectingValue) launchUsage {
+							return launchUsage{usage: usage{CPU: t.CPU, Count: 1}}
 						}, usageField)
 				}
 			}
