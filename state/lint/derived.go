@@ -23,14 +23,15 @@ import (
 )
 
 // checkDerivedWrites reports, outside the state package, tests included, an assignment to an entry's Derived or a part
-// of it: e.Derived, e.Derived.X, through a pointer to the entry, or through a local defined as &e.Derived or
-// &e.Derived.X. Only the DerivedFields the state package runs write Derived.
+// of it, or a delete or clear of one: e.Derived, e.Derived.X, through a pointer to the entry, through a local defined
+// as &e.Derived or &e.Derived.X, or through a map or slice of a local copy of either, which shares the entry's. Only
+// the DerivedFields the state package runs write Derived.
 func checkDerivedWrites(c *checker) {
 	if inState(c.pass.Pkg.Path()) {
 		return
 	}
 	h := c.h
-	c.in.Preorder([]ast.Node{(*ast.AssignStmt)(nil), (*ast.IncDecStmt)(nil)}, func(n ast.Node) {
+	c.in.Preorder([]ast.Node{(*ast.AssignStmt)(nil), (*ast.IncDecStmt)(nil), (*ast.CallExpr)(nil)}, func(n ast.Node) {
 		var lhs []ast.Expr
 		switch n := n.(type) {
 		case *ast.AssignStmt:
@@ -39,6 +40,15 @@ func checkDerivedWrites(c *checker) {
 			}
 		case *ast.IncDecStmt:
 			lhs = []ast.Expr{n.X}
+		case *ast.CallExpr:
+			// delete and clear write the map or slice they're given, which a copy shares.
+			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok && len(n.Args) > 0 {
+				if b, ok := c.pass.TypesInfo.Uses[id].(*types.Builtin); ok && (b.Name() == "delete" || b.Name() == "clear") {
+					if _, _, ok := h.entryPartRef(n.Args[0], "Derived", 0, true); ok {
+						c.reportf(n.Pos(), "%s writes an entry's Derived: only DerivedFields write Derived", types.ExprString(n))
+					}
+				}
+			}
 		}
 		for _, l := range lhs {
 			if _, _, ok := h.entryPartWrite(l, "Derived", 0); ok {
@@ -52,6 +62,12 @@ func checkDerivedWrites(c *checker) {
 // D.X, and the entry, or the pointer to it, it writes through, if e is that part or a part of it: e.Derived.X, a local
 // defined as &e.Derived or &e.Derived.X, or a part of one. The field is "" for e.Derived itself.
 func (h *held) entryPartWrite(e ast.Expr, part string, depth int) (field string, base ast.Expr, ok bool) {
+	return h.entryPartRef(e, part, depth, false)
+}
+
+// entryPartRef is entryPartWrite of e, shared is whether e is reached through a map, a slice or a pointer an
+// assignment writes the contents of, which a local copy of the part shares with the entry.
+func (h *held) entryPartRef(e ast.Expr, part string, depth int, shared bool) (field string, base ast.Expr, ok bool) {
 	if depth > 8 {
 		return "", nil, false
 	}
@@ -64,15 +80,16 @@ func (h *held) entryPartWrite(e ast.Expr, part string, depth int) (field string,
 		if s.Obj().Name() == part && named(s.Recv(), statePkg, "Entry") {
 			return "", e.X, true
 		}
-		field, base, ok := h.entryPartWrite(e.X, part, depth+1)
+		field, base, ok := h.entryPartRef(e.X, part, depth+1, shared)
 		if ok && field == "" {
 			field = typeKey(s.Recv()) + "." + e.Sel.Name
 		}
 		return field, base, ok
 	case *ast.IndexExpr:
-		return h.entryPartWrite(e.X, part, depth+1)
+		_, isArray := h.pass.TypesInfo.TypeOf(e.X).Underlying().(*types.Array)
+		return h.entryPartRef(e.X, part, depth+1, shared || !isArray)
 	case *ast.StarExpr:
-		return h.entryPartWrite(e.X, part, depth+1)
+		return h.entryPartRef(e.X, part, depth+1, true)
 	case *ast.Ident:
 		v, isVar := h.pass.TypesInfo.ObjectOf(e).(*types.Var)
 		if !isVar {
@@ -83,7 +100,11 @@ func (h *held) entryPartWrite(e ast.Expr, part string, depth int) (field string,
 			return "", nil, false
 		}
 		if u, isAddr := ast.Unparen(d.rhs).(*ast.UnaryExpr); isAddr && u.Op == token.AND {
-			return h.entryPartWrite(u.X, part, depth+1)
+			return h.entryPartRef(u.X, part, depth+1, shared)
+		}
+		if shared {
+			// A copy of the part shares its maps, slices and pointers with the entry.
+			return h.entryPartRef(d.rhs, part, depth+1, shared)
 		}
 	}
 	return "", nil, false

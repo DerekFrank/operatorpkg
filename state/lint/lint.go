@@ -150,7 +150,7 @@ var rules = []rule{
 	{name: "clientwrite", doc: "reports a client write of an object a store holds, which overwrites the informer cache's object", check: checkClientWrites},
 	{name: "statusconditions", doc: "reports StatusConditions() without options on an object a store holds, which writes it", check: checkStatusConditions},
 	{name: "matchingfields", doc: "reports client.MatchingFields passed to a store's List, which panics on it", check: checkMatchingFields},
-	{name: "requeueafter", doc: "reports a RequeueAfter in a package that reads stores without a //statelint:deadline or //statelint:poll directive", check: checkRequeueAfter},
+	{name: "requeueafter", doc: "reports a RequeueAfter in a package that depends on the state package without a //statelint:deadline or //statelint:poll directive", check: checkRequeueAfter},
 	{name: "contributiontest", doc: "reports a Contribution without a statetest.ExpectContribution test in its package", check: checkContributions},
 	{name: "bounded", doc: "reports a map or slice field of a store's Derived fields without a // bounded: comment", check: checkBounded},
 	{name: "wakefilter", doc: "reports a store built WithDerived that is read only as a source", check: checkWakeFilters},
@@ -255,9 +255,10 @@ func (c *checker) calls(fn func(*ast.CallExpr)) {
 }
 
 // checkRequeueAfter reports, outside tests and the state package, a RequeueAfter, as a composite literal's key or an
-// assignment's target, in a package that imports the state package, unless its line carries a directive.
+// assignment's target, in a package that depends on the state package, directly or through a package it imports,
+// such as a consumer's typed aliases of its stores, unless its line carries a directive.
 func checkRequeueAfter(c *checker) {
-	if inState(c.pass.Pkg.Path()) || !importsAny(c.pass.Pkg, statePkg) {
+	if inState(c.pass.Pkg.Path()) || !dependsOn(c.pass.Pkg, statePkg, map[*types.Package]bool{}) {
 		return
 	}
 	c.in.Preorder([]ast.Node{(*ast.KeyValueExpr)(nil), (*ast.AssignStmt)(nil)}, func(n ast.Node) {
@@ -502,6 +503,22 @@ func objectOf(pass *analysis.Pass, e ast.Expr) types.Object {
 }
 
 // importsAny returns whether pkg imports any of paths directly.
+// dependsOn returns whether pkg imports path, directly or through the packages it imports, each visited once.
+func dependsOn(pkg *types.Package, path string, seen map[*types.Package]bool) bool {
+	for _, imp := range pkg.Imports() {
+		if imp.Path() == path {
+			return true
+		}
+		if !seen[imp] {
+			seen[imp] = true
+			if dependsOn(imp, path, seen) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func importsAny(pkg *types.Package, paths ...string) bool {
 	for _, imp := range pkg.Imports() {
 		for _, path := range paths {

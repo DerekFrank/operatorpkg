@@ -27,9 +27,10 @@ import (
 	"github.com/awslabs/operatorpkg/state/lint"
 )
 
-// packages are the testdata packages: a controller that breaks and keeps each rule, a package that reads no stores,
-// and the state package and a subpackage of it, which the rules that exempt them don't report.
-var packages = []string{"controllers", "plain", "github.com/awslabs/operatorpkg/state", "github.com/awslabs/operatorpkg/state/statetest"}
+// packages are the testdata packages: a controller that breaks and keeps each rule, one that reads a store through
+// another package's alias of it, a package that reads no stores, and the state package and a subpackage of it, which
+// the rules that exempt them don't report.
+var packages = []string{"controllers", "aliased", "plain", "github.com/awslabs/operatorpkg/state", "github.com/awslabs/operatorpkg/state/statetest"}
 
 // TestRules checks each rule with a passing and a failing case: client writes and StatusConditions() of held objects,
 // MatchingFields in a store's List, RequeueAfter without a deadline or a poll, Contributions without a law test,

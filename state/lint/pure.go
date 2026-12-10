@@ -24,10 +24,10 @@ import (
 )
 
 // checkPureValues reports a builder's key or value func, DerivedFieldOf's or DeriveFromSelf's key or contribution, that
-// reads a store's entries: a value reads only its source, and nothing recomputes it when another store changes, so
-// what it needs of another store a DerivedField of that store carries onto the source's own entry. It skips tests,
-// and a func it can't resolve to a func
-// literal or a declared func, directly or through a variable defined as one.
+// reads a store's entries through a method of a store, Reader or Index: a value reads only its source, and nothing
+// recomputes it when another store changes, so what it needs of another store a DerivedField of that store carries
+// onto the source's own entry. It skips tests, and a func it can't resolve to a func literal or a declared func,
+// directly or through a variable, local or package-level, defined as one and assigned nothing else.
 func checkPureValues(c *checker) {
 	pass := c.pass
 	c.in.WithStack([]ast.Node{(*ast.CallExpr)(nil)}, func(n ast.Node, push bool, stack []ast.Node) bool {
@@ -56,7 +56,10 @@ func checkPureValues(c *checker) {
 				if !ok || !storeReads[sel.Sel.Name] {
 					return true
 				}
-				if fn, ok := pass.TypesInfo.Uses[sel.Sel].(*types.Func); ok && fn.Pkg() != nil && fn.Pkg().Path() == statePkg {
+				// A store read is a method, of a store, Reader or Index; the state package's own funcs, such as Get of a
+				// field of the entry in hand, read no store.
+				if fn, ok := pass.TypesInfo.Uses[sel.Sel].(*types.Func); ok && fn.Pkg() != nil && fn.Pkg().Path() == statePkg &&
+					fn.Type().(*types.Signature).Recv() != nil {
 					c.reportf(read.Pos(), "a key or value of state.%s reads a store through %s: read only the source entry, and carry what it needs of another store onto it with a DerivedField of that store", name, types.ExprString(read.Fun))
 				}
 				return true
@@ -98,12 +101,16 @@ func funcDecl(pass *analysis.Pass, fn *types.Func) *ast.FuncDecl {
 	return nil
 }
 
-// assignedFuncLit returns the func literal a local variable is assigned in the function enclosing the call, or nil if
-// it's assigned anything else, or more than once.
+// assignedFuncLit returns the func literal a variable is assigned, a local in the function enclosing the call and a
+// package-level one anywhere in the package, or nil if it's assigned anything else, or more than once.
 func assignedFuncLit(pass *analysis.Pass, v *types.Var, stack []ast.Node) *ast.FuncLit {
-	scope := enclosingFunc(stack)
-	if scope == nil {
-		return nil
+	var scopes []ast.Node
+	if v.Parent() == v.Pkg().Scope() {
+		for _, f := range pass.Files {
+			scopes = append(scopes, f)
+		}
+	} else if fn := enclosingFunc(stack); fn != nil {
+		scopes = append(scopes, fn)
 	}
 	var lit *ast.FuncLit
 	assigned := 0
@@ -114,7 +121,7 @@ func assignedFuncLit(pass *analysis.Pass, v *types.Var, stack []ast.Node) *ast.F
 		assigned++
 		lit, _ = ast.Unparen(rhs).(*ast.FuncLit)
 	}
-	ast.Inspect(scope, func(n ast.Node) bool {
+	inspect := func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.AssignStmt:
 			if len(n.Rhs) != len(n.Lhs) {
@@ -134,7 +141,10 @@ func assignedFuncLit(pass *analysis.Pass, v *types.Var, stack []ast.Node) *ast.F
 			}
 		}
 		return true
-	})
+	}
+	for _, scope := range scopes {
+		ast.Inspect(scope, inspect)
+	}
 	if assigned != 1 {
 		return nil
 	}

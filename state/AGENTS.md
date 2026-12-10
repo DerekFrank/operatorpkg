@@ -896,9 +896,10 @@ function was passed or a struct field holds, or a local holding one.
   it: pass `status.WithObservedOnly()`;
 - `matchingfields`: a `client.MatchingFields` passed to a store's or an index's
   `List`, which panics on it;
-- `requeueafter`: a `RequeueAfter` in a controller that reads stores, unless
-  the line carries `//statelint:deadline <reason>` or `//statelint:poll <what
-  it polls>`;
+- `requeueafter`: a `RequeueAfter` in a package that depends on the state
+  package, directly or through a package it imports, such as one of the
+  consumer's typed aliases of its stores, unless the line carries
+  `//statelint:deadline <reason>` or `//statelint:poll <what it polls>`;
 - `contributiontest`: a `Contribution` type without a
   `statetest.ExpectContribution` test in the package that declares it, the
   state package included: a package that only uses one owes no test of it,

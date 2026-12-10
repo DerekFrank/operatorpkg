@@ -121,6 +121,12 @@ type FieldHandle[D, F any] interface {
 
 func (f Field[D, F]) field() Field[D, F] { return f }
 
+// Get returns the field f of the entry e.
+func Get[O, D, F any](f Field[D, F], e Entry[O, D]) F {
+	var zero F
+	return zero
+}
+
 // DerivedFieldOf(source, key, contribution, field, opts...).
 func DerivedFieldOf[K2 comparable, O2 any, K1 comparable, O1, D1, T, D2, F any](source *Subset[K1, O1, D1, T], key, contribution any, field FieldHandle[D2, F], opts ...any) *DerivedField[K1, K2, O2, D2] {
 	return &DerivedField[K1, K2, O2, D2]{}
