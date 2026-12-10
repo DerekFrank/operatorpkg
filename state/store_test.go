@@ -278,7 +278,8 @@ var _ = ginkgo.Describe("Store", func() {
 		nodeClaims, s := newZeroStores()
 		var changes []Change[string, string, poolFields]
 		unsubscribe := s.subscribe(func(c Change[string, string, poolFields]) {
-			changes = append(changes, c)
+			// The slots the change replaced and stored are the store's own, so only what a subscriber reads is compared.
+			changes = append(changes, Change[string, string, poolFields]{Key: c.Key, Old: c.Old, New: c.New, Existed: c.Existed, Exists: c.Exists})
 		})
 		put(nodeClaims, nodeClaim("a", "x", 1, "0"))
 		remove(nodeClaims, types.NamespacedName{Name: "a"})

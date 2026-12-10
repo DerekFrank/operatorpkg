@@ -19,6 +19,7 @@ package state
 import (
 	"fmt"
 	"math/rand/v2"
+	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -214,6 +215,32 @@ var _ = ginkgo.Describe("DeriveFrom", func() {
 		put(nodeClaims, nodeClaim("a", "y", 3, "4"))
 		Expect(computes.Load()).To(Equal(int64(2)))
 		Expect(pooled(pools)).To(Equal(map[string]poolFields{"y": {poolUsage: poolUsage{Count: 1}}}))
+	})
+	ginkgo.It("should keep no superseded version of a source to compare its subset with, once a change or a touch leaves the subset equal", func() {
+		nodeClaims := newNodeClaims()
+		d := DerivedFieldOf[string, string](SubsetOf(nodeClaims.Reader, func(_ types.NamespacedName, e nodeClaimEntry) Object[string] {
+			return Object[string]{Object: e.Object.Labels[poolLabel]}
+		}), func(_ types.NamespacedName, p Object[string]) string { return p.Object },
+			func(types.NamespacedName, Object[string]) launchUsage { return launchUsage{usage: usage{Count: 1}} }, usageField)
+		pools := newPools(WithDerived(d))
+		var freed atomic.Int32
+		// version puts the NodeClaim at rv, counting it freed once nothing holds it.
+		version := func(rv uint64) {
+			nc := nodeClaim("a", "x", rv, "0")
+			runtime.SetFinalizer(nc, func(*corev1.Node) { freed.Add(1) })
+			put(nodeClaims, nc)
+		}
+		collected := func() int32 {
+			runtime.GC()
+			return freed.Load()
+		}
+		version(1)
+		version(2)
+		Eventually(collected).Should(Equal(int32(1)), "kept the version a change that leaves the subset equal superseded")
+		nodeClaims.s.touch(types.NamespacedName{Name: "a"})
+		version(3)
+		Eventually(collected).Should(Equal(int32(2)), "kept the version a touch and then a change that leaves the subset equal superseded")
+		Expect(pooled(pools)).To(Equal(map[string]poolFields{"x": {poolUsage: poolUsage{Count: 1}}}))
 	})
 	ginkgo.It("should recompute on an apply that finds a slot of another subset than the one committed, before its change is applied", func() {
 		// An apply that reads a slot the DerivedField's own subscription hasn't applied yet, as a retry or a dep's apply

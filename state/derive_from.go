@@ -32,18 +32,23 @@ type KeysOf[K1 comparable, T any, K2 comparable] interface {
 // committedSlots holds the source store's slot each source's committed record was computed from, written under the
 // target's lock, read without it. A store never changes a slot once stored, so a commit allocates nothing: a change
 // that leaves the slot as it was is unchanged, and any other runs the subset of the committed slot's entry again to
-// compare. A source keeps its holder while it has a record, so that a commit stores no new map entry.
+// compare. A source keeps its holder while it has a record, so that a commit stores no new map entry. A slot of an
+// equal subset, such as one a change that moves nothing the subset reads stores, takes the committed slot's place, so
+// that the holder keeps the slot the store holds, never a version of the entry it replaced.
 type committedSlots[K1 comparable, O1, D1 any, T Equaler[T]] struct {
 	m      sync.Map // K1 -> *atomic.Pointer[slot]
 	source *Subset[K1, O1, D1, T]
 }
 
 // unchanged returns whether the source slot v of k, of subset t, is the one k's committed record was computed from, or
-// of an equal subset.
+// of an equal subset. A slot of an equal subset takes the committed slot's place, so that k's committed record keeps
+// the slot the store holds rather than one it replaced (advance).
 func (c *committedSlots[K1, O1, D1, T]) unchanged(k K1, v any, t T, exists bool) bool {
+	var h *atomic.Pointer[slot[O1, D1]]
 	var last *slot[O1, D1]
-	if h, ok := c.m.Load(k); ok {
-		last = h.(*atomic.Pointer[slot[O1, D1]]).Load()
+	if held, ok := c.m.Load(k); ok {
+		h = held.(*atomic.Pointer[slot[O1, D1]])
+		last = h.Load()
 	}
 	switch {
 	case last == nil:
@@ -53,7 +58,25 @@ func (c *committedSlots[K1, O1, D1, T]) unchanged(k K1, v any, t T, exists bool)
 	case any(last) == v:
 		return true
 	}
-	return c.source.fn(k, last.entry).Equal(t)
+	if !c.source.fn(k, last.entry).Equal(t) {
+		return false
+	}
+	h.CompareAndSwap(last, v.(*slot[O1, D1]))
+	return true
+}
+
+// advance moves k's committed slot from prev to next, the slots a change that left k's subset equal replaced and
+// stored, if k's committed record is of prev: next's subset is then the record's too. A slot holds its entry's object
+// and Derived fields, so a committed slot no change moved on, such as the first slot of a subset that never moves,
+// would keep that version of the entry, a superseded object and the maps of its Derived fields, for as long as its key
+// exists. Without the lock, a commit storing another slot meanwhile wins, and the compare-and-swap moves nothing.
+func (c *committedSlots[K1, O1, D1, T]) advance(k K1, prev, next *slot[O1, D1]) {
+	if prev == nil || next == nil {
+		return
+	}
+	if h, ok := c.m.Load(k); ok {
+		h.(*atomic.Pointer[slot[O1, D1]]).CompareAndSwap(prev, next)
+	}
 }
 
 // store holds k's committed record, of the source slot v, or drops k's for a source that's gone.
@@ -317,6 +340,8 @@ func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contri
 			applySubset(c.Key, true)
 		case how == never || !c.Existed || !c.Exists || !src.same(c):
 			applySubset(c.Key, false)
+		default:
+			committed.advance(c.Key, c.oldSlot, c.newSlot)
 		}
 	})
 	for k := range src.keys() {

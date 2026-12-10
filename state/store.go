@@ -78,6 +78,10 @@ type Change[K comparable, O, D any] struct {
 	// touched is whether a sweep's touch made the change, which changes nothing, so that a DerivedField compares the
 	// entry with the one its record was computed from rather than skip it from the change alone.
 	touched bool
+	// oldSlot and newSlot are the slots the change replaced and stored, of an entry that existed before and after it, so
+	// that a DerivedField that skips the change moves what it compares with onto the slot stored, rather than keep the
+	// one replaced, and with it a version of the entry the store no longer holds.
+	oldSlot, newSlot *slot[O, D]
 }
 
 // slot is what a store keeps under a key: the entry, and whether it exists. A key's Derived can wait in a slot for the
@@ -318,7 +322,8 @@ func (c *core[K, O, D]) touch(key K) {
 	}
 	next := *cur
 	c.slots.Store(key, &next)
-	c.pending = append(c.pending, Change[K, O, D]{Key: key, Old: cur.entry, New: next.entry, Existed: true, Exists: true, touched: true})
+	c.pending = append(c.pending, Change[K, O, D]{Key: key, Old: cur.entry, New: next.entry, Existed: true, Exists: true, touched: true,
+		oldSlot: cur, newSlot: &next})
 	c.unlock()
 }
 
@@ -445,10 +450,10 @@ func (c *core[K, O, D]) storeLocked(key K, cur, next *slot[O, D]) {
 	}
 	change := Change[K, O, D]{Key: key, Existed: cur.exists, Exists: next.exists}
 	if cur.exists {
-		change.Old = cur.entry
+		change.Old, change.oldSlot = cur.entry, cur
 	}
 	if next.exists {
-		change.New = next.entry
+		change.New, change.newSlot = next.entry, next
 	}
 	c.appendPendingLocked(change)
 	c.touchedLocked(key, touched)
@@ -461,7 +466,7 @@ func (c *core[K, O, D]) storeLocked(key K, cur, next *slot[O, D]) {
 func (c *core[K, O, D]) appendPendingLocked(change Change[K, O, D]) {
 	if n := len(c.pending); n > 0 {
 		if last := &c.pending[n-1]; last.Key == change.Key && last.Exists && change.Existed && change.Exists {
-			last.New = change.New
+			last.New, last.newSlot = change.New, change.newSlot
 			return
 		}
 	}
