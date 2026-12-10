@@ -65,7 +65,7 @@ func fitsHold(_ string, e Entry[string, poolFields]) bool {
 
 // newHolds returns a store of NodeClaims, and a DerivedField of their launch usage onto a store of NodePools on clk, keyed by
 // their NodePool label, which counts each expired hold in expired.
-func newHolds(clk *clocktesting.FakeClock, expired *atomic.Int32) (*nodeClaimStore, *pools, *derivation[types.NamespacedName, string, string, poolFields, launchUsage]) {
+func newHolds(clk *clocktesting.FakeClock, expired *atomic.Int32) (*nodeClaimStore, *pools, *builtField[types.NamespacedName, string, string, poolFields, launchUsage]) {
 	nodeClaims := newNodeClaims()
 	d := DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, launchUsageOf, usageField, OnExpire(func() { expired.Add(1) }))
 	s := NewStore[string, string, poolFields](WithClock(clk), WithDerived(d))
@@ -77,7 +77,7 @@ var _ = ginkgo.Describe("Hold", func() {
 	var expired atomic.Int32
 	var nodeClaims *nodeClaimStore
 	var s *pools
-	var d *derivation[types.NamespacedName, string, string, poolFields, launchUsage]
+	var d *builtField[types.NamespacedName, string, string, poolFields, launchUsage]
 	ginkgo.BeforeEach(func() {
 		clk = clocktesting.NewFakeClock(time.Now())
 		expired.Store(0)

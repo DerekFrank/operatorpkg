@@ -27,7 +27,7 @@ type TB interface {
 	Errorf(format string, args ...any)
 }
 
-// Contribution is state.Contribution, restated so that pkg/state's own tests can use ExpectContribution.
+// Contribution is state.Contribution, restated so that the state package's own tests can use ExpectContribution.
 type Contribution[F, C any] interface {
 	Update(fields F, prev C) F
 	Equal(C) bool

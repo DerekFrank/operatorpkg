@@ -387,7 +387,7 @@ var _ = ginkgo.Describe("Index", func() {
 	})
 })
 
-var _ = ginkgo.Describe("DeriveFrom ObjectSubset", func() {
+var _ = ginkgo.Describe("DerivedFieldOf ObjectSubset", func() {
 	ginkgo.It("should recompute a source only on a change of its object, and an EntrySubset's on every change", func() {
 		nodeClaims := newNodeClaims()
 		var byObject, plain atomic.Int64

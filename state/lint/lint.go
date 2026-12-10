@@ -157,7 +157,7 @@ var rules = []rule{
 	{name: "purederive", doc: "reports a DerivedField's key or value func that reads a store", check: checkPureValues},
 	{name: "derivedwrite", doc: "reports a write of an entry's Derived outside the state package", check: checkDerivedWrites},
 	{name: "heldwrite", doc: "reports a write through an object a store holds outside the state package", check: checkHeldWrites},
-	{name: "holds", doc: "reports a Reserve* whose holds a path drops", ssa: true, check: checkClaims},
+	{name: "holds", doc: "reports a Reserve* whose holds a path drops", ssa: true, check: checkHolds},
 }
 
 // Analyzers are the package's rules, an analyzer each.

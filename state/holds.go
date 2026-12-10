@@ -56,7 +56,7 @@ func (f HoldableField[KS, K, O, D, F]) Holds(s *Store[K, O, D]) *Holds[KS, K, O,
 	}
 	c.holds[slot] = true
 	for _, w := range c.writers[slot] {
-		if d, ok := w.(*derivation[KS, K, O, D, F]); ok {
+		if d, ok := w.(*builtField[KS, K, O, D, F]); ok {
 			c.mu.Unlock()
 			return &Holds[KS, K, O, D, F]{d: d}
 		}
@@ -73,7 +73,7 @@ func (f HoldableField[KS, K, O, D, F]) Holds(s *Store[K, O, D]) *Holds[KS, K, O,
 		var zero F
 		return zero
 	}, f)
-	return &Holds[KS, K, O, D, F]{d: any(held.build(s)).(*derivation[KS, K, O, D, F])}
+	return &Holds[KS, K, O, D, F]{d: any(held.build(s)).(*builtField[KS, K, O, D, F])}
 }
 
 // describe names the field, by its name, or its type and slot for a field without one.
@@ -88,7 +88,7 @@ func (f Field[D, F]) describe() string {
 // each held until the source's real contribution covers it (Contribution.Covers), Release ends it, its TTL passes, the
 // source object it's for goes, or the entries it's held on go. Make one with HoldableField.Holds.
 type Holds[KS, K comparable, O, D any, F Contribution[F, F]] struct {
-	d *derivation[KS, K, O, D, F]
+	d *builtField[KS, K, O, D, F]
 }
 
 // Reserve holds value as source's contribution to every one of keys, all or none, under the store's lock, for a

@@ -189,9 +189,8 @@ type intValue int64
 
 func (v intValue) Equal(o intValue) bool { return v == o }
 
-// handLatest is Karpenter's hand-written latestContribution.Update, from pkg/cluster/daemonset/latest.go, over this
-// package's types.
-func handLatest(c latestContribution, l Latest, prev latestContribution) Latest {
+// referenceLatest is latestContribution.Update written out by hand, the reference the generated one must match.
+func referenceLatest(c latestContribution, l Latest, prev latestContribution) Latest {
 	present := func(c latestContribution) bool { return c.pod != types.NamespacedName{} }
 	newerThan := func(c latestContribution, l Latest) bool {
 		if !c.createdAt.Equal(l.CreatedAt) {
@@ -217,7 +216,7 @@ func handLatest(c latestContribution, l Latest, prev latestContribution) Latest 
 	return l
 }
 
-// TestLatestEquivalence checks the generated latest against the hand-written one on random sequences of pods, whose
+// TestLatestEquivalence checks the generated latest against referenceLatest on random sequences of pods, whose
 // creation times and keys collide often, so the tiebreak decides.
 func TestLatestEquivalence(t *testing.T) {
 	r := rand.New(rand.NewPCG(9, 10))
@@ -234,7 +233,7 @@ func TestLatestEquivalence(t *testing.T) {
 				requests:  corev1.ResourceList{corev1.ResourceCPU: *resource.NewMilliQuantity(int64(r.IntN(1000)), resource.DecimalSI)},
 			}
 		}
-		got, want = next.Update(got, prev[src]), handLatest(next, want, prev[src])
+		got, want = next.Update(got, prev[src]), referenceLatest(next, want, prev[src])
 		prev[src] = next
 		if got.Pod != want.Pod || !got.CreatedAt.Equal(want.CreatedAt) || got.N != want.N ||
 			!maps.EqualFunc(got.Requests, want.Requests, func(a, b resource.Quantity) bool { return a.Cmp(b) == 0 }) {
@@ -253,16 +252,16 @@ func TestInitialisms(t *testing.T) {
 	}
 }
 
-// TestNewest checks a latest without a count keeps its sample on removal.
-func TestNewest(t *testing.T) {
-	var f Newest
-	a, b := newestRevision{name: "a", revision: 2}, newestRevision{name: "b", revision: 1}
-	f = a.Update(f, newestRevision{})
-	f = b.Update(f, newestRevision{})
-	if f != (Newest{Name: "a", Revision: 2}) {
+// TestLatestRevision checks a latest without a count keeps its sample on removal.
+func TestLatestRevision(t *testing.T) {
+	var f LatestRevision
+	a, b := revisionSample{name: "a", revision: 2}, revisionSample{name: "b", revision: 1}
+	f = a.Update(f, revisionSample{})
+	f = b.Update(f, revisionSample{})
+	if f != (LatestRevision{Name: "a", Revision: 2}) {
 		t.Errorf("got %+v, want a's sample", f)
 	}
-	if f = (newestRevision{}).Update(f, a); f.Name != "a" {
+	if f = (revisionSample{}).Update(f, a); f.Name != "a" {
 		t.Errorf("got %+v after a's removal, want a's sample kept", f)
 	}
 }

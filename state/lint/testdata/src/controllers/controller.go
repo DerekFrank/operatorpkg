@@ -77,8 +77,8 @@ var byName = state.IndexOn(func(string, state.Entry[string, Counts]) []string { 
 // selfDerived is a package-level store built WithDerived, read only as a source.
 var selfDerived = state.NewStore[string, string, Counts](state.WithDerived(state.DeriveFromSelf(func(string, state.Entry[string, Counts]) int { return 0 }, nil, nil, active))) // want `selfDerived is read only as a source`
 
-// Derive derives stores from the fleets.
-func (c *Controller) Derive() {
+// Build builds the stores derived from the fleets.
+func (c *Controller) Build() {
 	df := state.DerivedFieldOf[string, string](state.EntrySubset(c.fleets.Reader), nil, nil, active)
 	c.wakes = state.NewStore[string, string, Counts](state.WithDerived(df)) // want `wakes is read only as a source`
 	c.read = state.NewStore[string, string, Counts](state.WithDerived(state.DerivedFieldOf[string, string](state.EntrySubset(c.fleets.Reader), nil, nil, active)))
@@ -114,7 +114,7 @@ func (s sources) read() {
 	_ = s.only.Source(nil)
 }
 
-// Reconcile reads what Derive derived.
+// Reconcile reads what Build built.
 func (c *Controller) Reconcile() Result {
 	_, _ = c.read.Get("a")
 	return Result{RequeueAfter: time.Minute} // want `RequeueAfter in a controller that reads stores`

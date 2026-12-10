@@ -143,9 +143,9 @@ type core[K comparable, O, D any] struct {
 	// indexStates are the state of each index built into the store, by its Index or LabelIndex, written only as the
 	// store is built, so read without mu.
 	indexStates map[any]any
-	// derived are the state of each DerivedField built into the store, its *derivation, by the DerivedField, under mu.
+	// derived are the state of each DerivedField built into the store, its *builtField, by the DerivedField, under mu.
 	derived map[any]any
-	// writers are the *derivations writing each Derived field, by its slot, in the order they were built, under mu.
+	// writers are the *builtFields writing each Derived field, by its slot, in the order they were built, under mu.
 	writers map[int][]any
 	// holds are the slots of the fields a Holds holds on, under mu.
 	holds map[int]bool

@@ -329,13 +329,13 @@ func (s *selections[K1, K2]) placeLocked(source K1, keys keySet[K2], contributes
 	s.pos[source] = pos
 }
 
-func (d *derivation[K1, K2, O2, D2, C]) lookup() Lookup[K2] { return Lookup[K2]{c: d.to} }
+func (d *builtField[K1, K2, O2, D2, C]) lookup() Lookup[K2] { return Lookup[K2]{c: d.to} }
 
 // resolveLocked returns the keys source's selector sel resolves to, registering source on sel's Terms in place of its
 // old selector's. A selector Equal to the one source holds keeps the keys its record holds, which touches keep current,
 // and its registrations, and takes the old one's place, so that what the old one was built from, such as a superseded
 // version of the source's object, isn't kept for as long as the selector stays Equal.
-func (d *derivation[K1, K2, O2, D2, C]) resolveLocked(source K1, sel GenericSelector[K2], s sourceSlot[K2, C]) keySet[K2] {
+func (d *builtField[K1, K2, O2, D2, C]) resolveLocked(source K1, sel GenericSelector[K2], s sourceSlot[K2, C]) keySet[K2] {
 	if old, ok := d.selected.of[source]; ok && s.hasReal && old.Equal(sel) {
 		d.selected.of[source] = sel
 		return s.real.keys
@@ -359,7 +359,7 @@ func (d *derivation[K1, K2, O2, D2, C]) resolveLocked(source K1, sel GenericSele
 
 // resolveAllLocked returns every key sel resolves to, each once: the index's own keySet for an indexedSelector, and a
 // slice for any other.
-func (d *derivation[K1, K2, O2, D2, C]) resolveAllLocked(sel GenericSelector[K2]) keySet[K2] {
+func (d *builtField[K1, K2, O2, D2, C]) resolveAllLocked(sel GenericSelector[K2]) keySet[K2] {
 	var zero K2
 	if is, ok := sel.(indexedSelector[K2]); ok {
 		if keys := is.indexKeysLocked(d.lookup()); !keys.has(zero) {
@@ -371,7 +371,7 @@ func (d *derivation[K1, K2, O2, D2, C]) resolveAllLocked(sel GenericSelector[K2]
 }
 
 // unregisterLocked drops source's selector and its registrations.
-func (d *derivation[K1, K2, O2, D2, C]) unregisterLocked(source K1) {
+func (d *builtField[K1, K2, O2, D2, C]) unregisterLocked(source K1) {
 	old, ok := d.selected.of[source]
 	if !ok {
 		return
@@ -393,7 +393,7 @@ func (d *derivation[K1, K2, O2, D2, C]) unregisterLocked(source K1) {
 // touchedLocked re-resolves each source registered on one of terms, which a write of key's entry touched, under the
 // target's lock and in the same commit as the write: a KeyMatcher re-checks key alone, and any other selector resolves
 // anew.
-func (d *derivation[K1, K2, O2, D2, C]) touchedLocked(key K2, terms []Term) {
+func (d *builtField[K1, K2, O2, D2, C]) touchedLocked(key K2, terms []Term) {
 	if d.removed {
 		return
 	}
@@ -421,7 +421,7 @@ func (d *derivation[K1, K2, O2, D2, C]) touchedLocked(key K2, terms []Term) {
 
 // reresolveLocked re-resolves source after a write of key's entry, and moves its contribution, and its hold, to the
 // keys it resolves to now.
-func (d *derivation[K1, K2, O2, D2, C]) reresolveLocked(source K1, key K2) {
+func (d *builtField[K1, K2, O2, D2, C]) reresolveLocked(source K1, key K2) {
 	sel, ok := d.selected.of[source]
 	s := d.slots[source]
 	if !ok || !s.hasReal {
@@ -457,7 +457,7 @@ func (d *derivation[K1, K2, O2, D2, C]) reresolveLocked(source K1, key K2) {
 
 // placeKeyLocked moves key into or out of source's real record, as in says, in place and in O(1), and its contribution
 // with it unless a hold counts in its place.
-func (d *derivation[K1, K2, O2, D2, C]) placeKeyLocked(source K1, s *sourceSlot[K2, C], key K2, in bool) {
+func (d *builtField[K1, K2, O2, D2, C]) placeKeyLocked(source K1, s *sourceSlot[K2, C], key K2, in bool) {
 	pos, ok := d.selected.pos[source]
 	if !ok {
 		pos = map[K2]int{}
@@ -491,7 +491,7 @@ func (d *derivation[K1, K2, O2, D2, C]) placeKeyLocked(source K1, s *sourceSlot[
 // the keys its index holds as of this write, which differ from those it held by key alone, as each write of the target
 // touches the source, and its contribution moves at key unless a hold counts in its place. Keys that differ by more,
 // which no write should leave, move the contribution through a diff of the two.
-func (d *derivation[K1, K2, O2, D2, C]) shareKeyLocked(s *sourceSlot[K2, C], sel GenericSelector[K2], key K2, in bool) {
+func (d *builtField[K1, K2, O2, D2, C]) shareKeyLocked(s *sourceSlot[K2, C], sel GenericSelector[K2], key K2, in bool) {
 	prev := s.real
 	next := d.resolveAllLocked(sel)
 	s.real.keys = next
@@ -523,7 +523,7 @@ func (d *derivation[K1, K2, O2, D2, C]) shareKeyLocked(s *sourceSlot[K2, C], sel
 // leaves and putting it into those it joins: a hold applies to whatever its source's selector resolves to, not to the
 // keys Reserve resolved. This is the one place a hold moves, and it isn't admitted again at its new keys, as the write
 // that moves it, such as a relabel, isn't.
-func (d *derivation[K1, K2, O2, D2, C]) moveHoldLocked(s *sourceSlot[K2, C], keys keySet[K2]) {
+func (d *builtField[K1, K2, O2, D2, C]) moveHoldLocked(s *sourceSlot[K2, C], keys keySet[K2]) {
 	prev := s.held.record
 	if !prev.set || sameKeys(prev.keys, keys) {
 		return

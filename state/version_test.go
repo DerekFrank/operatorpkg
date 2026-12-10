@@ -85,7 +85,7 @@ var _ = ginkgo.Describe("Field versions", func() {
 		Expect(versionOf(s, "x", backoffField.Field)).To(Equal(reservedAt), "a Set of an Equal value")
 
 		put(nodeClaims, nodeClaim("a", "x", 2, "2"))
-		Expect(versionOf(s, "x", backoffField.Field)).To(Equal(reservedAt), "after a Derive's commit to another field")
+		Expect(versionOf(s, "x", backoffField.Field)).To(Equal(reservedAt), "after a DerivedField's commit to another field")
 		reserved.Release("x")
 		Expect(versionOf(s, "x", backoffField.Field)).To(BeNumerically(">", reservedAt), "a Release that changes the field")
 	})

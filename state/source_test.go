@@ -106,8 +106,8 @@ var _ = ginkgo.Describe("Store Source", func() {
 	ginkgo.It("should reject keys that can't name a request", func() {
 		Expect(NewStore[int, int, struct{}]().Source(nil).Start(ctx, newQueue())).ToNot(Succeed(), "started a source over a store keyed by int")
 	})
-	// A Derive's target notifies only when what's contributed changes.
-	ginkgo.It("should notify from a Derive's target only when its contributions change", func() {
+	// A DerivedField's target notifies only when what's contributed changes.
+	ginkgo.It("should notify from a DerivedField's target only when its contributions change", func() {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		type usage struct{ Pods, CPU int }

@@ -403,7 +403,7 @@ var _ = ginkgo.Describe("ObjectStore over the overlay", func() {
 })
 
 var _ = ginkgo.Describe("ObjectStore sweep", func() {
-	ginkgo.It("should run the Derives of every key its source held at sync before it reports synced, whichever goroutine committed the key", func() {
+	ginkgo.It("should run the DerivedFields of every key its source held at sync before it reports synced, whichever goroutine committed the key", func() {
 		from := statetest.NewUnsyncedObjects()
 		nodeClaims := newObjectNodeClaims(from)
 		ginkgo.DeferCleanup(nodeClaims.Close)
@@ -432,6 +432,6 @@ var _ = ginkgo.Describe("ObjectStore sweep", func() {
 		go func() { _ = nodeClaims.Start(ctx) }()
 		Eventually(nodeClaims.Synced).Should(BeTrue())
 		e, _ := pools.Get("pool")
-		Expect(e.Derived.Reserved).To(Equal(1), "synced before the Derive from the store ran for a key it held at sync")
+		Expect(e.Derived.Reserved).To(Equal(1), "synced before the DerivedField from the store ran for a key it held at sync")
 	})
 })

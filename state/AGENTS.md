@@ -1013,19 +1013,20 @@ Tests are Ginkgo specs, one `RunSpecs` suite per package.
   method exists only so a spec can swap or fail a dependency.
 - Drive an object store through its source, then assert on the target's `Get`,
   as `store_test.go` does.
-- Cover moving between keys ("Derive should move contributions between keys"),
-  an older version arriving after a newer one ("ObjectStore should keep the
-  newer version when an older read commits late"), the dispatch ("Derive
-  should dispatch Update, removing with the zero contribution"), and `Derived`
+- Cover moving between keys ("DerivedField should move contributions between
+  keys"), an older version arriving after a newer one ("ObjectStore should keep
+  the newer version when an older read commits late"), the dispatch
+  ("DerivedField should dispatch Update, removing with the zero contribution"),
+  and `Derived`
   waiting for its object ("ObjectStore should hold Derived for a key until its
   object arrives").
 - Check a field against a recount of its sources after many concurrent changes,
-  as "Derive should converge under concurrent changes" does.
+  as "DerivedField should converge under concurrent changes" does.
 - Check each contribution's laws with `statetest.ExpectContribution(GinkgoT(), ...)`.
 - Check a closed store follows nothing and waits on no clock ("Close should
-  stop following the source, the Derives into the store and its timers, and
-  leave its entries"; "Close should drop every subscriber, so a Derive from it
-  into another store stops updating").
+  stop following the source, the DerivedFields into the store and its timers,
+  and leave its entries"; "Close should drop every subscriber, so a
+  DerivedField from it into another store stops updating").
 - Test a held-only field as the "Hold Set" specs do, such as "Hold Set should
   expire at its TTL, notifying the target's subscribers", and a `NewStore`
   store as "Store should hold an entry while it's fed or contributed to" does.

@@ -40,7 +40,7 @@ type testVolume struct {
 
 type testVolumes = Store[types.NamespacedName, testVolume, struct{}]
 
-// podVolumes is what a pod's entry carries of the PVCs it mounts: the size of each, by its key, which a Derive from the
+// podVolumes is what a pod's entry carries of the PVCs it mounts: the size of each, by its key, which a DerivedField from the
 // PVCs contributes through a selector of the pods that mount it.
 type podVolumes struct {
 	Sizes Map[types.NamespacedName, volumeSize] // bounded: the PVCs a pod mounts
@@ -78,7 +78,7 @@ func mountsOf(k types.NamespacedName, pvcs []string) []types.NamespacedName {
 }
 
 // subsetVolumes is pods onto nodes, each contributing the size of its PVCs through the pod's subset, which holds the
-// sizes a Derive from the PVCs carries onto the pod's entry, counting each subset run, each PVC's contribution and each
+// sizes a DerivedField from the PVCs carries onto the pod's entry, counting each subset run, each PVC's contribution and each
 // pod's.
 type subsetVolumes struct {
 	pods       *mountingPods
@@ -169,7 +169,7 @@ func changesOf(s *pools) func() []string {
 	}
 }
 
-var _ = ginkgo.Describe("DeriveFrom", func() {
+var _ = ginkgo.Describe("DerivedFieldOf", func() {
 	ginkgo.It("should run neither the key nor the contribution, commit nothing and notify no one on a change that leaves the source subset equal", func() {
 		v := newSubsetVolumes()
 		v.volumes.Feed(pvc("x"), testVolume{Size: 2})
@@ -246,7 +246,7 @@ var _ = ginkgo.Describe("DeriveFrom", func() {
 		// An apply that reads a slot the DerivedField's own subscription hasn't applied yet, as a retry or a dep's apply
 		// may: a subscriber ahead of the DerivedField's applies it during the change's notify.
 		nodeClaims := newNodeClaims()
-		var d *derivation[types.NamespacedName, string, string, poolFields, launchUsage]
+		var d *builtField[types.NamespacedName, string, string, poolFields, launchUsage]
 		var p *pools
 		var seen []map[string]poolFields
 		nodeClaims.subscribe(func(c Change[types.NamespacedName, *corev1.Node, struct{}]) {

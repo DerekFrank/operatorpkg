@@ -164,8 +164,8 @@ func DerivedFieldOf[K2 comparable, O2 any, K1 comparable, O1, D1 any, T Equaler[
 	if src.entry {
 		how = never
 	}
-	return &DerivedField[K1, K2, O2, D2, C]{build: func(to *Store[K2, O2, D2]) *derivation[K1, K2, O2, D2, C] {
-		d := &derivation[K1, K2, O2, D2, C]{}
+	return &DerivedField[K1, K2, O2, D2, C]{build: func(to *Store[K2, O2, D2]) *builtField[K1, K2, O2, D2, C] {
+		d := &builtField[K1, K2, O2, D2, C]{}
 		derive(d, src, how, to, keyOf, selOf, set, contribution, f, cfg)
 		return d
 	}}
@@ -183,8 +183,8 @@ func DeriveFromSelf[K comparable, O, D any, T Equaler[T], F any, C Contribution[
 	cfg := deriveConfigOf[O](opts)
 	f := handleOf(field)
 	keyOf, selOf, set := recordKeys[K, T, K, C](any(key))
-	return &DerivedField[K, K, O, D, C]{build: func(to *Store[K, O, D]) *derivation[K, K, O, D, C] {
-		d := &derivation[K, K, O, D, C]{}
+	return &DerivedField[K, K, O, D, C]{build: func(to *Store[K, O, D]) *builtField[K, K, O, D, C] {
+		d := &builtField[K, K, O, D, C]{}
 		derive(d, SubsetOf(to.Reader, subset), compared, to, keyOf, selOf, set, contribution, f, cfg)
 		return d
 	}}
@@ -205,13 +205,13 @@ func (t *Subset[K, O, D, T]) sourceSubset() *Subset[K, O, D, T] { return t }
 // store. It holds no state of its own, so one DerivedField can be built into any number of stores, each following its
 // source from the moment it's built, though into each only once.
 type DerivedField[K1, K2 comparable, O2, D2, C any] struct {
-	build func(to *Store[K2, O2, D2]) *derivation[K1, K2, O2, D2, C]
+	build func(to *Store[K2, O2, D2]) *builtField[K1, K2, O2, D2, C]
 }
 
 // in returns d's state in to, and panics if WithDerived didn't build d into to.
-func (d *DerivedField[K1, K2, O2, D2, C]) in(to *Store[K2, O2, D2]) *derivation[K1, K2, O2, D2, C] {
+func (d *DerivedField[K1, K2, O2, D2, C]) in(to *Store[K2, O2, D2]) *builtField[K1, K2, O2, D2, C] {
 	to.s.mu.Lock()
-	e, ok := to.s.derived[d].(*derivation[K1, K2, O2, D2, C])
+	e, ok := to.s.derived[d].(*builtField[K1, K2, O2, D2, C])
 	to.s.mu.Unlock()
 	if !ok {
 		panic(fmt.Sprintf("a DerivedField of %s read of a store WithDerived didn't build it into", reflect.TypeFor[D2]()))
@@ -237,7 +237,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) bind(to *Store[K2, O2, D2]) {
 // derive builds d, a DerivedField's state in to, from the subsets of src's entries: keyOf or selOf, whichever isn't
 // nil, returns a source's record or selector, of its subset, set is whether the record is keyed by a set, and
 // contribution is the record's value. how is how it compares subsets.
-func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contribution[F, C]](d *derivation[K1, K2, O2, D2, C],
+func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contribution[F, C]](d *builtField[K1, K2, O2, D2, C],
 	src *Subset[K1, O1, D1, T], how comparing, to *Store[K2, O2, D2], keyOf func(K1, T) record[K2, C],
 	selOf func(K1, T) GenericSelector[K2], set bool, contribution func(K1, T) C, field Field[D2, F], cfg deriveConfig) {
 	compares := how == compared

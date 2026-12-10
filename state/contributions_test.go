@@ -51,7 +51,7 @@ var _ = ginkgo.Describe("Contributions", func() {
 		Expect(Value[[]string]{V: []string{}}.Covers(Value[[]string]{})).To(BeTrue(), "an empty slice isn't the zero slice")
 		Expect(Value[[]string]{}.Covers(Value[[]string]{V: []string{"a"}})).To(BeFalse(), "the zero value covered a hold")
 	})
-	ginkgo.It("should write only the field its Derive names", func() {
+	ginkgo.It("should write only the field its DerivedField names", func() {
 		nodeClaims := newNodeClaims()
 		s := newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, func(types.NamespacedName, nodeClaimEntry) Count { return 1 },
 			poolHandles.Claims)),

@@ -55,9 +55,9 @@ type Contribution[F, C any] interface {
 	Covers(provisional C) bool
 }
 
-// derivation is a DerivedField's state in the store it's built into: what each source contributes, and what Holds hold
+// builtField is a DerivedField's state in the store it's built into: what each source contributes, and what Holds hold
 // for it, under the store's lock.
-type derivation[K1, K2 comparable, O2, D2, C any] struct {
+type builtField[K1, K2 comparable, O2, D2, C any] struct {
 	// update writes next in place of prev to the field the DerivedField names.
 	update func(fields *D2, next, prev C)
 	// field is the field the DerivedField names, as the target registers it.
@@ -250,7 +250,7 @@ func recordOf[K1, K2 comparable, A, C any](k K1, a A, keyOf func(K1, A) record[K
 
 // addToTargetLocked registers d as a source of its target, and, keyed by selectors, as a listener of the Terms each
 // target write touches.
-func (d *derivation[K1, K2, O2, D2, C]) addToTargetLocked() {
+func (d *builtField[K1, K2, O2, D2, C]) addToTargetLocked() {
 	d.to.addSourceLocked(d, d.synced, d.stop, d.targetGoneLocked)
 	if d.selected != nil {
 		d.to.addListenerLocked(d)
@@ -258,11 +258,11 @@ func (d *derivation[K1, K2, O2, D2, C]) addToTargetLocked() {
 }
 
 // synced returns whether the target holds what from held once from synced.
-func (d *derivation[K1, K2, O2, D2, C]) synced() bool { return d.swept.Load() && d.fromSynced() }
+func (d *builtField[K1, K2, O2, D2, C]) synced() bool { return d.swept.Load() && d.fromSynced() }
 
 // stop stops following from, leaving what it contributed, and stops the expiry of its holds,
 // which then hold until they're covered or released.
-func (d *derivation[K1, K2, O2, D2, C]) stop() {
+func (d *builtField[K1, K2, O2, D2, C]) stop() {
 	d.unsubscribe()
 	d.to.lock()
 	defer d.to.unlock()
@@ -278,10 +278,10 @@ func (d *derivation[K1, K2, O2, D2, C]) stop() {
 	}
 }
 
-// Remove stops following from and takes back everything the derivation contributed, ending its holds, for the package's
-// specs of the laws a derivation keeps to the end; a DerivedField has no way to be removed from a store it's built
+// Remove stops following from and takes back everything the DerivedField contributed, ending its holds, for the package's
+// specs of the laws a DerivedField keeps to the end; a DerivedField has no way to be removed from a store it's built
 // into. Once removed, it grants nothing.
-func (d *derivation[K1, K2, O2, D2, C]) Remove() {
+func (d *builtField[K1, K2, O2, D2, C]) Remove() {
 	d.unsubscribe()
 	d.to.lock()
 	d.removed = true
@@ -309,7 +309,7 @@ func (d *derivation[K1, K2, O2, D2, C]) Remove() {
 }
 
 // apply applies k's latest entry (derive).
-func (d *derivation[K1, K2, O2, D2, C]) apply(k K1) { d.applyFrom(k) }
+func (d *builtField[K1, K2, O2, D2, C]) apply(k K1) { d.applyFrom(k) }
 
 // commitLocked takes next, computed from the source slot read, as source k's real record. While k holds, the field
 // counts the hold, and a real record that changes underneath it moves nothing; one that covers the hold ends it in the
@@ -320,7 +320,7 @@ func (d *derivation[K1, K2, O2, D2, C]) apply(k K1) { d.applyFrom(k) }
 //
 // A DerivedField keyed by selectors resolves sel, the source's selector, here, under the lock, so the keys are the
 // target's as of this commit, and registers it on sel's Terms; a hold moves with the keys it resolves to.
-func (d *derivation[K1, K2, O2, D2, C]) commitLocked(k K1, read any, next record[K2, C], sel GenericSelector[K2], contributes bool) {
+func (d *builtField[K1, K2, O2, D2, C]) commitLocked(k K1, read any, next record[K2, C], sel GenericSelector[K2], contributes bool) {
 	s := d.slots[k]
 	if d.selected != nil {
 		if contributes {
@@ -360,13 +360,13 @@ func (d *derivation[K1, K2, O2, D2, C]) commitLocked(k K1, read any, next record
 }
 
 // remove takes c out of fields, with the zero C's Update.
-func (d *derivation[K1, K2, O2, D2, C]) remove(fields *D2, c C) {
+func (d *builtField[K1, K2, O2, D2, C]) remove(fields *D2, c C) {
 	var zero C
 	d.update(fields, zero, c)
 }
 
 // moveSetLocked moves a source's contribution from the keys of prev to those of next, many, through a set.
-func (d *derivation[K1, K2, O2, D2, C]) moveSetLocked(prev, next record[K2, C], same bool) {
+func (d *builtField[K1, K2, O2, D2, C]) moveSetLocked(prev, next record[K2, C], same bool) {
 	removed, added := diffSets(prev.keys, next.keys)
 	for _, k := range removed {
 		d.to.derivedLocked(d.field, k, func(f *D2) { d.remove(f, prev.value) }, -1)
@@ -444,7 +444,7 @@ func lookupOf[K comparable](s keySet[K]) func(K) bool {
 
 // moveLocked moves a source's contribution from prev to next, dispatching to Update as Contribution describes: a key
 // in both takes next in place of prev, a key prev alone holds takes prev out, and a key next alone holds takes next in.
-func (d *derivation[K1, K2, O2, D2, C]) moveLocked(prev record[K2, C], had bool, next record[K2, C], contributes bool) {
+func (d *builtField[K1, K2, O2, D2, C]) moveLocked(prev record[K2, C], had bool, next record[K2, C], contributes bool) {
 	if !next.set && had && contributes && prev.key == next.key {
 		if d.equal(prev.value, next.value) {
 			return

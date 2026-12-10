@@ -26,8 +26,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// checkClaims reports, outside the state package and tests, a Reserve* whose holds a path drops.
-func checkClaims(c *checker) {
+// checkHolds reports, outside the state package and tests, a Reserve* whose holds a path drops.
+func checkHolds(c *checker) {
 	pass := c.pass
 	if inState(pass.Pkg.Path()) {
 		return
@@ -43,7 +43,7 @@ func checkClaims(c *checker) {
 				if !ok {
 					continue
 				}
-				if name, ok := reservesClaims(call); ok {
+				if name, ok := reservesHolds(call); ok {
 					checkReservation(c, call, name)
 				}
 			}
@@ -51,8 +51,8 @@ func checkClaims(c *checker) {
 	}
 }
 
-// reservesClaims returns the name of the Reserve* function or method call calls, if one of its results holds claims.
-func reservesClaims(call *ssa.Call) (string, bool) {
+// reservesHolds returns the name of the Reserve* function or method call calls, if one of its results carries holds.
+func reservesHolds(call *ssa.Call) (string, bool) {
 	name := calleeName(call)
 	if !strings.HasPrefix(name, "Reserve") {
 		return "", false
@@ -60,18 +60,18 @@ func reservesClaims(call *ssa.Call) (string, bool) {
 	t := call.Type()
 	if tuple, ok := t.(*types.Tuple); ok {
 		for i := range tuple.Len() {
-			if holdsClaims(tuple.At(i).Type()) {
+			if carriesHolds(tuple.At(i).Type()) {
 				return name, true
 			}
 		}
 		return "", false
 	}
-	return name, holdsClaims(t)
+	return name, carriesHolds(t)
 }
 
-// holdsClaims returns whether t is a *state.Hold, a slice or array of them, or a struct with a field that holds them,
+// carriesHolds returns whether t is a *state.Hold, a slice or array of them, or a struct with a field that holds them,
 // such as a type of the caller's that holds one hold, under any names.
-func holdsClaims(t types.Type) bool {
+func carriesHolds(t types.Type) bool {
 	for range 4 {
 		switch u := types.Unalias(t).Underlying().(type) {
 		case *types.Pointer:
@@ -82,7 +82,7 @@ func holdsClaims(t types.Type) bool {
 			t = u.Elem()
 		case *types.Struct:
 			for i := range u.NumFields() {
-				if holdsClaims(u.Field(i).Type()) {
+				if carriesHolds(u.Field(i).Type()) {
 					return true
 				}
 			}
@@ -94,31 +94,31 @@ func holdsClaims(t types.Type) bool {
 	return false
 }
 
-// claimFlow is what a function does with the claims one Reserve* call returns: the values that hold them, the
+// holdFlow is what a function does with the holds one Reserve* call returns: the values that carry them, the
 // instructions that end the function's hold on them, and the branches on which it holds none.
-type claimFlow struct {
-	// values hold the claims, or the address of a local that does.
+type holdFlow struct {
+	// values carry the holds, or the address of a local that does.
 	values map[ssa.Value]bool
-	// lengths are computed from how many claims there are.
+	// lengths are computed from how many holds there are.
 	lengths map[ssa.Value]bool
-	// ends release, bind, return, store or pass on the claims, or branch on how many there are, as a loop over them does.
+	// ends release, return, store or pass on the holds, or branch on how many there are, as a loop over them does.
 	ends map[ssa.Instruction]bool
-	// empty are the branches, by the block they leave and the block they enter, taken when there are no claims.
+	// empty are the branches, by the block they leave and the block they enter, taken when there are no holds.
 	empty map[[2]*ssa.BasicBlock]bool
 }
 
-// checkReservation reports a Reserve* call whose claims a path from it drops: one that reaches a return, or the call
-// again in a loop, with none of the claims released, bound, returned, stored on a field or passed on. It's
-// approximate. The claims are followed through locals, conversions, slicing and indexing, and a branch on whether
+// checkReservation reports a Reserve* call whose holds a path from it drops: one that reaches a return, or the call
+// again in a loop, with none of the holds released, returned, stored on a field or passed on. It's
+// approximate. The holds are followed through locals, conversions, slicing and indexing, and a branch on whether
 // there are none (c == nil, len(c) == 0) is taken as holding none; any call they're passed to, append among them,
 // takes them over, and a branch on how many there are, such as a loop over them, is taken as handling them. A path
 // that panics drops nothing.
 func checkReservation(c *checker, call *ssa.Call, name string) {
-	f := &claimFlow{values: map[ssa.Value]bool{}, lengths: map[ssa.Value]bool{}, ends: map[ssa.Instruction]bool{}, empty: map[[2]*ssa.BasicBlock]bool{}}
+	f := &holdFlow{values: map[ssa.Value]bool{}, lengths: map[ssa.Value]bool{}, ends: map[ssa.Instruction]bool{}, empty: map[[2]*ssa.BasicBlock]bool{}}
 	var roots []ssa.Value
 	if _, ok := call.Type().(*types.Tuple); ok {
 		for _, r := range *call.Referrers() {
-			if e, ok := r.(*ssa.Extract); ok && holdsClaims(e.Type()) {
+			if e, ok := r.(*ssa.Extract); ok && carriesHolds(e.Type()) {
 				roots = append(roots, e)
 			}
 		}
@@ -140,14 +140,14 @@ func checkReservation(c *checker, call *ssa.Call, name string) {
 	}
 }
 
-// returnsImplicitly is where dropped says a path drops the claims when it reaches a return with no position: the end of
+// returnsImplicitly is where dropped says a path drops the holds when it reaches a return with no position: the end of
 // a function with no results.
 const returnsImplicitly = token.Pos(-1)
 
 func itoa(i int) string { return constant.MakeInt64(int64(i)).String() }
 
-// follow adds v to the values that hold the claims, and follows its uses.
-func (f *claimFlow) follow(v ssa.Value) {
+// follow adds v to the values that hold the holds, and follows its uses.
+func (f *holdFlow) follow(v ssa.Value) {
 	if f.values[v] {
 		return
 	}
@@ -189,9 +189,9 @@ func (f *claimFlow) follow(v ssa.Value) {
 	}
 }
 
-// called records a call v is passed to: len or cap counts the claims, and any other call ends the function's hold on
-// them, a Release or a Bind among them.
-func (f *claimFlow) called(instr *ssa.Call, call *ssa.CallCommon, v ssa.Value) {
+// called records a call v is passed to: len or cap counts the holds, and any other call ends the function's hold on
+// them, a Release among them.
+func (f *holdFlow) called(instr *ssa.Call, call *ssa.CallCommon, v ssa.Value) {
 	if b, ok := call.Value.(*ssa.Builtin); ok && (b.Name() == "len" || b.Name() == "cap") {
 		f.length(instr)
 		return
@@ -199,8 +199,8 @@ func (f *claimFlow) called(instr *ssa.Call, call *ssa.CallCommon, v ssa.Value) {
 	f.ends[instr] = true
 }
 
-// length adds v to the values computed from how many claims there are, and follows its uses.
-func (f *claimFlow) length(v ssa.Value) {
+// length adds v to the values computed from how many holds there are, and follows its uses.
+func (f *holdFlow) length(v ssa.Value) {
 	if f.lengths[v] {
 		return
 	}
@@ -216,7 +216,7 @@ func (f *claimFlow) length(v ssa.Value) {
 		case *ssa.Phi, *ssa.Convert, *ssa.ChangeType:
 			f.length(r.(ssa.Value))
 		case *ssa.Slice:
-			// A slice of another slice as long as the claims, such as the candidates the claims replace.
+			// A slice of another slice as long as the holds, such as the candidates the holds replace.
 			if r.High == v {
 				f.sliced(r)
 			}
@@ -224,8 +224,8 @@ func (f *claimFlow) length(v ssa.Value) {
 	}
 }
 
-// sliced follows a slice as long as the claims: its length counts them.
-func (f *claimFlow) sliced(s ssa.Value) {
+// sliced follows a slice as long as the holds: its length counts them.
+func (f *holdFlow) sliced(s ssa.Value) {
 	refs := s.Referrers()
 	if refs == nil {
 		return
@@ -239,10 +239,10 @@ func (f *claimFlow) sliced(s ssa.Value) {
 	}
 }
 
-// compared records a comparison of the claims, or of how many there are: against nil or zero, it decides whether
+// compared records a comparison of the holds, or of how many there are: against nil or zero, it decides whether
 // there are none, and the branch it takes when there are none holds none; against anything else, it decides how many
 // to handle, as a loop over them does, and handles them.
-func (f *claimFlow) compared(op *ssa.BinOp, v ssa.Value) {
+func (f *holdFlow) compared(op *ssa.BinOp, v ssa.Value) {
 	other := op.Y
 	flipped := false
 	if op.Y == v {
@@ -311,8 +311,8 @@ func flip(op token.Token) token.Token {
 }
 
 // dropped returns whether a path from the call reaches a return, whose position it returns, or the call again, with
-// no instruction that ends the function's hold on the claims.
-func (f *claimFlow) dropped(call *ssa.Call) (bool, token.Pos) {
+// no instruction that ends the function's hold on the holds.
+func (f *holdFlow) dropped(call *ssa.Call) (bool, token.Pos) {
 	start := call.Block()
 	index := -1
 	for i, instr := range start.Instrs {
@@ -373,8 +373,8 @@ func returnPos(r *ssa.Return) token.Pos {
 	return returnsImplicitly
 }
 
-// endsIn returns whether an instruction of b ends the function's hold on the claims.
-func (f *claimFlow) endsIn(b *ssa.BasicBlock) bool {
+// endsIn returns whether an instruction of b ends the function's hold on the holds.
+func (f *holdFlow) endsIn(b *ssa.BasicBlock) bool {
 	for _, instr := range b.Instrs {
 		if f.ends[instr] {
 			return true

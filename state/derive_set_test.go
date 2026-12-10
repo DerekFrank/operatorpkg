@@ -61,7 +61,7 @@ func recountPools(sources map[string][]string, cpus map[string]int64, keys []str
 	return want
 }
 
-var _ = ginkgo.Describe("Derive keyed by a set", func() {
+var _ = ginkgo.Describe("DerivedField keyed by a set", func() {
 	ginkgo.It("should dispatch a key in both sets, one only in the old and one only in the new, committed once", func() {
 		nodeClaims := newNodeClaims()
 		s := NewStore[string, string, dispatchFields](WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolsOf, func(_ types.NamespacedName, e nodeClaimEntry) counted {

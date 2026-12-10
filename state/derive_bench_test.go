@@ -23,8 +23,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-// BenchmarkDeriveOneKey changes the contribution of one of 1000 sources to one key, Derive's hot path.
-func BenchmarkDeriveOneKey(b *testing.B) {
+// BenchmarkDerivedFieldOneKey changes the contribution of one of 1000 sources to one key, a DerivedField's hot path.
+func BenchmarkDerivedFieldOneKey(b *testing.B) {
 	nodeClaims, s, _ := newStores()
 	versions := make([]uint64, 1000)
 	for i := range versions {

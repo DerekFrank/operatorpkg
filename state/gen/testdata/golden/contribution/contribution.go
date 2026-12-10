@@ -1,4 +1,4 @@
-// Package contribution covers each kind of +state:contribution, shaped as Karpenter's hand-written contributions.
+// Package contribution covers each kind of +state:contribution, shaped as Karpenter's contributions.
 package contribution
 
 import (
@@ -112,8 +112,8 @@ type latestContribution struct {
 	requests  corev1.ResourceList
 }
 
-// Newest is a sample without a count, ordered by an integer and broken by a string.
-type Newest struct {
+// LatestRevision is a sample without a count, ordered by an integer and broken by a string.
+type LatestRevision struct {
 	Name     string
 	Revision int64
 }
@@ -144,10 +144,10 @@ type idCount struct {
 	ids int
 }
 
-// newestRevision samples the highest revision, without a count.
+// revisionSample samples the highest revision, without a count.
 //
-// +state:contribution=latest,into=Newest,by=revision,tiebreak=name
-type newestRevision struct {
+// +state:contribution=latest,into=LatestRevision,by=revision,tiebreak=name
+type revisionSample struct {
 	name     string
 	revision int64
 }

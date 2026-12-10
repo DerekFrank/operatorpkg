@@ -130,7 +130,7 @@ func newPools(opts ...StoreOption) *pools {
 
 // newStores returns an object store of NodeClaims, and a synthetic store of their usage of each NodePool derived from
 // it, built with opts too.
-func newStores(opts ...StoreOption) (*nodeClaimStore, *pools, *derivation[types.NamespacedName, string, string, poolFields, usage]) {
+func newStores(opts ...StoreOption) (*nodeClaimStore, *pools, *builtField[types.NamespacedName, string, string, poolFields, usage]) {
 	nodeClaims := newNodeClaims()
 	d := DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, usageOf, usageField)
 	s := newPools(append(opts, WithDerived(d))...)
@@ -138,7 +138,7 @@ func newStores(opts ...StoreOption) (*nodeClaimStore, *pools, *derivation[types.
 }
 
 // sourcesOf returns the keys of the sources that contribute to key, from the DerivedField's records.
-func sourcesOf[K1, K2 comparable, O2, D2, C any](d *derivation[K1, K2, O2, D2, C], key K2) []K1 {
+func sourcesOf[K1, K2 comparable, O2, D2, C any](d *builtField[K1, K2, O2, D2, C], key K2) []K1 {
 	d.to.lock()
 	defer d.to.unlock()
 	var sources []K1
@@ -181,7 +181,7 @@ func (c poolCPU) Equal(o poolCPU) bool { return c == o }
 
 var cpuField = FieldAt(0, "clusterFields.CPU", func(f *clusterFields) *int64 { return &f.CPU }, func(a, b int64) bool { return a == b })
 
-// counted counts its Update calls, those on the zero counted that remove a source apart, to check how Derive
+// counted counts its Update calls, those on the zero counted that remove a source apart, to check how a DerivedField
 // dispatches.
 type counted struct {
 	Name string
@@ -190,7 +190,7 @@ type counted struct {
 
 type dispatches struct{ Updates, Removes, CPU int64 }
 
-// dispatchFields holds the dispatches a Derive counts, the one field its counted contributions write.
+// dispatchFields holds the dispatches a DerivedField counts, the one field its counted contributions write.
 type dispatchFields struct{ dispatches }
 
 var dispatchesField = FieldAt(0, "dispatchFields.dispatches", func(f *dispatchFields) *dispatches { return &f.dispatches },
@@ -369,7 +369,7 @@ var _ = ginkgo.Describe("Store", func() {
 	})
 })
 
-var _ = ginkgo.Describe("Derive", func() {
+var _ = ginkgo.Describe("DerivedField", func() {
 	ginkgo.It("should move contributions between keys", func() {
 		nodeClaims, s, _ := newStores()
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
@@ -399,7 +399,7 @@ var _ = ginkgo.Describe("Derive", func() {
 		nodeClaims := newNodeClaims()
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		s := newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, usageOf, usageField)))
-		Expect(fields(s, "x")).To(cpuAndCount(2, 1), "x, want the NodeClaim the source held before Derive")
+		Expect(fields(s, "x")).To(cpuAndCount(2, 1), "x, want the NodeClaim the source held before the DerivedField")
 	})
 	ginkgo.It("should converge under concurrent changes", func() {
 		nodeClaims, s, _ := newStores()
@@ -478,12 +478,12 @@ var _ = ginkgo.Describe("Derive", func() {
 			Expect(ok).To(BeTrue())
 			d.Remove()
 		}
-		Expect(fields(s, "x")).To(cpuAndCount(0, 0), "x once the holds' Derives were removed")
+		Expect(fields(s, "x")).To(cpuAndCount(0, 0), "x once the holds' DerivedFields were removed")
 		s.s.mu.Lock()
 		defer s.s.mu.Unlock()
-		Expect(s.s.sources).To(HaveLen(1), "sources once ten Derives were built and removed, want only the one that stays")
+		Expect(s.s.sources).To(HaveLen(1), "sources once ten DerivedFields were built and removed, want only the one that stays")
 	})
-	// A source key deleted while the sweep of a store's Derive, as it's built, computes its contribution: the store
+	// A source key deleted while the sweep of a store's DerivedField, as it's built, computes its contribution: the store
 	// doesn't resurrect the deleted key from the sweep's stale read.
 	ginkgo.It("should drop a key deleted during its sweep", func() {
 		nodeClaims := newNodeClaims()
@@ -503,15 +503,15 @@ var _ = ginkgo.Describe("Derive", func() {
 })
 
 var _ = ginkgo.Describe("Close", func() {
-	ginkgo.It("should stop following the source, the Derives into the store and its timers, and leave its entries", func() {
+	ginkgo.It("should stop following the source, the DerivedFields into the store and its timers, and leave its entries", func() {
 		clk := clock.NewFakeClock(time.Now())
 		nodeClaims := objectStore[types.NamespacedName, *corev1.Node, struct{}](WithClock(clk))
 		df := DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, usageOf, usageField)
 		s := NewStore[string, string, poolFields](WithClock(clk), WithDerived(df))
-		derivation := df.in(s)
+		built := df.in(s)
 		hold := func() {
 			ginkgo.GinkgoHelper()
-			_, _, ok := derivation.Reserve(types.NamespacedName{Name: "h"}, []string{"x"}, func(usage, bool) usage { return usage{CPU: 1, Count: 1} },
+			_, _, ok := built.Reserve(types.NamespacedName{Name: "h"}, []string{"x"}, func(usage, bool) usage { return usage{CPU: 1, Count: 1} },
 				time.Minute, nil, func(string, Entry[string, poolFields]) bool { return true })
 			Expect(ok).To(BeTrue())
 		}
@@ -525,13 +525,13 @@ var _ = ginkgo.Describe("Close", func() {
 		put(nodeClaims, nodeClaim("b", "x", 2, "4"))
 		_, ok := nodeClaims.Get(types.NamespacedName{Name: "b"})
 		Expect(ok).To(BeFalse(), "followed its source once closed")
-		Expect(fields(s, "x")).To(cpuAndCount(3, 2), "want what the Derive and the hold counted when it closed")
+		Expect(fields(s, "x")).To(cpuAndCount(3, 2), "want what the DerivedField and the hold counted when it closed")
 		hold()
 		Expect(clk.HasWaiters()).To(BeFalse(), "armed a timer once closed")
 		nodeClaims.Close()
 		s.Close()
 	})
-	ginkgo.It("should drop every subscriber, so a Derive from it into another store stops updating", func() {
+	ginkgo.It("should drop every subscriber, so a DerivedField from it into another store stops updating", func() {
 		cpus := NewStore[string, int64, struct{}]()
 		s := newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(cpus.Reader), func(string, Entry[int64, struct{}]) string { return "x" },
 			func(_ string, e Entry[int64, struct{}]) Count { return Count(e.Object) },
