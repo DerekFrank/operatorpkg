@@ -291,7 +291,7 @@ func (s *labelSelector[K, O, D, F]) alt(i int) *labelAlt {
 }
 
 // labelAlt is one ORed alternative of a label selector: its requirements, ANDed, and their selector's String, which
-// Equal compares.
+// Equal compares with the selector's Empty, as labels.Nothing() and labels.Everything() share the String "".
 type labelAlt struct {
 	requirements labels.Requirements
 	selector     labels.Selector
@@ -423,7 +423,8 @@ func (s *labelSelector[K, O, D, F]) Equal(o GenericSelector[K]) bool {
 		return false
 	}
 	for i := range s.n {
-		if other.alt(i).text != s.alt(i).text {
+		a, b := other.alt(i), s.alt(i)
+		if a.text != b.text || a.selector.Empty() != b.selector.Empty() {
 			return false
 		}
 	}

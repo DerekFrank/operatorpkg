@@ -152,6 +152,17 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 		sources.Feed("ds", selecting{})
 		Expect([]int64{usageAt(targets, "a").CPU, usageAt(targets, "b").CPU}).To(Equal([]int64{0, 0}), "a source gone")
 	})
+	ginkgo.It("should not equal a label selector that selects nothing to one that selects everything", func() {
+		idx := LabelIndexOn[string, *corev1.Node, poolFields]()
+		matching := func(s labels.Selector) GenericSelector[string] {
+			return MatchingLabels(idx, Unfiltered[string, *corev1.Node, poolFields]{}, s)
+		}
+		nothing, everything := matching(labels.Nothing()), matching(labels.Everything())
+		Expect(nothing.Equal(everything)).To(BeFalse())
+		Expect(everything.Equal(nothing)).To(BeFalse())
+		Expect(nothing.Equal(matching(labels.Nothing()))).To(BeTrue())
+		Expect(everything.Equal(matching(labels.Everything()))).To(BeTrue())
+	})
 	ginkgo.It("should change a tiered selector's winner as a later tier appears, and back as it goes", func() {
 		sources := NewStore[string, selecting, struct{}]()
 		byID := IndexOn(func(_ string, e targetEntry) []string {
