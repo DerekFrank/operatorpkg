@@ -47,7 +47,9 @@ type provisional[K2 comparable, C any] struct {
 	// absence: any object that appears ends it.
 	uid   types.UID
 	bound bool
-	done  bool
+	// pinned is whether Set holds it, bound to the source as it was then, rather than Reserve.
+	pinned bool
+	done   bool
 }
 
 // counted returns the record the slot counts, and whether it counts one.
@@ -114,8 +116,8 @@ func (h *Hold) Release() {
 // that stop contributing before source counts, such as the nodes a disruption replaces, each credited once. One
 // refusal holds nothing, leaves a hold source had as it was, and returns the key that refused.
 //
-// A source whose real contribution already covers value is counted already, so Reserve holds nothing and succeeds,
-// with an empty Hold. A Reserve for a source that holds already replaces its hold, all or none, as one move of the
+// A source whose real contribution already covers value is counted already, and a Reserve of no keys holds on none, so
+// either holds nothing and succeeds, with an empty Hold, ending a hold source had. A Reserve for a source that holds already replaces its hold, all or none, as one move of the
 // field: a decision that narrows or redoes what it holds. One that holds what the hold holds, to the same keys, only
 // moves its expiry to ttl from now, and writes and notifies nothing.
 func (d *derivation[K1, K2, O2, D2, C]) Reserve(source K1, keys []K2, value func(real C, exists bool) C, ttl time.Duration,
@@ -137,7 +139,7 @@ func (d *derivation[K1, K2, O2, D2, C]) Reserve(source K1, keys []K2, value func
 // sees each key's entry with value counted in place of what source held, and one refusal holds nothing, leaves what
 // source held as it was, and returns the key that refused. A Set for a source that holds already replaces what it
 // holds, and one that holds what it holds, to the same keys, only moves its expiry to ttl from now, writing and
-// notifying nothing.
+// notifying nothing. A Set of no keys holds nothing, and ends what source held.
 func (d *derivation[K1, K2, O2, D2, C]) Set(source K1, keys []K2, value C, ttl time.Duration, admit func(key K2, e Entry[O2, D2]) bool) (K2, bool) {
 	store := d.to
 	expires := d.expiresAt(ttl)
@@ -221,8 +223,9 @@ func (d *derivation[K1, K2, O2, D2, C]) reserveLocked(source K1, keys []K2, valu
 	s := d.slots[source]
 	v := value(s.real.value, s.hasReal)
 	before, had := s.counted()
-	if s.hasReal && d.covers(s.real.value, v) {
-		// Counted already. A hold the source had is replaced with nothing: the field moves back to its real record.
+	if len(keys) == 0 || s.hasReal && d.covers(s.real.value, v) {
+		// Counted already, or held on no key, which is holding nothing. A hold the source had is replaced with nothing:
+		// the field moves back to its real record.
 		if s.held != nil {
 			d.endLocked(&s)
 			d.moveLocked(before, had, s.real, true)
@@ -258,13 +261,14 @@ func (d *derivation[K1, K2, O2, D2, C]) reserveLocked(source K1, keys []K2, valu
 			return nil, key, false
 		}
 	}
-	held := &provisional[K2, C]{record: next}
+	held := &provisional[K2, C]{record: next, pinned: pinned}
 	d.markMayHold(source)
 	held.uid, held.bound = d.uidOf(d.current(source))
 	held.bound = held.bound || pinned
 	same := s.held != nil && d.sameRecord(s.held.record, next)
-	if same {
-		// The hold holds this already, for the object it's bound to: only its expiry moves.
+	if same && s.held.pinned == pinned {
+		// The hold holds this already, bound as this write binds it, to the object it's bound to: only its expiry
+		// moves. A Set over what Reserve holds, or a Reserve over what Set holds, binds anew.
 		held.uid, held.bound = s.held.uid, s.held.bound
 	}
 	if s.held != nil {
@@ -335,7 +339,7 @@ func (d *derivation[K1, K2, O2, D2, C]) recordOf(keys []K2, v C) record[K2, C] {
 	case 1:
 		return record[K2, C]{key: keys[0], value: v}
 	default:
-		panic("Reserve of several keys against a Derive keyed by one")
+		panic("Reserve of several keys against a DerivedField keyed by one")
 	}
 }
 

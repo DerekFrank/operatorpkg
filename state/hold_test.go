@@ -63,7 +63,7 @@ func fitsHold(_ string, e Entry[string, poolFields]) bool {
 	return e.Derived.CPU <= holdLimit
 }
 
-// newHolds returns a store of NodeClaims, and a Derive of their launch usage onto a store of NodePools on clk, keyed by
+// newHolds returns a store of NodeClaims, and a DerivedField of their launch usage onto a store of NodePools on clk, keyed by
 // their NodePool label, which counts each expired hold in expired.
 func newHolds(clk *clocktesting.FakeClock, expired *atomic.Int32) (*nodeClaimStore, *pools, *derivation[types.NamespacedName, string, string, poolFields, launchUsage]) {
 	nodeClaims := newNodeClaims()
@@ -103,6 +103,40 @@ var _ = ginkgo.Describe("Hold", func() {
 		Expect(hold).To(BeNil())
 		Expect(refused).To(Equal("x"))
 		Expect(fields(s, "x")).To(cpuAndCount(40, 7))
+	})
+	ginkgo.It("should hold nothing for a Reserve or Set of no keys, leaving the source's real contribution counted", func() {
+		put(nodeClaims, nodeClaim("a", "x", 1, "0"))
+		Expect(fields(s, "x")).To(cpuAndCount(0, 1))
+		hold, _, ok := d.Reserve(key("a"), nil, cpu(4), 0, nil, fitsHold)
+		Expect(ok).To(BeTrue())
+		Expect(*hold).To(Equal(Hold{}), "held on no key")
+		Expect(fields(s, "x")).To(cpuAndCount(0, 1), "took the real contribution out")
+		_, ok = d.Set(key("a"), nil, launchUsage{usage: usage{CPU: 4, Count: 1}}, 0, fitsHold)
+		Expect(ok).To(BeTrue())
+		Expect(fields(s, "x")).To(cpuAndCount(0, 1), "took the real contribution out")
+		// A Reserve of no keys ends a hold the source had.
+		_, ok = reserve("a", 4)
+		Expect(ok).To(BeTrue())
+		Expect(fields(s, "x")).To(cpuAndCount(4, 1))
+		_, _, ok = d.Reserve(key("a"), nil, cpu(4), 0, nil, fitsHold)
+		Expect(ok).To(BeTrue())
+		Expect(fields(s, "x")).To(cpuAndCount(0, 1))
+	})
+	ginkgo.It("should end what Set holds once its absent source appears, though an equal Reserve held it first", func() {
+		_, ok := reserve("h", 4)
+		Expect(ok).To(BeTrue())
+		_, ok = d.Set(key("h"), []string{"x"}, launchUsage{usage: usage{CPU: 4, Count: 1}}, time.Minute, fitsHold)
+		Expect(ok).To(BeTrue())
+		put(nodeClaims, nodeClaim("h", "x", 1, "0"))
+		Expect(fields(s, "x")).To(cpuAndCount(0, 1), "what Set held passed to the object that appeared")
+	})
+	ginkgo.It("should bind a Reserve to the object that appears for its absent source, though an equal Set held it first", func() {
+		_, ok := d.Set(key("h"), []string{"x"}, launchUsage{usage: usage{CPU: 4, Count: 1}}, time.Minute, fitsHold)
+		Expect(ok).To(BeTrue())
+		_, ok = reserve("h", 4)
+		Expect(ok).To(BeTrue())
+		put(nodeClaims, nodeClaim("h", "x", 1, "0"))
+		Expect(fields(s, "x")).To(cpuAndCount(4, 1), "the Reserve ended when its object appeared, uncovered")
 	})
 	ginkgo.It("should hold all of a set of keys or none", func() {
 		nodeClaims = newNodeClaims()

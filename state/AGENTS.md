@@ -710,11 +710,15 @@ handoff happen under the target store's one lock.
   counts the capacity its hold held, computed from its own entry, before its
   status reports one.
 - **A source whose real record already covers `value`** is counted already, so
-  `Reserve` holds nothing and succeeds with an empty `Hold`.
+  `Reserve` holds nothing and succeeds with an empty `Hold`. So does a
+  `Reserve` or `Set` of no keys, which holds on none. Either ends a hold the
+  source had.
 - **A `Reserve` for a source that holds replaces its hold**, all or none, as
   one move of the field. One that holds what the hold holds, to the same keys,
   only moves its expiry, and writes and notifies nothing. The hold it replaced
-  is ended, so its stale `Release` does nothing.
+  is ended, so its stale `Release` does nothing. A `Set` over what `Reserve`
+  holds, or a `Reserve` over what `Set` holds, binds as its own write does,
+  whatever the two hold.
 - **Every hold ends**, at the first of: its source's real record covering it;
   `Release`, for a write that definitely failed (an ambiguous failure leaves it
   to expire); its TTL on the store's clock, a deadline in the store's expiry
