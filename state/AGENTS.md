@@ -41,8 +41,9 @@ only.
   (of a persistent `Map`), the index descriptors (`IndexOn`, `IndexOnSubset`,
   `OrderedIndexOn`, `LabelIndexOn`), the selectors (`GenericSelector`), the
   holds (`HoldableField`, `Holds`, `Hold`), the sources `Reader.Source`,
-  `Wake`, `Merge` and `Mapped`, and the helpers over a `List`: `Objects`,
-  `ObjectsWhere`, `Where`, `Keys` and `DerivedOf`.
+  `Wake`, `Merge` and `Mapped`, the startup gate (`Gate`, `WithGate`), and
+  the helpers over a `List`: `Objects`, `ObjectsWhere`, `Where`, `Keys` and
+  `DerivedOf`.
 - **`state/statetest`** checks a `Contribution`'s laws
   (`ExpectContribution`, `ExpectContributionWith`), holds `Objects`, fake
   informers a test fills in place of the API server's watches, under a real
@@ -879,23 +880,50 @@ controllerruntime.NewControllerManagedBy(m).
 
 ## Startup
 
-1. **The consumer builds its stores once,** with their indexes,
-   `DerivedField`s and handles, over the overlay client, whatever its feature
-   gates: a store a gate turns off is never started, holds nothing, and its
-   `DerivedField`s count nothing.
+1. **The consumer builds one `Gate` and its stores once,** with their
+   indexes, `DerivedField`s and handles, over the overlay client, whatever its
+   feature gates: a store a gate turns off is never started, holds nothing,
+   and its `DerivedField`s count nothing. Each object store is built
+   `WithGate(g)`, which makes it join the gate as it's built; a store built
+   with a `DerivedField` from one joins it too. The gate waits on them in the
+   order they were built, so there's no list of stores to keep.
 2. **It adds each object store to the manager, once,** as a runnable.
-3. **A controller's `Register`** declares its sources, each a store's `Source`
+3. **What fills the state from outside the stores' sources joins the gate
+   with a hook,** `g.Await(name, hydrated)` or `g.AwaitPending(name,
+   pending)`: a feed's first pass, such as a PVC driver feed's first List, or
+   a source that isn't an informer. The feeds are registered with
+   `g.RegisterHydrators`, which the gate doesn't hold, since it waits on them.
+4. **Every controller that reads the state is registered with
+   `g.Register`,** which holds each runnable's `Start` until the gate opens:
+   every store that joined is `Synced` and every hook is hydrated. Each
+   runnable keeps its leader-election group, and neither a controller nor a
+   hydrator warms up, since a warmup waits for sources that are stores, which
+   a standby never starts. There's one gate for every controller, which opens
+   once. Hydration is bounded by the manager's `CacheSyncTimeout`, as an
+   informer's sync is: the gate fails the manager, naming what it waits on,
+   once the state hasn't hydrated within it, so a replica that can't hydrate
+   fails its rollout. Meanwhile it logs `waiting-on` and `elapsed` whenever
+   what it waits on changes, and every 10s, and `stores-synced-after` once it
+   opens. `g.Hydrated()` is the one-way signal a metric reads.
+5. **A controller's `Register`** declares its sources, each a store's `Source`
    or a `Wake` of them, claims the `Holds` of each field it writes, building
    its handle over them, and passes its policy to any builder of the
    consumer's that needs one, which builds its field once: a second call
-   panics.
-4. **`WaitForSync` orders startup.** Each object store applies its source once
-   synced and marks itself synced, and each controller's workers wait on its
-   sources' `WaitForSync`, so none acts before the stores it wakes on are
-   synced. A store's sync is one-way and bounded by its first List, so gating
-   the start is enough.
-5. **The consumer closes its stores once the manager's `Start` returns.**
+   panics. Its workers also wait on its sources' `WaitForSync`, which the gate
+   has already met.
+6. **The consumer closes its stores once the manager's `Start` returns.**
    Every store stops following the overlay, and every expiry timer stops.
+
+```go
+g := state.NewGate()
+pods := state.NewObjectStore[types.NamespacedName, *corev1.Pod, PodFields](podSource, state.WithGate(g))
+nodes := state.NewObjectStore[string, *corev1.Node, NodeFields](nodeSource, state.WithGate(g), state.WithDerived(nodeUsage))
+g.Await("PVC drivers", pvcFeed.Listed)
+_ = m.Add(pods)
+_ = m.Add(nodes)
+_ = g.RegisterHydrators(ctx, m, pvcFeed)
+_ = g.Register(ctx, m, controllers...)
+```
 
 - **An unbounded condition is waited on in `Reconcile`, and woken on.** A
   condition that may never hold, such as "nothing is launching", is checked in
@@ -976,6 +1004,17 @@ function was passed or a struct field holds, or a local holding one.
   passed to, and it can't see that a refusal means nothing was granted: such a
   path releases what it was given all the same. Whether a read gates a
   `Reserve` whose `admit` doesn't check it again isn't checked.
+
+- `gateregister`: outside the state package and tests, a call of the
+  `Register(context.Context, manager.Manager) error` of operatorpkg's
+  `controller.Controller`, or of a type of a package that depends on the state
+  package, but in such a `Register` method itself, which passes on the
+  manager, and with it the gate, it was given: register a controller with
+  `Gate.Register`, and a hydrator with `Gate.RegisterHydrators`. It misses a
+  controller built and registered without a `Register` method, such as a
+  builder's `Complete` on the manager itself;
+- `gatedstore`: outside the state package and tests, a `NewObjectStore` call
+  whose options hold no `WithGate`, unless they're passed on with `...`.
 
 The rules that name a consumer's layout, such as where its stores may be built
 and who may write them, are the consumer's own lint.

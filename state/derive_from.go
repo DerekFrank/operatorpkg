@@ -254,6 +254,10 @@ func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contri
 	d.covers = func(real, held C) bool { return real.Covers(held) }
 	d.onExpire = cfg.expired
 	d.set = set
+	if g, ok := src.core().(gated); ok && to.s.inherited == nil {
+		// The target joins the gate its first source joined, if it joins none WithGate.
+		to.s.inherited = g.joined()
+	}
 	if src.core() == any(to.s) {
 		// A DerivedField from a store onto itself, such as a Node's repair matches onto its entry, is synced once its
 		// sweep is: the store reports its own feed's sync.

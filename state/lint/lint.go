@@ -42,6 +42,12 @@ limitations under the License.
 //     releases them, returns them, stores them on a field or passes them on, such as to a write that releases them if
 //     it definitely fails, before it returns or loops back to the Reserve*. The check is approximate; checkReservation
 //     says how.
+//   - gateregister: a controller that reads stores is registered only through a Gate, so that none starts before the
+//     state is hydrated: outside the state package and tests, nothing calls the Register(context.Context,
+//     manager.Manager) error of operatorpkg's controller.Controller, or of a type of a package that depends on the
+//     state package, but such a Register method itself, which passes on the manager, and the gate, it was given.
+//   - gatedstore: every object store joins a Gate: outside the state package and tests, a NewObjectStore's options
+//     hold a WithGate, or are passed on with ....
 //
 // An object a store holds is the Object of an entry a Get or List of a store, Reader or Index returned with
 // client.UnsafeDisableDeepCopy, of an entry a function was passed or a struct field holds, or a local holding one;
@@ -158,6 +164,8 @@ var rules = []rule{
 	{name: "derivedwrite", doc: "reports a write of an entry's Derived outside the state package", check: checkDerivedWrites},
 	{name: "heldwrite", doc: "reports a write through an object a store holds outside the state package", check: checkHeldWrites},
 	{name: "holds", doc: "reports a Reserve* whose holds a path drops", ssa: true, check: checkHolds},
+	{name: "gateregister", doc: "reports a controller that reads stores registered other than through a state.Gate", check: checkGateRegister},
+	{name: "gatedstore", doc: "reports an object store built without WithGate", check: checkGatedStores},
 }
 
 // Analyzers are the package's rules, an analyzer each.

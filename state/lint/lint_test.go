@@ -28,14 +28,16 @@ import (
 )
 
 // packages are the testdata packages: a controller that breaks and keeps each rule, one that reads a store through
-// another package's alias of it, a package that reads no stores, and the state package and a subpackage of it, which
-// the rules that exempt them don't report.
-var packages = []string{"controllers", "aliased", "plain", "github.com/awslabs/operatorpkg/state", "github.com/awslabs/operatorpkg/state/statetest"}
+// another package's alias of it, a package that reads no stores, one that registers controllers and builds object
+// stores through the gate and otherwise, and the state package and a subpackage of it, which the rules that exempt them
+// don't report.
+var packages = []string{"controllers", "aliased", "plain", "gated", "github.com/awslabs/operatorpkg/state", "github.com/awslabs/operatorpkg/state/statetest"}
 
 // TestRules checks each rule with a passing and a failing case: client writes and StatusConditions() of held objects,
 // MatchingFields in a store's List, RequeueAfter without a deadline or a poll, Contributions without a law test,
 // unbounded collections in a store's fields, stores built WithDerived read only as a source, keys and values that read
-// a store, Derived and held objects written, and holds a path drops.
+// a store, Derived and held objects written, holds a path drops, and controllers registered and object stores built
+// outside the gate.
 func TestRules(t *testing.T) {
 	analysistest.Run(t, analysistest.TestData(), lint.Analyzer, packages...)
 }

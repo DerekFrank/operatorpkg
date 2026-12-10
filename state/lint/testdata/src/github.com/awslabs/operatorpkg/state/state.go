@@ -22,8 +22,29 @@ import (
 	"iter"
 	"time"
 
+	"github.com/awslabs/operatorpkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
 )
+
+// Gate is the startup gate every controller that reads stores is registered through.
+type Gate struct{}
+
+func NewGate() *Gate { return &Gate{} }
+
+func WithGate(*Gate) StoreOption { return option{} }
+
+func (*Gate) Register(ctx context.Context, m manager.Manager, cs ...controller.Controller) error {
+	// The state package registers the controllers it's given.
+	for _, c := range cs {
+		_ = c.Register(ctx, m)
+	}
+	return nil
+}
+
+func (*Gate) RegisterHydrators(context.Context, manager.Manager, ...controller.Controller) error {
+	return nil
+}
 
 type Entry[O, D any] struct {
 	Object  O

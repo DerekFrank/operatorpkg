@@ -149,6 +149,10 @@ type core[K comparable, O, D any] struct {
 	writers map[int][]any
 	// holds are the slots of the fields a Holds holds on, under mu.
 	holds map[int]bool
+	// gate is the Gate the store joined as it was built, or nil, and inherited the gate of the first store a
+	// DerivedField into it is from that joined one, which it joins without WithGate. Both are written only as the store
+	// is built.
+	gate, inherited *Gate
 }
 
 // Reader reads a store: Get, List, Synced, and Source, the one way to follow it. A package that owns stores exports
@@ -172,7 +176,8 @@ func newCore[K comparable, O, D any](clk clock.WithDelayedExecution) *core[K, O,
 // something contributes to it, a DerivedField or a hold. An entry that exists only by its contributions holds the zero
 // O, so its reader reads its key. Its holds expire on the clock WithClock gives, or on the real clock;
 // Feed compares objects by WithEqual's func, or by reflect.DeepEqual. WithIndex and WithDerived build indexes and
-// DerivedFields into it as it's built. It takes no other option, and panics naming one that doesn't configure it, such
+// DerivedFields into it as it's built, and WithGate makes it join a Gate, as a DerivedField from a store that joined one
+// does. It takes no other option, and panics naming one that doesn't configure it, such
 // as another store's. An O that's a client.Object panics: an API object's store is an object store, and a NewStore
 // object never reaches a client write. Building in an index or a DerivedField panics as WithIndex, LabelIndexOn and
 // DerivedFieldOf say: one built into the store twice.
@@ -182,12 +187,15 @@ func NewStore[K comparable, O, D any](opts ...StoreOption) *Store[K, O, D] {
 	}
 	var clk clock.WithDelayedExecution = clock.RealClock{}
 	var equal func(a, b O) bool
+	var g *Gate
 	var b bindings[K, O, D]
 	for _, opt := range opts {
 		if b.add(opt) {
 			continue
 		}
 		switch o := opt.(type) {
+		case gateOption:
+			g = o.gate
 		case clockOption:
 			clk = o.clock
 		case equalOption[O]:
@@ -203,6 +211,7 @@ func NewStore[K comparable, O, D any](opts ...StoreOption) *Store[K, O, D] {
 	b.index(c)
 	s := &Store[K, O, D]{Reader[K, O, D]{c}}
 	b.derive(s)
+	joinGate(s, g)
 	return s
 }
 
