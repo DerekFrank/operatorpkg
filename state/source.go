@@ -156,6 +156,75 @@ func (w wakes) WaitForSync(ctx context.Context) error {
 	return nil
 }
 
+// Merge starts each of sources on the controller's queue, and is synced once each is, for a controller that wakes on
+// several stores' Sources and reconciles the key each request names, such as a Pod controller woken by its pods and by
+// their PVCs, mapped to the pods that mount them. A request enqueued by more than one source is reconciled once, as
+// the workqueue folds it. Unlike a Wake, it keeps each request, so a Wake can't fold it.
+func Merge(sources ...source.SyncingSource) source.SyncingSource { return merged(sources) }
+
+type merged []source.SyncingSource
+
+func (m merged) Start(ctx context.Context, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
+	for _, src := range m {
+		if err := src.Start(ctx, queue); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (m merged) WaitForSync(ctx context.Context) error {
+	for _, src := range m {
+		if err := src.WaitForSync(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Mapped starts src, such as a store's Source, on a queue that enqueues the requests to returns for each request src
+// enqueues, and is synced once src is, for a controller that wakes on another kind's store, such as a Pod controller
+// woken by a PVC's change, mapped to the pods that mount it. to runs on the goroutine that made the change, once the
+// store's lock is released, so it reads the stores as they are then, or later: a request for a key that's gone maps
+// only to what to finds without its entry. It's cheap and never blocks, and an empty result enqueues nothing. A Wake
+// can't fold it.
+func Mapped(src source.SyncingSource, to func(reconcile.Request) []reconcile.Request) source.SyncingSource {
+	return mapped{SyncingSource: src, to: to}
+}
+
+type mapped struct {
+	source.SyncingSource
+	to func(reconcile.Request) []reconcile.Request
+}
+
+func (m mapped) Start(ctx context.Context, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
+	return m.SyncingSource.Start(ctx, mappedQueue{TypedRateLimitingInterface: queue, to: m.to})
+}
+
+// mappedQueue is the controller's queue src enqueues on: each request src adds is added as the requests to maps it to.
+type mappedQueue struct {
+	workqueue.TypedRateLimitingInterface[reconcile.Request]
+	to func(reconcile.Request) []reconcile.Request
+}
+
+func (q mappedQueue) Add(r reconcile.Request) {
+	for _, req := range q.to(r) {
+		q.TypedRateLimitingInterface.Add(req)
+	}
+}
+
+func (q mappedQueue) AddAfter(r reconcile.Request, after time.Duration) {
+	for _, req := range q.to(r) {
+		q.TypedRateLimitingInterface.AddAfter(req, after)
+	}
+}
+
+func (q mappedQueue) AddRateLimited(r reconcile.Request) {
+	for _, req := range q.to(r) {
+		q.TypedRateLimitingInterface.AddRateLimited(req)
+	}
+}
+
 // Synced is a store, or anything else that reports whether it holds what its sources held when it started.
 type Synced interface {
 	Synced() bool

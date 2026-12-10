@@ -32,6 +32,20 @@ func (n Count) Equal(o Count) bool { return n == o }
 // contribution of its own.
 func (n Count) Covers(Count) bool { return n != 0 }
 
+// CountIf is the Count of a flag: one if it's set, and the zero Count otherwise. A contribution that counts flags keeps
+// them as bools and counts them as it writes, f.Terminating = CountIf(p.terminating).Update(f.Terminating,
+// CountIf(prev.terminating)), so it stays small.
+func CountIf(set bool) Count {
+	if set {
+		return 1
+	}
+	return 0
+}
+
+// CountOne is a DerivedField's contribution of one from each source, whatever its key and subset, such as each Node
+// into a cluster-wide count of Nodes: state.CountOne[string, state.Object[*corev1.Node]].
+func CountOne[K, T any](K, T) Count { return 1 }
+
 // Sum is a contribution of x to a float64 field that sums every source's, such as a pod's eviction cost to its Node's
 // disruption cost. The zero Sum contributes nothing.
 type Sum float64

@@ -40,8 +40,9 @@ only.
   `Versioned`), the shared contributions `Count`, `Sum`, `Value` and `Keyed`
   (of a persistent `Map`), the index descriptors (`IndexOn`, `IndexOnSubset`,
   `OrderedIndexOn`, `LabelIndexOn`), the selectors (`GenericSelector`), the
-  holds (`HoldableField`, `Holds`, `Hold`) and the sources `Reader.Source` and
-  `Wake`.
+  holds (`HoldableField`, `Holds`, `Hold`), the sources `Reader.Source`,
+  `Wake`, `Merge` and `Mapped`, and the helpers over a `List`: `Objects`,
+  `ObjectsWhere`, `Where`, `Keys` and `DerivedOf`.
 - **`state/statetest`** checks a `Contribution`'s laws
   (`ExpectContribution`, `ExpectContributionWith`), holds `Objects`, fake
   informers a test fills in place of the API server's watches, under a real
@@ -502,7 +503,9 @@ contribution's arithmetic is written and tested once:
 | `state.Keyed[K, V]` | `state.Map[K, V]`, one key per source | `f` with `Key` set to `Value` | `f` without `prev`'s key |
 
 - **A `Count` or a `Sum` counts into one field from many sources**, such as
-  each Node, a `state.Count(1)`, into a cluster-wide count.
+  each Node, a `state.Count(1)`, into a cluster-wide count: `state.CountOne`
+  is that contribution, of any key and subset, and `state.CountIf(flag)` is
+  the `Count` of a flag.
 - **A `Value` keeps the laws only while each key has at most one
   contributor.** It's for a join, such as a Node onto the entry of the object
   that owns it: a second source contributing to the same key overwrites the
@@ -786,6 +789,11 @@ for _, p := range pods.List(client.UnsafeDisableDeepCopy) { // the store's own o
   `Get` takes only `client.UnsafeDisableDeepCopy`. Any other option panics,
   naming it, including `client.MatchingFields`: matching a field is an
   [Index](#index)'s `List`.
+- **A `List` is collected with the helpers**, a Reader's or an Index's alike,
+  keeping its order and copy semantics: `Objects`, `ObjectsWhere(seq, keep)`,
+  `Where(seq, keep)`, the entries `keep` keeps, and `Keys`.
+  `DerivedOf(reader, key)` is a key's `Derived` fields, read without a copy,
+  whether or not its object has arrived.
 - **A read takes one lookup per store per object.** A value aggregated across
   objects is a derived field.
 - **Readers tolerate lag between stores.** An object and the fields derived
@@ -863,8 +871,11 @@ controllerruntime.NewControllerManagedBy(m).
   holds marks it `//statelint:poll <what it polls>`.
 - **A controller never subscribes**, since `Source` is the only way to follow
   a store. Work a change triggers runs in a controller that watches a source,
-  and a `Source` that must enqueue other keys than the store's starts the
-  store's `Source` on a queue that maps each request.
+  and a `Source` that must enqueue other keys than the store's is
+  `state.Mapped(src, to)`, which starts the store's `Source` on a queue that
+  maps each request to the requests `to` returns. `state.Merge(sources...)`
+  starts several sources on one queue, keeping each request, for a controller
+  woken by several stores. A `Wake` folds neither.
 
 ## Startup
 
