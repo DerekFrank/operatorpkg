@@ -177,7 +177,7 @@ func newCore[K comparable, O, D any](clk clock.WithDelayedExecution) *core[K, O,
 // O, so its reader reads its key. Its holds expire on the clock WithClock gives, or on the real clock;
 // Feed compares objects by WithEqual's func, or by reflect.DeepEqual. WithIndex and WithDerived build indexes and
 // DerivedFields into it as it's built, and WithGate makes it join a Gate, as a DerivedField from a store that joined one
-// does. It takes no other option, and panics naming one that doesn't configure it, such
+// does, named WithName. It takes no other option, and panics naming one that doesn't configure it, such
 // as another store's. An O that's a client.Object panics: an API object's store is an object store, and a NewStore
 // object never reaches a client write. Building in an index or a DerivedField panics as WithIndex, LabelIndexOn and
 // DerivedFieldOf say: one built into the store twice.
@@ -188,6 +188,7 @@ func NewStore[K comparable, O, D any](opts ...StoreOption) *Store[K, O, D] {
 	var clk clock.WithDelayedExecution = clock.RealClock{}
 	var equal func(a, b O) bool
 	var g *Gate
+	var name string
 	var b bindings[K, O, D]
 	for _, opt := range opts {
 		if b.add(opt) {
@@ -196,6 +197,8 @@ func NewStore[K comparable, O, D any](opts ...StoreOption) *Store[K, O, D] {
 		switch o := opt.(type) {
 		case gateOption:
 			g = o.gate
+		case nameOption:
+			name = o.name
 		case clockOption:
 			clk = o.clock
 		case equalOption[O]:
@@ -211,7 +214,7 @@ func NewStore[K comparable, O, D any](opts ...StoreOption) *Store[K, O, D] {
 	b.index(c)
 	s := &Store[K, O, D]{Reader[K, O, D]{c}}
 	b.derive(s)
-	joinGate(s, g)
+	joinGate(s, g, name)
 	return s
 }
 

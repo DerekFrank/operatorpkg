@@ -203,6 +203,20 @@ var _ = ginkgo.Describe("Gate", func() {
 		g.mu.Unlock()
 		Expect(names).To(Equal([]string{"Pod", "Node"}))
 	})
+	ginkgo.It("should name a store WithName, whether it joined WithGate or by a DerivedField", func() {
+		pods := objectStoreOf[types.NamespacedName, *corev1.Pod, struct{}](statetest.NewUnsyncedObjects(), WithGate(g), WithName("Workload"))
+		count := DerivedFieldOf[string, *corev1.Node](EntrySubset(pods.Reader), func(_ types.NamespacedName, e Entry[*corev1.Pod, struct{}]) string {
+			return e.Object.Spec.NodeName
+		}, func(types.NamespacedName, Entry[*corev1.Pod, struct{}]) Count { return 1 }, nodePodsFields.Pods)
+		objectStoreOf[string, *corev1.Node, nodePods](statetest.NewObjects(), WithDerived(count), WithName("Host"))
+		NewStore[string, int, struct{}](WithGate(g), WithName("Count"))
+		g.mu.Lock()
+		names := lo.Map(g.checks, func(c gateCheck, _ int) string { return c.name })
+		g.mu.Unlock()
+		Expect(names).To(Equal([]string{"Workload", "Host", "Count"}))
+		name, _ := g.Pending()
+		Expect(name).To(Equal("Workload"))
+	})
 	ginkgo.It("should start no controller until a hook says it's hydrated", func() {
 		nodeStore(statetest.NewObjects(), g)
 		listed := atomic.Bool{}

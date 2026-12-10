@@ -31,7 +31,7 @@ import (
 	"github.com/awslabs/operatorpkg/state/overlay"
 )
 
-// StoreOption configures a store as it's built: WithClock, WithIndex, WithDerived, WithGate, WithEqual for a store from
+// StoreOption configures a store as it's built: WithClock, WithIndex, WithDerived, WithGate, WithName, WithEqual for a store from
 // NewStore, and WithFilter for an object store. An option is type-checked when the store is built: one of another store's types,
 // or one the store doesn't take, panics naming it.
 type StoreOption interface{ storeOption() }
@@ -170,6 +170,7 @@ func NewObjectStore[K comparable, S client.Object, D any](from *overlay.Source, 
 	in := func(S) bool { return true }
 	var clk clock.WithDelayedExecution = clock.RealClock{}
 	var g *Gate
+	var name string
 	var b bindings[K, S, D]
 	for _, opt := range opts {
 		if b.add(opt) {
@@ -178,6 +179,8 @@ func NewObjectStore[K comparable, S client.Object, D any](from *overlay.Source, 
 		switch o := opt.(type) {
 		case gateOption:
 			g = o.gate
+		case nameOption:
+			name = o.name
 		case filterOption[S]:
 			in = o.in
 		case clockOption:
@@ -192,7 +195,7 @@ func NewObjectStore[K comparable, S client.Object, D any](from *overlay.Source, 
 	b.index(c)
 	s := &Store[K, S, D]{Reader[K, S, D]{c}}
 	b.derive(s)
-	joinGate(s, g)
+	joinGate(s, g, name)
 	if from == nil {
 		n.swept.Store(true)
 		return s

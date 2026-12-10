@@ -886,7 +886,9 @@ controllerruntime.NewControllerManagedBy(m).
    and its `DerivedField`s count nothing. Each object store is built
    `WithGate(g)`, which makes it join the gate as it's built; a store built
    with a `DerivedField` from one joins it too. The gate waits on them in the
-   order they were built, so there's no list of stores to keep.
+   order they were built, so there's no list of stores to keep. It names a
+   store after its type, or `WithName(kind)` for a type that doesn't say its
+   kind, such as an interface or a type named `Object`.
 2. **It adds each object store to the manager, once,** as a runnable.
 3. **What fills the state from outside the stores' sources joins the gate
    with a hook,** `g.Await(name, hydrated)` or `g.AwaitPending(name,

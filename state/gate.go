@@ -105,6 +105,16 @@ func WithGate(g *Gate) StoreOption {
 	return gateOption{gate: g}
 }
 
+type nameOption struct{ name string }
+
+func (nameOption) storeOption() {}
+
+// WithName names the store name in the gate it joins, which logs and fails with the name while it waits on the store:
+// the store's Kind, for a store whose Go type doesn't say it, such as an object store of an interface its kinds
+// implement, or a NewStore store of a type named Object. A store built without it is named after its type (see
+// storeName).
+func WithName(name string) StoreOption { return nameOption{name: name} }
+
 // Await makes g wait until hydrated returns true, for what fills the state from outside the stores' sources, such as a
 // feed's first pass, or a source that isn't an informer: name is what g logs while it waits, and fails with once the
 // CacheSyncTimeout passes. hydrated is called from the gate's poll, every 50ms until the gate opens, so it's cheap and
@@ -324,8 +334,8 @@ type gated interface{ joined() *Gate }
 func (c *core[K, O, D]) joined() *Gate { return c.gate }
 
 // joinGate makes the store s, built of opts' gate, or else the gate of a store a DerivedField into it is from, join
-// that gate, if there's one.
-func joinGate[K comparable, O, D any](s *Store[K, O, D], explicit *Gate) {
+// that gate, if there's one, as name, or else as storeName names it.
+func joinGate[K comparable, O, D any](s *Store[K, O, D], explicit *Gate, name string) {
 	c := s.s
 	g := explicit
 	if g == nil {
@@ -335,7 +345,10 @@ func joinGate[K comparable, O, D any](s *Store[K, O, D], explicit *Gate) {
 		return
 	}
 	c.gate = g
-	g.joinStore(storeName[K, O, D](), s.Synced)
+	if name == "" {
+		name = storeName[K, O, D]()
+	}
+	g.joinStore(name, s.Synced)
 }
 
 // storeName names a store of K, O and D for the gate's log: its object's type, without a pointer, or, for a store of
