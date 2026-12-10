@@ -101,7 +101,9 @@ func TestErrors(t *testing.T) {
 }
 
 // TestDeterministic generates every golden package at once, twice, and the second time with each generated file
-// replaced by one that doesn't compile, which the generator ignores: the output depends only on the source.
+// replaced by one that doesn't compile, which the generator ignores: the output depends only on the source, and is
+// each package's golden file, which a run of the package alone generates, though crossb reads crossa's generated
+// Equals, which in a run of both crossa's file doesn't declare.
 func TestDeterministic(t *testing.T) {
 	var patterns []string
 	for _, dir := range dirs(t, "testdata/golden") {
@@ -115,6 +117,9 @@ func TestDeterministic(t *testing.T) {
 		original, err := os.ReadFile(f.Path)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if !bytes.Equal(f.Content, original) {
+			t.Errorf("%s differs between a run of every golden package and its golden file\n--- got\n%s", f.Path, f.Content)
 		}
 		t.Cleanup(func() { _ = os.WriteFile(f.Path, original, 0o644) })
 		stale := []byte("package " + filepath.Base(filepath.Dir(f.Path)) + "\n\nvar Fields = undefined\n\nfunc (a All) Equal() {}\n")
@@ -133,6 +138,40 @@ func TestDeterministic(t *testing.T) {
 		if first[i].Path != second[i].Path || !bytes.Equal(first[i].Content, second[i].Content) {
 			t.Errorf("%s differs between runs", first[i].Path)
 		}
+	}
+}
+
+// TestDependencyWithoutFile generates crossb alone, a dependency of which, crossa, has its Equals and contribution
+// generated: with crossa's generated file missing, and then stale, crossb's file is still its golden file, as it reads
+// crossa's markers, not its generated file.
+func TestDependencyWithoutFile(t *testing.T) {
+	path := filepath.Join("testdata/golden/crossa", gen.DefaultOutputFile)
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.WriteFile(path, original, 0o644) })
+	want, err := os.ReadFile(filepath.Join("testdata/golden/crossb", gen.DefaultOutputFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name  string
+		write func() error
+	}{
+		{"missing", func() error { return os.Remove(path) }},
+		{"stale", func() error {
+			return os.WriteFile(path, []byte("package crossa\n\nfunc (a Limits) Equal() {}\n"), 0o644)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if err := c.write(); err != nil {
+				t.Fatal(err)
+			}
+			if got := generate(t, "testdata/golden/crossb"); !bytes.Equal(got, want) {
+				t.Errorf("crossb differs from its golden file with crossa's generated file %s\n--- got\n%s", c.name, got)
+			}
+		})
 	}
 }
 

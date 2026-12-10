@@ -593,8 +593,17 @@ with no request behind them.
 `state/cmd/state-gen` runs `gen.Generate` on the packages it's given and writes
 `zz_generated.state.go` in each, from the `+state:` markers in type doc
 comments (and `+state:holds` on a field). Its bytes depend only on the
-package's source, so a verify step can diff a rerun. `state/gen/testdata/golden`
-shows each marker; `state/gen/testdata/errors` each error.
+package's source and its dependencies', so a verify step can diff a rerun.
+`state/gen/testdata/golden` shows each marker; `state/gen/testdata/errors` each
+error.
+
+- **A run reads another package's markers, never its generated file.** A field
+  of a type marked in another package, `+state:equal`, `+state:subset` or
+  `+state:contribution`, compares by its generated `Equal`, and a held field of
+  one's `+state:contribution` into itself is its own `Contribution`, whether
+  that package is in the same run or a dependency whose generated file is
+  missing or stale. So one run of many packages writes what a run of each
+  writes, in any order.
 
 - **`+state:equal`** on a struct generates its `Equal`, field by field,
   cheapest comparisons first: `==` for comparable fields, a field's own

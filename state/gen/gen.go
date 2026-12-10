@@ -3,7 +3,7 @@
 // +state:equal compares, a held field's a HoldableField (+state:derived, +state:holds); the SubsetSpec of a struct that
 // copies paths out of an entry (+state:subset); and a contribution's Update, Equal and Covers, of a standard kind
 // (+state:contribution). It loads packages with go/packages and writes one file per package, zz_generated.state.go by
-// default, whose bytes depend only on the package's source, so that verify can diff a rerun.
+// default, whose bytes depend only on the package's source and its dependencies', so that verify can diff a rerun.
 package gen
 
 import (
@@ -82,16 +82,35 @@ func (e Errors) Error() string {
 
 // Generate loads the packages patterns name and returns the generated file of each, by package path. It returns
 // Errors if a marker or a type it marks is wrong, and then no files.
+//
+// A package's output depends on its source and its dependencies' source, never on which packages a run is given nor
+// on whether any generated file exists yet: a type of another package marked to have a generated Equal (+state:equal,
+// +state:subset or +state:contribution), as a field's type, compares by its Equal, and one marked
+// +state:contribution into itself is its own Contribution, as a held field's type, whether that package is in the run,
+// whose generated file the run ignores, or a dependency whose generated file is missing or stale.
 func Generate(cfg Config, patterns ...string) ([]File, error) {
 	cfg = cfg.withDefaults()
 	pkgs, err := load(cfg, patterns)
 	if err != nil {
 		return nil, err
 	}
+	shared := &program{equal: map[*types.TypeName]bool{}, selfContributions: map[*types.TypeName]bool{}}
+	gens := make([]*pkgGen, len(pkgs))
+	for i, pkg := range pkgs {
+		gens[i] = newPkgGen(cfg, pkg, shared)
+	}
+	// The marked types of each package, and of each marked dependency outside the run, whose errors are its own run's
+	// to report, decide the program's generated Equals, then its contributions, before any package's output.
+	prepared := append(slices.Clone(gens), markedDeps(cfg, pkgs, shared)...)
+	for _, g := range prepared {
+		g.markEqual()
+	}
+	for _, g := range prepared {
+		g.resolveContributions()
+	}
 	var files []File
 	var errs Errors
-	for _, pkg := range pkgs {
-		g := newPkgGen(cfg, pkg)
+	for _, g := range gens {
 		content := g.generate()
 		slices.SortStableFunc(g.errs, func(a, b Error) int {
 			if c := strings.Compare(a.Pos.Filename, b.Pos.Filename); c != 0 {
@@ -109,10 +128,11 @@ func Generate(cfg Config, patterns ...string) ([]File, error) {
 }
 
 // load loads the packages, parsing each without its generated file, which may be stale, so that the source alone
-// decides the output. The generated file's declarations are then missing, so type errors, such as a reference to Fields,
-// are expected; a field whose type didn't check is reported where it's read. A dependency keeps its generated file,
-// whose Equals the package's may call. The packages are type-checked from source, dependencies included, since the
-// export data of a package that doesn't compile without its generated file can't be built.
+// decides the output. The generated file's declarations are then missing, so type errors, such as a reference to
+// Fields, are expected; a field whose type didn't check is reported where it's read. A dependency keeps its generated
+// file, whose methods the package's may call, though Generate reads what a marked type generates from its markers, not
+// that file. The packages are type-checked from source, dependencies included, with their comments, since the export
+// data of a package that doesn't compile without its generated file can't be built.
 func load(cfg Config, patterns []string) ([]*packages.Package, error) {
 	roots, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedFiles, Dir: cfg.Dir}, patterns...)
 	if err != nil {
@@ -160,29 +180,36 @@ func load(cfg Config, patterns []string) ([]*packages.Package, error) {
 	return pkgs, nil
 }
 
+// program is what a run knows of the types of every package it generates, and of the marked dependencies outside it,
+// whose generated methods may not be declared while the packages load.
+type program struct {
+	// equal are the types that have a generated Equal.
+	equal map[*types.TypeName]bool
+	// selfContributions are the types whose generated contribution folds into themselves, which a field held on may
+	// be.
+	selfContributions map[*types.TypeName]bool
+}
+
 // pkgGen generates one package's file.
 type pkgGen struct {
+	*program
 	cfg     Config
 	pkg     *packages.Package
 	dir     string
 	imports *imports
 	errs    Errors
-	// equal are the package's types that have a generated Equal, which isn't declared while the package loads.
-	equal map[*types.TypeName]bool
+	// marked are the package's marked types, in source order.
+	marked []*marked
 	// declared are the names the generated file declares, so far, and where the source asked for them.
 	declared map[string]token.Pos
-	// selfContributions are the package's types whose generated contribution folds into themselves, which a field held
-	// on may be, whose methods aren't declared while the package loads.
-	selfContributions map[*types.TypeName]bool
 	// helpers are the helper functions the generated code calls, by name, written once at the end of the file.
 	helpers map[string]string
 	// typeErr is the package's first type error, which explains a field of an invalid type.
 	typeErr string
 }
 
-func newPkgGen(cfg Config, pkg *packages.Package) *pkgGen {
-	g := &pkgGen{cfg: cfg, pkg: pkg, equal: map[*types.TypeName]bool{}, declared: map[string]token.Pos{},
-		selfContributions: map[*types.TypeName]bool{}, helpers: map[string]string{}}
+func newPkgGen(cfg Config, pkg *packages.Package, p *program) *pkgGen {
+	g := &pkgGen{program: p, cfg: cfg, pkg: pkg, declared: map[string]token.Pos{}, helpers: map[string]string{}}
 	g.dir = filepath.Dir(pkg.GoFiles[0])
 	g.imports = newImports(pkg, cfg.OutputFile)
 	for _, e := range pkg.Errors {
@@ -213,24 +240,69 @@ func (g *pkgGen) declare(name string, pos token.Pos) bool {
 	return true
 }
 
-// generate returns the package's generated file, or nil if it has no markers or has errors.
-func (g *pkgGen) generate() []byte {
-	marked := g.markers()
-	if len(marked) == 0 {
-		return nil
+// markedDeps returns a pkgGen of each dependency of pkgs, not itself one of them, with a +state: marker in its source,
+// so that its marked types count as what they generate whether or not its generated file exists.
+func markedDeps(cfg Config, pkgs []*packages.Package, p *program) []*pkgGen {
+	inRun := map[*packages.Package]bool{}
+	for _, pkg := range pkgs {
+		inRun[pkg] = true
 	}
-	for _, m := range marked {
+	var deps []*packages.Package
+	packages.Visit(pkgs, nil, func(pkg *packages.Package) {
+		if !inRun[pkg] && len(pkg.GoFiles) > 0 && pkg.Types != nil && pkg.TypesInfo != nil && hasMarker(pkg) {
+			deps = append(deps, pkg)
+		}
+	})
+	slices.SortFunc(deps, func(a, b *packages.Package) int { return strings.Compare(a.PkgPath, b.PkgPath) })
+	gens := make([]*pkgGen, len(deps))
+	for i, pkg := range deps {
+		gens[i] = newPkgGen(cfg, pkg, p)
+	}
+	return gens
+}
+
+// hasMarker reports whether a comment of pkg's source is a +state: marker.
+func hasMarker(pkg *packages.Package) bool {
+	for _, f := range pkg.Syntax {
+		for _, cg := range f.Comments {
+			for _, c := range cg.List {
+				if _, ok := markerText(c); ok {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// markEqual finds the package's marked types and records those whose Equal the generated file declares.
+func (g *pkgGen) markEqual() {
+	g.marked = g.markers()
+	for _, m := range g.marked {
 		if m.hasEqual() {
 			g.equal[m.obj] = true
 		}
 	}
-	for _, m := range marked {
+}
+
+// resolveContributions resolves each marked contribution, recording those that fold into themselves.
+func (g *pkgGen) resolveContributions() {
+	for _, m := range g.marked {
 		if m.contribution != nil {
 			m.contrib = g.contributionOf(m)
 			if m.contrib != nil && types.Identical(m.contrib.into, m.obj.Type()) {
 				g.selfContributions[m.obj] = true
 			}
 		}
+	}
+}
+
+// generate returns the package's generated file, or nil if it has no markers or has errors. markEqual and
+// resolveContributions have run on it, and on every package of the run.
+func (g *pkgGen) generate() []byte {
+	marked := g.marked
+	if len(marked) == 0 {
+		return nil
 	}
 	kinds := g.derivedKinds(marked)
 	var body bytes.Buffer
