@@ -92,7 +92,6 @@ func (c *Controller) Derive() {
 	_ = c.wakes.Source(nil)
 	_ = c.wakes.Source(state.SubsetOf(c.wakes.Reader, func(string, state.Entry[string, Counts]) int { return 0 }))
 	_ = c.wakes.Synced()
-	_ = state.Requires(c.wakes, selfDerived)
 	c.wakes.Close()
 	_ = selfDerived.Source(nil)
 }

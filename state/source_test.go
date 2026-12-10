@@ -29,6 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/workqueue"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	"github.com/awslabs/operatorpkg/state/statetest"
 )
@@ -155,7 +156,8 @@ var _ = ginkgo.Describe("Wake", func() {
 		Expect(drain(queue)).To(Equal([]string{""}))
 	})
 	ginkgo.It("should panic on a source that isn't a store's or a Wake", func() {
-		Expect(func() { Wake(nil, Requires()) }).To(PanicWith(ContainSubstring("isn't a store's Source or a Wake")))
+		var notWaker struct{ source.SyncingSource }
+		Expect(func() { Wake(nil, notWaker) }).To(PanicWith(ContainSubstring("isn't a store's Source or a Wake")))
 	})
 	ginkgo.It("should fold every change into one request", func() {
 		ctx, cancel := context.WithCancel(ctx)

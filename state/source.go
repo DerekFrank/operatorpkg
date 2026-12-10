@@ -156,6 +156,11 @@ func (w wakes) WaitForSync(ctx context.Context) error {
 	return nil
 }
 
+// Synced is a store, or anything else that reports whether it holds what its sources held when it started.
+type Synced interface {
+	Synced() bool
+}
+
 // waitForSync returns once every store is synced, polling each 10ms, or ctx's error once it's done.
 func waitForSync(ctx context.Context, stores ...Synced) error {
 	ticker := time.NewTicker(10 * time.Millisecond)

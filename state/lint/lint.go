@@ -108,9 +108,6 @@ const derivedOption = "WithDerived"
 // subsetBuilders are the functions that make a Subset of the store they're passed, which a Source of it takes.
 var subsetBuilders = []string{"SubsetOf", "EntrySubset", "ObjectSubset"}
 
-// syncGates are the functions that read only whether the stores they're passed are synced.
-var syncGates = []string{"Requires"}
-
 // readerField is a Store's embedded Reader, through which a use of the store reads it.
 const readerField = "Reader"
 
@@ -329,9 +326,9 @@ func lineHas(pass *analysis.Pass, pos token.Pos, directive string) bool {
 
 // checkWakeFilters reports, outside tests, a store a NewStore or NewObjectStore call builds with a WithDerived among
 // its options, assigned to a variable or field the package declares, that is read only as a source: every use of it is
-// a Source, Synced or Close call, the store of a Subset a Source call is passed, a store Requires is passed, or an
-// assignment. Any other use reads it: a Get or List, an Index's List of it, a HoldableField's Holds of it, which holds
-// read and write, or passing it anywhere else.
+// a Source, Synced or Close call, the store of a Subset a Source call is passed, or an assignment. Any other use reads
+// it: a Get or List, an Index's List of it, a HoldableField's Holds of it, which holds read and write, or passing it
+// anywhere else.
 func checkWakeFilters(c *checker) {
 	pass := c.pass
 	targets := map[types.Object]*ast.CallExpr{}
@@ -460,9 +457,6 @@ func readOnlyUse(pass *analysis.Pass, ident *ast.Ident, stack []ast.Node) bool {
 	case *ast.CallExpr:
 		if parent.Fun == use {
 			return false
-		}
-		if stateFunc(pass, parent, syncGates...) {
-			return true
 		}
 		// A Subset of the store a Source of it is passed.
 		return stateFunc(pass, parent, subsetBuilders...) && i > 1 && sourceArg(pass, parent, stack[i-2])

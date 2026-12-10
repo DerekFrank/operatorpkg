@@ -41,12 +41,6 @@ func (Reader[K, O, D]) List(...client.ListOption) iter.Seq2[K, Entry[O, D]] {
 	return func(func(K, Entry[O, D]) bool) {}
 }
 
-// Synced is a store, or anything that reports whether it's synced.
-type Synced interface{ Synced() bool }
-
-// Requires holds a controller until every store is synced.
-func Requires(...Synced) any { return nil }
-
 // Index is a package-level description of an index, which a store's reads take.
 type Index[K comparable, O, D any, V comparable] struct{}
 
