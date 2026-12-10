@@ -96,6 +96,8 @@ type slot[O, D any] struct {
 // core is a store's state, shared by its Reader and its Store.
 type core[K comparable, O, D any] struct {
 	slots cmap[K, slot[O, D]] // written under mu, read without it
+	// none is the slot load returns for a key without one, which every caller only reads.
+	none slot[O, D]
 
 	mu sync.Mutex
 	// refs counts each key's contributions, holds among them, under mu.
@@ -129,6 +131,9 @@ type core[K comparable, O, D any] struct {
 	// only the indexes some selector registers on, so that one that moves an entry under an index no selector reads, such
 	// as a pod binding to a Node, touches nothing.
 	watched map[any]int
+	// touched holds the Terms of each write being stored, under mu: a write nested in another's stores its own after
+	// the outer write's, and drops them once it's stored, so that a write's Terms take no allocation of their own.
+	touched []Term
 	// equal is whether Feed's object equals the one held, which Feed then doesn't set: WithEqual's, or
 	// reflect.DeepEqual.
 	equal func(a, b O) bool
@@ -384,7 +389,7 @@ func (c *core[K, O, D]) unlock() {
 func (c *core[K, O, D]) load(key K) (*slot[O, D], bool) {
 	sl, ok := c.slots.Load(key)
 	if !ok {
-		return &slot[O, D]{}, false
+		return &c.none, false
 	}
 	return sl, true
 }
@@ -436,7 +441,11 @@ func (c *core[K, O, D]) objectLocked(key K, obj O, ok bool) {
 func (c *core[K, O, D]) storeLocked(key K, cur, next *slot[O, D]) {
 	var touched []Term
 	if cur.exists || next.exists {
-		touched = c.indexLocked(key, cur, next)
+		// The Terms go on c.touched, past those of the writes this one is nested in, which it leaves as they were.
+		base := len(c.touched)
+		c.indexLocked(key, cur, next)
+		touched = c.touched[base:len(c.touched):len(c.touched)]
+		defer func() { clear(c.touched[base:]); c.touched = c.touched[:base] }()
 	}
 	// The selector DerivedFields re-resolve the sources on the Terms the write touched once it's stored, in the same
 	// commit, so that what they contribute to key lands on the slot stored, and is notified after the write: a write

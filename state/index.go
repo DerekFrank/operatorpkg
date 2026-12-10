@@ -221,28 +221,26 @@ func (x *indexState[K, O, D, V]) lookup(v V) keySet[K] {
 	return keySet[K]{}
 }
 
-// indexLocked moves key in each index to the values of next, the slot about to be stored under it from cur, and returns
-// the Terms the move touched, for the store's selector DerivedFields: none while it has none, and none of an index none
-// of them registers on.
-func (c *core[K, O, D]) indexLocked(key K, cur, next *slot[O, D]) []Term {
+// indexLocked moves key in each index to the values of next, the slot about to be stored under it from cur, and
+// appends to c.touched the Terms the move touched, for the store's selector DerivedFields: none while it has none, and
+// none of an index none of them registers on.
+func (c *core[K, O, D]) indexLocked(key K, cur, next *slot[O, D]) {
 	if len(c.listeners) == 0 || len(c.watched) == 0 {
 		for _, x := range c.indexes {
 			x.updateLocked(key, next, nil)
 		}
-		return nil
+		return
 	}
-	var touched []Term
 	if cur.exists != next.exists && c.watched[c] > 0 {
-		touched = append(touched, Term{Index: c, Value: key})
+		c.touched = append(c.touched, Term{Index: c, Value: key})
 	}
 	for _, x := range c.indexes {
 		if c.watched[x.descriptor()] > 0 {
-			x.updateLocked(key, next, &touched)
+			x.updateLocked(key, next, &c.touched)
 		} else {
 			x.updateLocked(key, next, nil)
 		}
 	}
-	return touched
 }
 
 // updateLocked moves key from the values it's indexed under to next's: none if next's entry doesn't exist.

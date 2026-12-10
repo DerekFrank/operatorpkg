@@ -28,6 +28,8 @@ import (
 	toolscache "k8s.io/client-go/tools/cache"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/awslabs/operatorpkg/state/internal/objkey"
 )
 
 type overlay struct {
@@ -46,7 +48,7 @@ type overlay struct {
 
 	cached func(types.NamespacedName) bool
 	// lookup reads the informer's own object, without the tombstones; nil without an informer store.
-	lookup func(types.NamespacedName) (client.Object, bool)
+	lookup func(objkey.Name) (client.Object, bool)
 	// tombstones are the UIDs of the objects the client deleted, a *tombstone by key, which reads hide while the
 	// informer's store still holds them.
 	tombstones sync.Map
@@ -235,13 +237,17 @@ func (o *overlay) bury(obj client.Object) {
 // prune drops each UID of the key's tombstone the informer's store no longer holds, and the tombstone once it buries
 // none. The informer's store holds one object per key, so a tombstone keeps at most its UID once pruned.
 func (o *overlay) prune(key types.NamespacedName) {
+	var k objkey.Name
 	for {
 		v, ok := o.tombstones.Load(key)
 		if !ok {
 			return
 		}
 		t := v.(*tombstone)
-		cached, inCache := o.lookupCache(key)
+		if k.Key == "" {
+			k = objkey.Of(key)
+		}
+		cached, inCache := o.lookupCache(k)
 		var kept []types.UID
 		if inCache && t.has(cached.GetUID()) {
 			kept = []types.UID{cached.GetUID()}
@@ -263,7 +269,7 @@ func (o *overlay) prune(key types.NamespacedName) {
 // buried returns whether the overlay holds a tombstone.
 func (o *overlay) buried() bool { return o.buriedN.Load() > 0 }
 
-func (o *overlay) lookupCache(key types.NamespacedName) (client.Object, bool) {
+func (o *overlay) lookupCache(key objkey.Name) (client.Object, bool) {
 	if o.lookup == nil {
 		return nil, false
 	}
@@ -312,7 +318,7 @@ func (o *overlay) hiddenSince(buried map[types.NamespacedName]*tombstone, obj cl
 }
 
 // cachedVisible returns the informer's object under key, unless the client deleted it.
-func (o *overlay) cachedVisible(key types.NamespacedName) (client.Object, bool) {
+func (o *overlay) cachedVisible(key objkey.Name) (client.Object, bool) {
 	obj, ok := o.lookupCache(key)
 	if !ok || o.hidden(obj) {
 		return nil, false
@@ -322,9 +328,9 @@ func (o *overlay) cachedVisible(key types.NamespacedName) (client.Object, bool) 
 
 // newestOf returns the newest version of the object under key the overlay knows, without copying it: the client's own
 // write when it's newer than the informer's, or the informer's, unless the client deleted it.
-func (o *overlay) newestOf(key types.NamespacedName) (client.Object, bool) {
+func (o *overlay) newestOf(key objkey.Name) (client.Object, bool) {
 	cached, inCache := o.cachedVisible(key)
-	e, ok := o.get(key)
+	e, ok := o.get(key.NamespacedName)
 	switch {
 	case ok && inCache && e.newerThan(cached), ok && !inCache && e.created:
 		return e.obj, true
