@@ -4,27 +4,8 @@ import (
 	"github.com/awslabs/operatorpkg/state"
 )
 
-// usageField returns the address of one field.
-func usageField(c *Counts) *Usage { return &c.Usage }
-
-// wholeField returns its parameter, the whole Derived.
-func wholeField(c *Counts) *Counts { return c }
-
-// deriveFields derives one field per DerivedField, and reports each field func that returns its parameter.
-func deriveFields(fleets *Fleets) {
-	source := state.EntrySubset(fleets.Reader)
-	key := func(string, FleetEntry) string { return "" }
-	state.DerivedFieldOf[string, struct{}](source, key, nil, func(c *Counts) *int { return &c.Active })
-	state.DerivedFieldOf[string, struct{}](source, key, nil, func(c *Counts) *map[string]int { return &c.Usage.Resources })
-	state.DerivedFieldOf[string, struct{}](source, key, nil, usageField)
-	state.DerivedFieldOf[string, struct{}](source, key, nil, func(c *Counts) *Counts { return c }) // want `the field func of state.DerivedFieldOf returns its parameter, the whole Derived`
-	state.DerivedFieldOf[string, struct{}](source, key, nil, wholeField)                           // want `the field func of state.DerivedFieldOf returns its parameter, the whole Derived`
-	whole := func(c *Counts) *Counts { return c }
-	state.DerivedFieldOf[string, struct{}](source, key, nil, whole) // want `the field func of state.DerivedFieldOf returns its parameter, the whole Derived`
-	subset := func(string, state.Entry[struct{}, Counts]) int { return 0 }
-	state.DeriveFromSelf(subset, nil, nil, usageField)
-	state.DeriveFromSelf(subset, nil, nil, wholeField) // want `the field func of state.DeriveFromSelf returns its parameter, the whole Derived`
-}
+// usageField is the handle of Counts' Usage.
+var usageField state.Field[Counts, Usage]
 
 // otherByName is an index of the other store.
 var otherByName = state.IndexOn(func(string, state.Entry[int, struct{}]) []string { return nil })

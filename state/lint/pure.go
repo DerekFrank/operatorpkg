@@ -19,6 +19,8 @@ package lint
 import (
 	"go/ast"
 	"go/types"
+
+	"golang.org/x/tools/go/analysis"
 )
 
 // checkPureValues reports a builder's key or value func, DerivedFieldOf's or DeriveFromSelf's key or contribution, that
@@ -41,7 +43,7 @@ func checkPureValues(c *checker) {
 			if i < 0 || len(call.Args) <= i {
 				continue
 			}
-			_, body := fieldFunc(pass, call.Args[i], stack)
+			_, body := funcOf(pass, call.Args[i], stack)
 			if body == nil {
 				continue
 			}
@@ -62,4 +64,79 @@ func checkPureValues(c *checker) {
 		}
 		return true
 	})
+}
+
+// funcOf resolves a func argument to its literal's or declaration's type and body, or nil.
+func funcOf(pass *analysis.Pass, arg ast.Expr, stack []ast.Node) (*ast.FuncType, *ast.BlockStmt) {
+	switch arg := ast.Unparen(arg).(type) {
+	case *ast.FuncLit:
+		return arg.Type, arg.Body
+	case *ast.Ident:
+		switch obj := pass.TypesInfo.Uses[arg].(type) {
+		case *types.Func:
+			if decl := funcDecl(pass, obj); decl != nil && decl.Body != nil {
+				return decl.Type, decl.Body
+			}
+		case *types.Var:
+			if lit := assignedFuncLit(pass, obj, stack); lit != nil {
+				return lit.Type, lit.Body
+			}
+		}
+	}
+	return nil, nil
+}
+
+// funcDecl returns the declaration of fn among the package's files.
+func funcDecl(pass *analysis.Pass, fn *types.Func) *ast.FuncDecl {
+	for _, f := range pass.Files {
+		for _, d := range f.Decls {
+			if decl, ok := d.(*ast.FuncDecl); ok && pass.TypesInfo.Defs[decl.Name] == fn {
+				return decl
+			}
+		}
+	}
+	return nil
+}
+
+// assignedFuncLit returns the func literal a local variable is assigned in the function enclosing the call, or nil if
+// it's assigned anything else, or more than once.
+func assignedFuncLit(pass *analysis.Pass, v *types.Var, stack []ast.Node) *ast.FuncLit {
+	scope := enclosingFunc(stack)
+	if scope == nil {
+		return nil
+	}
+	var lit *ast.FuncLit
+	assigned := 0
+	assign := func(id *ast.Ident, rhs ast.Expr) {
+		if pass.TypesInfo.Defs[id] != v && pass.TypesInfo.Uses[id] != v {
+			return
+		}
+		assigned++
+		lit, _ = ast.Unparen(rhs).(*ast.FuncLit)
+	}
+	ast.Inspect(scope, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			if len(n.Rhs) != len(n.Lhs) {
+				return true
+			}
+			for i, lhs := range n.Lhs {
+				if id, ok := lhs.(*ast.Ident); ok {
+					assign(id, n.Rhs[i])
+				}
+			}
+		case *ast.ValueSpec:
+			if len(n.Values) != len(n.Names) {
+				return true
+			}
+			for i, id := range n.Names {
+				assign(id, n.Values[i])
+			}
+		}
+		return true
+	})
+	if assigned != 1 {
+		return nil
+	}
+	return lit
 }

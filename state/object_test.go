@@ -419,7 +419,7 @@ var _ = ginkgo.Describe("ObjectStore sweep", func() {
 				}
 				return 1
 			},
-			func(f *poolFields) *int { return &f.Reserved })))
+			poolHandles.Reserved)))
 		ginkgo.DeferCleanup(pools.Close)
 		ginkgo.DeferCleanup(func() { close(release) })
 

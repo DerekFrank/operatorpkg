@@ -30,8 +30,6 @@ limitations under the License.
 //   - bounded: a map or slice field of a store's Derived fields says what bounds it with a // bounded: comment.
 //   - wakefilter: a store built WithDerived has a reader besides a source: waking a controller on part of an entry is
 //     Source's job.
-//   - fieldfunc: a DerivedField's field func returns the address of one field of the Derived it's given (&d.X), never
-//     its parameter, the whole Derived, in tests too: one DerivedField writes one field.
 //   - purederive: a DerivedField's key and value read no store's entries, outside tests: nothing recomputes them on
 //     another store's change, so a DerivedField of that store carries what they need onto the source's own entry.
 //   - derivedwrite: only DerivedFields write Derived: outside the state package, tests included, nothing assigns an
@@ -84,15 +82,13 @@ type builderArgs struct {
 	store bool
 	// key and value are the DerivedField's key and contribution funcs, which purederive checks read no store.
 	key, value int
-	// field is the DerivedField's field func, which fieldfunc checks returns one field.
-	field int
 }
 
 // none is a builder that takes no argument the rules read.
-var none = builderArgs{key: -1, value: -1, field: -1}
+var none = builderArgs{key: -1, value: -1}
 
 // storeBuilder is a builder of a store from options.
-var storeBuilder = builderArgs{store: true, key: -1, value: -1, field: -1}
+var storeBuilder = builderArgs{store: true, key: -1, value: -1}
 
 // builders are the state package's builders, by name.
 var builders = map[string]builderArgs{
@@ -101,9 +97,9 @@ var builders = map[string]builderArgs{
 	// NewStore(opts...)
 	"NewStore": storeBuilder,
 	// DerivedFieldOf(source, key, contribution, field, opts...)
-	"DerivedFieldOf": {key: 1, value: 2, field: 3},
+	"DerivedFieldOf": {key: 1, value: 2},
 	// DeriveFromSelf(subset, key, contribution, field, opts...)
-	"DeriveFromSelf": {key: 1, value: 2, field: 3},
+	"DeriveFromSelf": {key: 1, value: 2},
 }
 
 // derivedOption is the store option that builds a DerivedField into the store it's passed to.
@@ -161,7 +157,6 @@ var rules = []rule{
 	{name: "contributiontest", doc: "reports a Contribution without a statetest.ExpectContribution test in its package", check: checkContributions},
 	{name: "bounded", doc: "reports a map or slice field of a store's Derived fields without a // bounded: comment", check: checkBounded},
 	{name: "wakefilter", doc: "reports a store built WithDerived that is read only as a source", check: checkWakeFilters},
-	{name: "fieldfunc", doc: "reports a DerivedField's field func that returns the whole Derived rather than one field", check: checkFieldFuncs},
 	{name: "purederive", doc: "reports a DerivedField's key or value func that reads a store", check: checkPureValues},
 	{name: "derivedwrite", doc: "reports a write of an entry's Derived outside the state package", check: checkDerivedWrites},
 	{name: "heldwrite", doc: "reports a write through an object a store holds outside the state package", check: checkHeldWrites},

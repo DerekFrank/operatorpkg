@@ -59,7 +59,7 @@ var poolHandles = struct {
 	Claims   Field[poolFields, int]
 	Backoff  HoldableField[string, string, string, poolFields, backoff]
 }{
-	Usage:    FieldAt(0, "poolFields.poolUsage", usageField, func(a, b poolUsage) bool { return a == b }),
+	Usage:    FieldAt(0, "poolFields.poolUsage", func(f *poolFields) *poolUsage { return &f.poolUsage }, func(a, b poolUsage) bool { return a == b }),
 	Reserved: FieldAt(1, "poolFields.Reserved", func(f *poolFields) *int { return &f.Reserved }, func(a, b int) bool { return a == b }),
 	Claims:   FieldAt(2, "poolFields.Claims", func(f *poolFields) *int { return &f.Claims }, func(a, b int) bool { return a == b }),
 	Backoff:  HoldableFieldAt[string, string, string](3, "poolFields.Backoff", func(f *poolFields) *backoff { return &f.Backoff }),
@@ -91,7 +91,8 @@ func (usage) Covers(usage) bool { return false }
 func (u usage) Equal(o usage) bool { return u == o }
 
 // usageField is the field of a NodePool's fields its NodeClaims' usage contributes to.
-func usageField(f *poolFields) *poolUsage { return &f.poolUsage }
+// usageField is the handle of each NodePool's usage.
+var usageField = poolHandles.Usage
 
 type (
 	nodeClaimEntry = Entry[*corev1.Node, struct{}]
@@ -178,7 +179,7 @@ func (poolCPU) Covers(poolCPU) bool { return false }
 
 func (c poolCPU) Equal(o poolCPU) bool { return c == o }
 
-func cpuField(f *clusterFields) *int64 { return &f.CPU }
+var cpuField = FieldAt(0, "clusterFields.CPU", func(f *clusterFields) *int64 { return &f.CPU }, func(a, b int64) bool { return a == b })
 
 // counted counts its Update calls, those on the zero counted that remove a source apart, to check how Derive
 // dispatches.
@@ -192,7 +193,8 @@ type dispatches struct{ Updates, Removes, CPU int64 }
 // dispatchFields holds the dispatches a Derive counts, the one field its counted contributions write.
 type dispatchFields struct{ dispatches }
 
-func dispatchesField(f *dispatchFields) *dispatches { return &f.dispatches }
+var dispatchesField = FieldAt(0, "dispatchFields.dispatches", func(f *dispatchFields) *dispatches { return &f.dispatches },
+	func(a, b dispatches) bool { return a == b })
 
 func (c counted) Update(f dispatches, prev counted) dispatches {
 	if c.Name == "" {
@@ -236,7 +238,7 @@ var _ = ginkgo.Describe("Join", func() {
 type linked struct{ Node string }
 
 // linkedField is the field a Node contributes its name to.
-func linkedField(f *linked) *string { return &f.Node }
+var linkedField = FieldAt(0, "linked.Node", func(f *linked) *string { return &f.Node }, func(a, b string) bool { return a == b })
 
 var _ = ginkgo.Describe("Store", func() {
 	ginkgo.It("should drop a key once nothing contributes", func() {
@@ -532,7 +534,7 @@ var _ = ginkgo.Describe("Close", func() {
 		cpus := NewStore[string, int64, struct{}]()
 		s := newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(cpus.Reader), func(string, Entry[int64, struct{}]) string { return "x" },
 			func(_ string, e Entry[int64, struct{}]) Count { return Count(e.Object) },
-			func(f *poolFields) *int { return &f.Claims })))
+			poolHandles.Claims)))
 		var notes int
 		note := func(Change[string, int64, struct{}]) { notes++ }
 		cpus.subscribe(note)

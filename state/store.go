@@ -168,7 +168,7 @@ func newCore[K comparable, O, D any](clk clock.WithDelayedExecution) *core[K, O,
 // DerivedFields into it as it's built. It takes no other option, and panics naming one that doesn't configure it, such
 // as another store's. An O that's a client.Object panics: an API object's store is an object store, and a NewStore
 // object never reaches a client write. Building in an index or a DerivedField panics as WithIndex, LabelIndexOn and
-// DerivedFieldOf say: one built into the store twice, or a field func that doesn't return a top-level field.
+// DerivedFieldOf say: one built into the store twice.
 func NewStore[K comparable, O, D any](opts ...StoreOption) *Store[K, O, D] {
 	if t := reflect.TypeFor[O](); t.Implements(reflect.TypeFor[client.Object]()) {
 		panic(fmt.Sprintf("NewStore of %s, a client.Object: an API object's store is an object store", t))

@@ -65,7 +65,8 @@ type Controller struct {
 	holds *state.Holds[string, string, string, Counts, int]
 }
 
-func active(c *Counts) *int { return &c.Active }
+// active is the handle of Counts' Active.
+var active state.Field[Counts, int]
 
 // activeHolds is the holdable field active writes.
 var activeHolds state.HoldableField[string, string, string, Counts, int]

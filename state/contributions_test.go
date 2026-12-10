@@ -54,9 +54,9 @@ var _ = ginkgo.Describe("Contributions", func() {
 	ginkgo.It("should write only the field its Derive names", func() {
 		nodeClaims := newNodeClaims()
 		s := newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, func(types.NamespacedName, nodeClaimEntry) Count { return 1 },
-			func(f *poolFields) *int { return &f.Claims })),
+			poolHandles.Claims)),
 			WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, func(k types.NamespacedName, e nodeClaimEntry) Count { return Count(usageOf(k, e).CPU) },
-				func(f *poolFields) *int { return &f.Reserved })))
+				poolHandles.Reserved)))
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		put(nodeClaims, nodeClaim("b", "x", 1, "4"))
 		Expect(fields(s, "x")).To(Equal(poolFields{Claims: 2, Reserved: 6}))

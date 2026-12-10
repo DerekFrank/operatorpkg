@@ -224,11 +224,12 @@ use it.
 `state.DerivedFieldOf[K2, O2](source, key, contribution, field, opts...)`
 returns a `*DerivedField` that keeps one field of a store's `Derived` fields up
 to date from the subsets of another store's entries: each source entry
-contributes `contribution(k, t)`, of its subset `t`, to the field `field`
-points to in the `Derived` fields of each key `key(k, t)` returns in the store
+contributes `contribution(k, t)`, of its subset `t`, to `field` in the
+`Derived` fields of each key `key(k, t)` returns in the store
 `state.WithDerived(df)` builds it into. `K2` and `O2`, that store's key and
-object types, are named, as Go can't infer them. `field` is a `func(*D) *F`:
-`func(d *NodeDerived) *int { return &d.Pods }`. `source` is the part of the
+object types, are named, as Go can't infer them. `field` is the field's
+generated handle, a `state.Field` or a `state.HoldableField` (a
+`state.FieldHandle[D, F]`): `Fields.Pods`. `source` is the part of the
 source entry the key and contribution read (see [Subsets](#subsets)):
 `state.ObjectSubset(store)` for the object alone, a `SubsetOf` or a
 `SubsetSpec`'s `In` for less, and `state.EntrySubset(store)` for the whole
@@ -236,9 +237,9 @@ entry. `state.DeriveFromSelf(subset, key, contribution, field, opts...)` is the
 same of the store it's built into, of what its `subset`, a `func(K, Entry) T`,
 picks out of its entries. `opts` is `OnExpire`.
 
-**One field per `DerivedField`.** `field` returns the address of one top-level
-field of the `Derived` fields it's given, never the fields themselves nor a
-field nested in another: each field has its own `DerivedField`, so each
+**One field per `DerivedField`.** `field` names one top-level field of the
+`Derived` fields, never the fields themselves nor a field nested in another,
+as a handle can only: each field has its own `DerivedField`, so each
 recomputes, compares and ends holds on its own, and one that reads only the
 object is of `state.ObjectSubset` though another field of the same source
 isn't. A single cluster-wide value is a named field of a synthetic entry's
@@ -322,7 +323,7 @@ volumes := state.DerivedFieldOf[string, *corev1.Node](pods,
 		}
 		return u
 	},
-	usageField)
+	Fields.Usage)
 nodes := state.NewObjectStore[string, *corev1.Node, NodeDerived](from, state.WithDerived(volumes))
 ```
 
@@ -410,10 +411,9 @@ store, so the version is exact.
 - **A field's version moves exactly when a commit changes it.** A contribution
   `Equal` to the one before writes nothing, so it moves nothing; a commit that
   writes a field moves it only if the field's `FieldAt` `equal` says it
-  changed, or on every write for a field without one. A write of the entry's
-  object, or of its other fields, leaves it. A field func that returns a nested
-  or promoted field panics as it registers: a field that needs a version is
-  top-level.
+  changed. A write of the entry's object, or of its other fields, leaves it. A
+  `FieldAt` of a nested or promoted field panics: a field that needs a version
+  is top-level.
 - **A version never repeats within its store**, even across the entry going
   and coming back: the store's one counter gives each object it applies, and
   each field a commit changes, the next. A field no commit has changed reads
@@ -421,8 +421,10 @@ store, so the version is exact.
 - **A field is named by a package-level handle**, a `state.Field[D, F]`:
   `FieldAt(slot, name, ptr, equal)`, which state-gen emits in a
   `+state:derived` struct's `Fields`, `equal` from the `+state:equal` rules
-  rather than reflection, or `FieldOf(ptr)`, with no `equal`. It has `Slot`,
-  `Name` and `Get(*D)`; `state.Get(field, e)` reads it from an entry.
+  rather than reflection. It's the one way to name a field: a `DerivedFieldOf`
+  or `DeriveFromSelf` takes it, and a held field's `HoldableField` embeds one.
+  It has `Slot`, `Name` and `Get(*D)`; `state.Get(field, e)` reads it from an
+  entry.
 - **Read a version with `state.VersionOf(e, field)`**, and a held field's with
   `state.VersionOf(e, held.Field)`. A read allocates nothing. A Subset that
   reads a `Derived` field reads it as a `state.Versioned[F]{Version, Value}`,
@@ -431,9 +433,7 @@ store, so the version is exact.
 - **The versions live beside `Derived`, in the entry**, an unexported slice
   indexed by each field's slot, shared and never changed as `Derived` is, so a
   read of one is an index, and a commit that changes one copies the slice. A
-  slot is per `Derived` type, not per store: a generated handle supplies it;
-  until one does, a field takes the next slot of its type the first time a
-  `DerivedField` or a `FieldOf` names it.
+  slot is per `Derived` type, not per store: its handle supplies it.
 
 ### GenericSelector
 
@@ -893,15 +893,12 @@ function was passed or a struct field holds, or a local holding one.
   variable or field of the package, read only as a source (`Source`, `Synced`,
   `Close`, a Subset a `Source` takes): wake on the source store's narrowed
   `Source` instead;
-- `fieldfunc`: a `DerivedFieldOf`'s or `DeriveFromSelf`'s `field` that returns
-  its parameter, the whole `Derived`, rather than the address of one field
-  (`&d.X`), in tests too: a func literal, a function the package declares, or a
-  variable defined as one;
 - `purederive`: outside tests, a `DerivedFieldOf`'s or `DeriveFromSelf`'s `key`
   or contribution that calls `Get`, `List` or `Keys` of a store, `Reader` or
   `Index`: nothing recomputes it when that store changes, so a `DerivedField`
   from the store carries what it needs onto the source's own entry. It resolves
-  the funcs as `fieldfunc` does, and doesn't follow calls out of them;
+  a func literal, a function the package declares, or a variable defined as
+  one, and doesn't follow calls out of them;
 - `derivedwrite`: outside the state package, tests included, an assignment to
   an entry's `Derived` or a part of it (`e.Derived`, `e.Derived.X`,
   `p.Derived.X` through a pointer to the entry, or through a local defined as
@@ -958,7 +955,7 @@ and who may write them, are the consumer's own lint.
    with `source=<KeyType>` for holds of another store's sources) for
    state-gen, make each field's `DerivedFieldOf` or `DeriveFromSelf` on its
    own, of the subset its key and contribution read, naming the field it writes
-   (`&d.X`), build it in with `WithDerived`, and check a contribution type's
+   by its handle (`Fields.X`), build it in with `WithDerived`, and check a contribution type's
    laws with `statetest`.
 5. Read it through its store's `Reader`.
 

@@ -117,18 +117,30 @@ func EntrySubset[K comparable, O, D any](Reader[K, O, D]) *Subset[K, O, D, Entry
 // DerivedField keeps a field of the entries of the store WithDerived builds it into up to date.
 type DerivedField[K1, K2 comparable, O2, D2 any] struct{}
 
+// Field is a handle on one field of a Derived type.
+type Field[D, F any] struct{}
+
+// FieldHandle is a Field or a HoldableField.
+type FieldHandle[D, F any] interface {
+	field() Field[D, F]
+}
+
+func (f Field[D, F]) field() Field[D, F] { return f }
+
 // DerivedFieldOf(source, key, contribution, field, opts...).
-func DerivedFieldOf[K2 comparable, O2 any, K1 comparable, O1, D1, T, D2, F any](source *Subset[K1, O1, D1, T], key, contribution any, field func(*D2) *F, opts ...any) *DerivedField[K1, K2, O2, D2] {
+func DerivedFieldOf[K2 comparable, O2 any, K1 comparable, O1, D1, T, D2, F any](source *Subset[K1, O1, D1, T], key, contribution any, field FieldHandle[D2, F], opts ...any) *DerivedField[K1, K2, O2, D2] {
 	return &DerivedField[K1, K2, O2, D2]{}
 }
 
 // DeriveFromSelf(subset, key, contribution, field, opts...).
-func DeriveFromSelf[K comparable, O, D, T, F any](subset func(K, Entry[O, D]) T, key, contribution any, field func(*D) *F, opts ...any) *DerivedField[K, K, O, D] {
+func DeriveFromSelf[K comparable, O, D, T, F any](subset func(K, Entry[O, D]) T, key, contribution any, field FieldHandle[D, F], opts ...any) *DerivedField[K, K, O, D] {
 	return &DerivedField[K, K, O, D]{}
 }
 
 // HoldableField is a field of a store's Derived holds can be made on.
-type HoldableField[KS, K comparable, O, D, F any] struct{}
+type HoldableField[KS, K comparable, O, D, F any] struct {
+	Field[D, F]
+}
 
 func (HoldableField[KS, K, O, D, F]) Holds(*Store[K, O, D]) *Holds[KS, K, O, D, F] {
 	return &Holds[KS, K, O, D, F]{}

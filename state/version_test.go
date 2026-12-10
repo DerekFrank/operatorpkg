@@ -123,39 +123,42 @@ var _ = ginkgo.Describe("Field versions", func() {
 		nodeClaims, s, _ := newStores()
 		put(nodeClaims, nodeClaim("a", "x", 1, "1"))
 		same := func(a, b poolUsage) bool { return a == b }
-		usage := FieldAt(usageVersion.Slot(), "poolUsage", usageField, same)
+		ptr := func(f *poolFields) *poolUsage { return &f.poolUsage }
+		usage := FieldAt(usageVersion.Slot(), "poolUsage", ptr, same)
 		Expect(usage.Name()).To(Equal("poolUsage"))
 		e, _ := s.Get("x")
 		Expect(usage.Get(&e.Derived)).To(Equal(poolUsage{CPU: 1, Count: 1}))
 		Expect(VersionedOf(usage, e)).To(Equal(Versioned[poolUsage]{Version: VersionOf(e, usageVersion), Value: e.Derived.poolUsage}))
 		Expect(Get(usage, e)).To(Equal(poolUsage{CPU: 1, Count: 1}))
-		Expect(func() { FieldAt(usageVersion.Slot()+1, "poolUsage", usageField, same) }).To(Panic(), "a field at another slot")
+		Expect(func() { FieldAt(usageVersion.Slot()+1, "poolUsage", ptr, same) }).To(Panic(), "a field at another slot")
 		Expect(func() {
 			FieldAt(usageVersion.Slot(), "Reserved", func(f *poolFields) *int { return &f.Reserved }, func(a, b int) bool { return a == b })
 		}).To(Panic(), "a slot of another field")
 	})
-	ginkgo.It("should give one field one slot, however many funcs name it, and each top-level field of a type its own", func() {
-		Expect(FieldOf(func(f *poolFields) *int { return &f.Reserved }).Slot()).To(Equal(reservedVersion.Slot()))
-		Expect(FieldOf(func(f *poolFields) *backoff { return &f.Backoff }).slot).NotTo(Equal(reservedVersion.slot))
-	})
 	ginkgo.It("should panic on a field that isn't a top-level field of its Derived", func() {
-		Expect(func() { FieldOf(func(f *poolFields) *int { return &f.Count }) }).
+		same := func(a, b int) bool { return a == b }
+		Expect(func() { FieldAt(4, "poolFields.Count", func(f *poolFields) *int { return &f.Count }, same) }).
 			To(PanicWith(ContainSubstring("isn't one of its top-level fields")), "a promoted field")
-		Expect(func() { FieldOf(func(f *poolFields) *poolFields { return f }) }).
-			To(PanicWith(ContainSubstring("isn't one of its top-level fields")), "the whole Derived of a struct")
+		Expect(func() {
+			FieldAt(4, "poolFields", func(f *poolFields) *poolFields { return f }, func(a, b poolFields) bool { return a == b })
+		}).To(PanicWith(ContainSubstring("isn't one of its top-level fields")), "the whole Derived of a struct")
 		Expect(func() {
 			FieldAt(0, "nested.CPU", func(f *nestedFields) *int64 { return &f.Usage.CPU }, func(a, b int64) bool { return a == b })
 		}).To(PanicWith(ContainSubstring("isn't one of its top-level fields")), "a field nested in a struct field")
-		Expect(func() { FieldOf(func(f *int) *int { return f }) }).NotTo(Panic(), "the whole Derived of a type that isn't a struct")
+		Expect(func() { FieldAt(0, "int", func(f *int) *int { return f }, same) }).NotTo(Panic(), "the whole Derived of a type that isn't a struct")
 	})
 	ginkgo.It("should compare a field with the equal FieldAt gives it", func() {
 		parity := FieldAt(0, "nested.Parity", func(f *nestedFields) *int { return &f.Parity }, func(a, b int) bool { return a%2 == b%2 })
-		f := newRegisteredField(func(f *nestedFields) *int { return &f.Parity })
+		f := newRegisteredField(parity)
 		Expect(f.slot).To(Equal(parity.Slot()))
 		Expect(f.changed(&nestedFields{Parity: 1}, &nestedFields{Parity: 3})).To(BeFalse(), "equal by the FieldAt's equal")
 		Expect(f.changed(&nestedFields{Parity: 1}, &nestedFields{Parity: 2})).To(BeTrue())
-		other := newRegisteredField(func(f *nestedFields) *poolUsage { return &f.Usage })
-		Expect(other.changed(&nestedFields{}, &nestedFields{})).To(BeTrue(), "a field no FieldAt named, every write a change")
+	})
+	ginkgo.It("should panic on a DerivedField of the zero Field", func() {
+		Expect(func() {
+			DerivedFieldOf[string, string](EntrySubset(NewStore[string, int, struct{}]().Reader), func(k string, _ Entry[int, struct{}]) string { return k },
+				func(string, Entry[int, struct{}]) Count { return 1 }, Field[poolFields, int]{})
+		}).To(PanicWith(ContainSubstring("the zero Field")))
 	})
 })
 

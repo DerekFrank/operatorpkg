@@ -74,11 +74,9 @@ func (c *committedSlots[K1, O1, D1, T]) store(k K1, v any, exists bool) {
 // DerivedFieldOf keeps one field of the Derived fields of a store's entries up to date from the subsets of source's
 // entries, another store's, such
 // as each NodeClaim's capacity summed onto its NodePool's Usage. Each source entry contributes contribution(key, subset)
-// to the field that field points to in the Derived fields under each key key(key, subset) returns in the store, dispatched to
-// the contribution's Update as Contribution describes. field returns the address of one field of the fields it's
-// given, such as func(f *NodePoolFields) *int { return &f.Drifted }, never the fields themselves: a Derived that is
-// the field alone is a one-field struct. A join is a DerivedField onto an entry, such as a Node onto its NodeClaim's
-// entry.
+// to field in the Derived fields under each key key(key, subset) returns in the store, dispatched to the contribution's
+// Update as Contribution describes. field is the field's generated handle in its Fields, a Field or a HoldableField,
+// such as nodepool.Fields.Drifted. A join is a DerivedField onto an entry, such as a Node onto its NodeClaim's entry.
 //
 // key returns one key, a zero key meaning a source contributes to nothing, a set of keys, a single key being a set of
 // one and the zero key the empty set, a key it returns twice counting once, or a GenericSelector, which the commit
@@ -117,12 +115,13 @@ func (c *committedSlots[K1, O1, D1, T]) store(k K1, v any, exists bool) {
 // source is. A HoldableField's Holds hold on the field it writes, as provisional contributions of its sources, which
 // their real ones cover.
 //
-// It panics if an opt doesn't configure a DerivedField. Building it into a store panics if field doesn't return a
-// top-level field of D2, or the whole of a D2 that isn't a struct, and if it's built into that store already.
+// It panics if an opt doesn't configure a DerivedField, or if field is the zero Field. Building it into a store panics if
+// it's built into that store already.
 func DerivedFieldOf[K2 comparable, O2 any, K1 comparable, O1, D1 any, T Equaler[T], D2, F any, C Contribution[F, C], KS KeysOf[K1, T, K2]](
-	source sourceOf[K1, O1, D1, T], key KS, contribution func(K1, T) C, field func(*D2) *F,
+	source sourceOf[K1, O1, D1, T], key KS, contribution func(K1, T) C, field FieldHandle[D2, F],
 	opts ...DeriveOption) *DerivedField[K1, K2, O2, D2, C] {
 	cfg := deriveConfigOf[O1](opts)
+	f := handleOf(field)
 	keyOf, selOf, set := recordKeys[K1, T, K2, C](any(key))
 	src := source.sourceSubset()
 	how := compared
@@ -131,24 +130,26 @@ func DerivedFieldOf[K2 comparable, O2 any, K1 comparable, O1, D1 any, T Equaler[
 	}
 	return &DerivedField[K1, K2, O2, D2, C]{build: func(to *Store[K2, O2, D2]) *derivation[K1, K2, O2, D2, C] {
 		d := &derivation[K1, K2, O2, D2, C]{}
-		derive(d, src, how, to, keyOf, selOf, set, contribution, field, cfg)
+		derive(d, src, how, to, keyOf, selOf, set, contribution, f, cfg)
 		return d
 	}}
 }
 
 // DeriveFromSelf is DerivedFieldOf of the store it's built into, from the subset subset picks out of each of its entries,
-// such as a Node's repair matches onto its own entry: key, contribution and field are DerivedFieldOf's, of that subset.
+// such as a Node's repair matches onto its own entry: key, contribution and field, its generated handle, are
+// DerivedFieldOf's, of that subset.
 // key and contribution run under no store's lock, as DerivedFieldOf's do, so they may block and may read or write any
 // store, this one included; subset may run under this store's lock, as DerivedFieldOf's subset may under its target's,
 // and field does, so they're pure and cheap and never block. It panics as DerivedFieldOf does.
 func DeriveFromSelf[K comparable, O, D any, T Equaler[T], F any, C Contribution[F, C], KS KeysOf[K, T, K]](
-	subset func(K, Entry[O, D]) T, key KS, contribution func(K, T) C, field func(*D) *F,
+	subset func(K, Entry[O, D]) T, key KS, contribution func(K, T) C, field FieldHandle[D, F],
 	opts ...DeriveOption) *DerivedField[K, K, O, D, C] {
 	cfg := deriveConfigOf[O](opts)
+	f := handleOf(field)
 	keyOf, selOf, set := recordKeys[K, T, K, C](any(key))
 	return &DerivedField[K, K, O, D, C]{build: func(to *Store[K, O, D]) *derivation[K, K, O, D, C] {
 		d := &derivation[K, K, O, D, C]{}
-		derive(d, SubsetOf(to.Reader, subset), compared, to, keyOf, selOf, set, contribution, field, cfg)
+		derive(d, SubsetOf(to.Reader, subset), compared, to, keyOf, selOf, set, contribution, f, cfg)
 		return d
 	}}
 }
@@ -202,11 +203,11 @@ func (d *DerivedField[K1, K2, O2, D2, C]) bind(to *Store[K2, O2, D2]) {
 // value. how is how it compares subsets.
 func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contribution[F, C]](d *derivation[K1, K2, O2, D2, C],
 	src *Subset[K1, O1, D1, T], how comparing, to *Store[K2, O2, D2], keyOf func(K1, T) record[K2, C],
-	selOf func(K1, T) GenericSelector[K2], set bool, contribution func(K1, T) C, field func(*D2) *F, cfg deriveConfig) {
+	selOf func(K1, T) GenericSelector[K2], set bool, contribution func(K1, T) C, field Field[D2, F], cfg deriveConfig) {
 	compares := how == compared
 	d.uidOf = src.uidOf
 	d.update = func(fields *D2, next, prev C) {
-		f := field(fields)
+		f := field.ptr(fields)
 		*f = next.Update(*f, prev)
 	}
 	d.equal = func(prev, next C) bool { return next.Equal(prev) }

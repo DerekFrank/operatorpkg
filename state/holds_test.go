@@ -33,7 +33,7 @@ func driftedBackoff() *DerivedField[string, string, string, poolFields, backoff]
 				return backoff{Level: 1}
 			}
 			return backoff{}
-		}, func(f *poolFields) *backoff { return &f.Backoff })
+		}, poolHandles.Backoff)
 }
 
 var _ = ginkgo.Describe("Holds", func() {
@@ -101,7 +101,7 @@ var _ = ginkgo.Describe("Holds", func() {
 	ginkgo.It("should hold a field only DerivedFields from sources of other keys write as held-only, beside them", func() {
 		nodeClaims := newNodeClaims()
 		s := newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf,
-			func(types.NamespacedName, nodeClaimEntry) backoff { return backoff{Level: 1} }, func(f *poolFields) *backoff { return &f.Backoff })))
+			func(types.NamespacedName, nodeClaimEntry) backoff { return backoff{Level: 1} }, poolHandles.Backoff)))
 		h := backoffField.Holds(s)
 		s.Feed("x", "pool x")
 		_, ok := h.Set("x", []string{"x"}, backoff{Level: 3}, 0, admitAll)
@@ -111,7 +111,7 @@ var _ = ginkgo.Describe("Holds", func() {
 	ginkgo.It("should hold for sources of another key type through the DerivedField from them, bound to their objects", func() {
 		nodeClaims := newNodeClaims()
 		s := newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf,
-			func(types.NamespacedName, nodeClaimEntry) backoff { return backoff{} }, func(f *poolFields) *backoff { return &f.Backoff })))
+			func(types.NamespacedName, nodeClaimEntry) backoff { return backoff{} }, poolHandles.Backoff)))
 		field := HoldableFieldAt[types.NamespacedName, string, string](3, "poolFields.Backoff", func(f *poolFields) *backoff { return &f.Backoff })
 		h := field.Holds(s)
 		s.Feed("x", "pool x")

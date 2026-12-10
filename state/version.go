@@ -24,11 +24,10 @@ import (
 )
 
 // A field's slot is its index among the Derived fields of its type: what its version is kept at. Only a top-level field
-// of a Derived struct has one, or the whole Derived of a type that isn't a struct: a field func that picks out a field
-// nested in another, or a promoted one, panics as it registers. Slots are per type, not per store, so a Field names its
-// field in every store of the type, and a generated handle supplies its slot directly. Until one does, a field takes the
-// next slot of its type the first time a DerivedField or a FieldOf names it, told apart from the type's other fields by
-// the address its field func returns within one probe value of the type.
+// of a Derived struct has one, or the whole Derived of a type that isn't a struct: a FieldAt of a field nested in
+// another, or of a promoted one, panics. Slots are per type, not per store, so a Field names its field in every store of
+// the type, and a generated handle supplies its slot. A field is told apart from the type's other fields by the address
+// its ptr returns within one probe value of the type.
 var (
 	slotsMu sync.Mutex
 	// slots are the fields of each Derived type that have a slot, by the type's nil pointer.
@@ -45,21 +44,8 @@ type typeSlots struct {
 	changed []any // bounded: one per Derived field of the type
 }
 
-// slotOf returns the slot of the field field picks out of a D, assigning it the next one the first time.
-func slotOf[D, F any](field func(*D) *F) int {
-	slotsMu.Lock()
-	defer slotsMu.Unlock()
-	t := typeSlotsLocked[D]()
-	at := topLevelLocked(t, field)
-	if i := slices.Index(t.fields, at); i >= 0 {
-		return i
-	}
-	t.fields = append(t.fields, at)
-	return len(t.fields) - 1
-}
-
-// topLevelLocked returns the address field picks out of t's probe, and panics unless it's a top-level field of D of type
-// F, or the whole of a D that isn't a struct: only those have a slot.
+// topLevelLocked returns the address field, a FieldAt's ptr, picks out of t's probe, and panics unless it's a top-level
+// field of D of type F, or the whole of a D that isn't a struct: only those have a slot.
 func topLevelLocked[D, F any](t *typeSlots, field func(*D) *F) any {
 	probe := t.probe.(*D)
 	at := field(probe)
@@ -124,22 +110,16 @@ func (v fieldVersions) same(o fieldVersions) bool {
 // however many DerivedFields write it: what a commit that writes the field compares and versions.
 type registeredField[D any] struct {
 	slot int
-	// changed returns whether the field differs in b from a: by the equal FieldAt gave its slot, and always for a field
-	// no FieldAt named, a false unequal costing only a version.
+	// changed returns whether the field differs in b from a, by the equal FieldAt gave its slot: a false unequal costs
+	// only a version.
 	changed func(a, b *D) bool
 }
 
-// newRegisteredField returns the registeredField of the field field picks out of a D, which compares it with the equal
-// FieldAt gave its slot, and, for a field no FieldAt named, counts every write of it as a change.
-func newRegisteredField[D, F any](field func(*D) *F) *registeredField[D] {
-	slot := slotOf(field)
-	f := &registeredField[D]{slot: slot, changed: func(*D, *D) bool { return true }}
+// newRegisteredField returns the registeredField of f, which compares it with the equal FieldAt gave it.
+func newRegisteredField[D, F any](f Field[D, F]) *registeredField[D] {
 	slotsMu.Lock()
 	defer slotsMu.Unlock()
-	if t := typeSlotsLocked[D](); slot < len(t.changed) && t.changed[slot] != nil {
-		f.changed = t.changed[slot].(func(a, b *D) bool)
-	}
-	return f
+	return &registeredField[D]{slot: f.slot, changed: typeSlotsLocked[D]().changed[f.slot].(func(a, b *D) bool)}
 }
 
 // fieldLocked returns the store's registered field of f's slot, registering f if none is: every DerivedField of one
@@ -165,8 +145,7 @@ func (c *core[K, O, D]) versionLocked(f *registeredField[D], cur, next *Entry[O,
 }
 
 // Field is a handle on one top-level field of a Derived type: its slot, its name and its address in a D. Make one with
-// FieldAt, as a generated handle does, as a package-level value, or FieldOf from the field func a DerivedField of it
-// takes.
+// FieldAt, as a generated handle does, as a package-level value.
 type Field[D, F any] struct {
 	slot int
 	name string
@@ -198,17 +177,27 @@ func FieldAt[D, F any](slot int, name string, ptr func(*D) *F, equal func(a, b F
 	return Field[D, F]{slot: slot, name: name, ptr: ptr}
 }
 
-// FieldOf returns the Field that field picks out of a D, as a DerivedField's field func does: func(d *D) *F { return &d.F
-// }, at the slot the field has, or the next one of its type. Its Name is empty. It panics unless field returns a
-// top-level field of D, or the whole of a D that isn't a struct.
-func FieldOf[D, F any](field func(*D) *F) Field[D, F] {
-	return Field[D, F]{slot: slotOf(field), ptr: field}
+// FieldHandle is a field's handle, a Field or a HoldableField, the generated one in its Fields: what DerivedFieldOf and
+// DeriveFromSelf name the field they write by.
+type FieldHandle[D, F any] interface {
+	field() Field[D, F]
+}
+
+func (f Field[D, F]) field() Field[D, F] { return f }
+
+// handleOf returns h's Field, and panics if it's the zero Field, which names no field.
+func handleOf[D, F any](h FieldHandle[D, F]) Field[D, F] {
+	f := h.field()
+	if f.ptr == nil {
+		panic(fmt.Sprintf("a DerivedField of the zero Field of %s: name the field by its handle in the generated Fields", reflect.TypeFor[D]()))
+	}
+	return f
 }
 
 // Slot returns the field's slot: its index among its type's fields, at which an entry keeps its version.
 func (f Field[D, F]) Slot() int { return f.slot }
 
-// Name returns the field's name, empty for one from FieldOf.
+// Name returns the field's name.
 func (f Field[D, F]) Name() string { return f.name }
 
 // Get returns the field's value in d.

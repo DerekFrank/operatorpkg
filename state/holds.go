@@ -72,7 +72,7 @@ func (f HoldableField[KS, K, O, D, F]) Holds(s *Store[K, O, D]) *Holds[KS, K, O,
 	}, func(K, identity) F {
 		var zero F
 		return zero
-	}, f.ptr)
+	}, f)
 	return &Holds[KS, K, O, D, F]{d: any(held.build(s)).(*derivation[KS, K, O, D, F])}
 }
 

@@ -104,7 +104,10 @@ func newSubsetVolumes() *subsetVolumes {
 			tally(&v.volRuns, k)
 			return Keyed[types.NamespacedName, volumeSize]{Key: k, Value: volumeSize(e.Object.Size), Set: true}
 		},
-		func(d *podVolumes) *Map[types.NamespacedName, volumeSize] { return &d.Sizes })))
+		FieldAt(0, "podVolumes.Sizes", func(d *podVolumes) *Map[types.NamespacedName, volumeSize] { return &d.Sizes },
+			func(a, b Map[types.NamespacedName, volumeSize]) bool {
+				return a.Equal(b, func(x, y volumeSize) bool { return x == y })
+			}))))
 	v.podSubsets = SubsetOf(v.pods.Reader, func(k types.NamespacedName, e mountingPodEntry) podSubset {
 		tally(&v.subsets, k)
 		pvcs := slices.Clone(e.Object.PVCs)
