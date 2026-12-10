@@ -25,9 +25,9 @@ import (
 
 // A field's slot is its index among the Derived fields of its type: what its version is kept at. Only a top-level field
 // of a Derived struct has one, or the whole Derived of a type that isn't a struct: a FieldAt of a field nested in
-// another, or of a promoted one, panics. Slots are per type, not per store, so a Field names its field in every store of
-// the type, and a generated handle supplies its slot. A field is told apart from the type's other fields by the address
-// its ptr returns within one probe value of the type.
+// another, or of a promoted one, panics. Slots are per type, not per store, so a Field names its field in every store
+// of the type, and a generated handle supplies its slot. A field is told apart from the type's other fields by the
+// address its ptr returns within one probe value of the type.
 var (
 	slotsMu sync.Mutex
 	// slots are the fields of each Derived type that have a slot, by the type's nil pointer.
@@ -106,8 +106,8 @@ func (v fieldVersions) same(o fieldVersions) bool {
 	return len(v) == len(o) && (len(v) == 0 || &v[0] == &o[0])
 }
 
-// registeredField is one field of a store's Derived fields that some DerivedField writes, registered with the store once,
-// however many DerivedFields write it: what a commit that writes the field compares and versions.
+// registeredField is one field of a store's Derived fields that some DerivedField writes, registered with the store
+// once, however many DerivedFields write it: what a commit that writes the field compares and versions.
 type registeredField[D any] struct {
 	slot int
 	// changed returns whether the field differs in b from a, by the equal FieldAt gave its slot: a false unequal costs
@@ -153,8 +153,8 @@ type Field[D, F any] struct {
 }
 
 // FieldAt returns the Field of the field ptr picks out of a D, named name, at slot, which a commit compares with equal
-// to tell whether a write changed it, and so moves its version: equal is pure and cheap, and a false unequal costs only a
-// version. It panics if the field has another slot, slot another field, or the field isn't a top-level field of D.
+// to tell whether a write changed it, and so moves its version: equal is pure and cheap, and a false unequal costs only
+// a version. It panics if the field has another slot, slot another field, or the field isn't a top-level field of D.
 func FieldAt[D, F any](slot int, name string, ptr func(*D) *F, equal func(a, b F) bool) Field[D, F] {
 	slotsMu.Lock()
 	defer slotsMu.Unlock()
@@ -231,8 +231,8 @@ type Versioned[F any] struct {
 // Equal reports whether the versions are the same.
 func (v Versioned[F]) Equal(o Versioned[F]) bool { return v.Version == o.Version }
 
-// Version returns the version of the field the DerivedField writes in e, as VersionOf does: what a writer that reads the
-// field passes to SetAt.
+// Version returns the version of the field the DerivedField writes in e, as VersionOf does: what a writer that reads
+// the field passes to SetAt.
 func (d *derivation[K1, K2, O2, D2, C]) Version(e Entry[O2, D2]) uint64 {
 	return e.versions.of(d.field.slot)
 }

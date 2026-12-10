@@ -23,8 +23,8 @@ import (
 	"sync/atomic"
 )
 
-// KeysOf is a DerivedFieldOf's key, of the source subset: the one key in to that a source contributes to, the zero key for
-// none, the set of keys it contributes to, each once, empty for none, or a GenericSelector of them.
+// KeysOf is a DerivedFieldOf's key, of the source subset: the one key in to that a source contributes to, the zero key
+// for none, the set of keys it contributes to, each once, empty for none, or a GenericSelector of them.
 type KeysOf[K1 comparable, T any, K2 comparable] interface {
 	func(K1, T) K2 | func(K1, T) []K2 | func(K1, T) GenericSelector[K2]
 }
@@ -73,21 +73,23 @@ func (c *committedSlots[K1, O1, D1, T]) store(k K1, v any, exists bool) {
 
 // DerivedFieldOf keeps one field of the Derived fields of a store's entries up to date from the subsets of source's
 // entries, another store's, such
-// as each NodeClaim's capacity summed onto its NodePool's Usage. Each source entry contributes contribution(key, subset)
-// to field in the Derived fields under each key key(key, subset) returns in the store, dispatched to the contribution's
-// Update as Contribution describes. field is the field's generated handle in its Fields, a Field or a HoldableField,
-// such as nodepool.Fields.Drifted. A join is a DerivedField onto an entry, such as a Node onto its NodeClaim's entry.
+// as each NodeClaim's capacity summed onto its NodePool's Usage. Each source entry contributes contribution(key,
+// subset) to field in the Derived fields under each key key(key, subset) returns in the store, dispatched to the
+// contribution's Update as Contribution describes. field is the field's generated handle in its Fields, a Field or a
+// HoldableField, such as nodepool.Fields.Drifted. A join is a DerivedField onto an entry, such as a Node onto its
+// NodeClaim's entry.
 //
 // key returns one key, a zero key meaning a source contributes to nothing, a set of keys, a single key being a set of
 // one and the zero key the empty set, a key it returns twice counting once, or a GenericSelector, which the commit
-// resolves under the target's lock. On each recompute of a source keyed by a set, a key in both its old and new sets takes
-// next.Update(field, prev), one only in the old takes zero.Update(field, prev), and one only in the new takes
+// resolves under the target's lock. On each recompute of a source keyed by a set, a key in both its old and new sets
+// takes next.Update(field, prev), one only in the old takes zero.Update(field, prev), and one only in the new takes
 // next.Update(field, zero), all committed once under the target's lock.
 //
 // The subset is the part of the source entry key and contribution read, and nothing else of the store: ObjectSubset for
-// the object alone, EntrySubset, or the source store's Reader, for the whole entry, or a SubsetOf. A subset that depends on another store's entries reads
-// them from the source's own entry, where a DerivedField of that store carries them, as a pod's Volumes carry its PVCs'
-// drivers; a key that depends on them is a GenericSelector, which a write of the target re-resolves.
+// the object alone, EntrySubset, or the source store's Reader, for the whole entry, or a SubsetOf. A subset that
+// depends on another store's entries reads them from the source's own entry, where a DerivedField of that store carries
+// them, as a pod's Volumes carry its PVCs' drivers; a key that depends on them is a GenericSelector, which a write of
+// the target re-resolves.
 //
 // A change of a source entry that exists before and after it computes the subset of both its old and its new entry, and
 // is skipped if the two are Equal, or if a SubsetSpec's ReadsDerived shows the subset unmoved without computing it. Any
@@ -115,8 +117,8 @@ func (c *committedSlots[K1, O1, D1, T]) store(k K1, v any, exists bool) {
 // once source is. A HoldableField's Holds hold on the field it writes, as provisional contributions of its sources,
 // which their real ones cover.
 //
-// It panics if an opt doesn't configure a DerivedField, or if field is the zero Field. Building it into a store panics if
-// it's built into that store already.
+// It panics if an opt doesn't configure a DerivedField, or if field is the zero Field. Building it into a store panics
+// if it's built into that store already.
 func DerivedFieldOf[K2 comparable, O2 any, K1 comparable, O1, D1 any, T Equaler[T], D2, F any, C Contribution[F, C], KS KeysOf[K1, T, K2]](
 	source sourceOf[K1, O1, D1, T], key KS, contribution func(K1, T) C, field FieldHandle[D2, F],
 	opts ...DeriveOption) *DerivedField[K1, K2, O2, D2, C] {
@@ -135,8 +137,8 @@ func DerivedFieldOf[K2 comparable, O2 any, K1 comparable, O1, D1 any, T Equaler[
 	}}
 }
 
-// DeriveFromSelf is DerivedFieldOf of the store it's built into, from the subset subset picks out of each of its entries,
-// such as a Node's repair matches onto its own entry: key, contribution and field, its generated handle, are
+// DeriveFromSelf is DerivedFieldOf of the store it's built into, from the subset subset picks out of each of its
+// entries, such as a Node's repair matches onto its own entry: key, contribution and field, its generated handle, are
 // DerivedFieldOf's, of that subset.
 // key and contribution run under no store's lock, as DerivedFieldOf's do, so they may block and may read or write any
 // store, this one included; subset may run under this store's lock, as DerivedFieldOf's subset may under its target's,
@@ -198,9 +200,9 @@ func (d *DerivedField[K1, K2, O2, D2, C]) bind(to *Store[K2, O2, D2]) {
 	c.mu.Unlock()
 }
 
-// derive builds d, a DerivedField's state in to, from the subsets of src's entries: keyOf or selOf, whichever isn't nil, returns a source's
-// record or selector, of its subset, set is whether the record is keyed by a set, and contribution is the record's
-// value. how is how it compares subsets.
+// derive builds d, a DerivedField's state in to, from the subsets of src's entries: keyOf or selOf, whichever isn't
+// nil, returns a source's record or selector, of its subset, set is whether the record is keyed by a set, and
+// contribution is the record's value. how is how it compares subsets.
 func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contribution[F, C]](d *derivation[K1, K2, O2, D2, C],
 	src *Subset[K1, O1, D1, T], how comparing, to *Store[K2, O2, D2], keyOf func(K1, T) record[K2, C],
 	selOf func(K1, T) GenericSelector[K2], set bool, contribution func(K1, T) C, field Field[D2, F], cfg deriveConfig) {
@@ -227,8 +229,8 @@ func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contri
 		d.selected = newSelection[K1, K2]()
 	}
 	committed := &committedSlots[K1, O1, D1, T]{source: src}
-	// unchanged returns whether k's slot v, of subset t, is what k's committed record was computed from, for a DerivedField
-	// that compares.
+	// unchanged returns whether k's slot v, of subset t, is what k's committed record was computed from, for a
+	// DerivedField that compares.
 	unchanged := func(k K1, v any, t T, exists bool) bool { return compares && committed.unchanged(k, v, t, exists) }
 	// compute computes k's record from the source slot v, of subset t.
 	compute := func(k K1, t T, exists bool) (record[K2, C], GenericSelector[K2], bool) {
@@ -307,7 +309,8 @@ func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contri
 	// committed record first. A hold needs no change skipped here: a store replaces an object under another UID, which
 	// ends the hold, as a removal and an add, neither skipped, and their apply checks the hold. A sweep's touch changes
 	// nothing, and is applied comparing the slot with the committed record, so that the sweep has applied the key by the
-	// time the store reports synced even when the change that moved its subset is still being notified on another goroutine.
+	// time the store reports synced even when the change that moved its subset is still being notified on another
+	// goroutine.
 	d.unsubscribe = src.store.subscribe(func(c Change[K1, O1, D1]) {
 		switch {
 		case c.touched:
@@ -329,8 +332,8 @@ const (
 	// never compares: an EntrySubset, the whole entry, moves on nearly every change, so it recomputes on every change and
 	// touch, and keeps no committed record to compare with, which on the cluster benchmarks costs more than it saves.
 	never comparing = iota
-	// compared compares a change's subsets, and the subset of the slot an apply reads with the one its committed record was
-	// computed from: a DerivedField's.
+	// compared compares a change's subsets, and the subset of the slot an apply reads with the one its committed record
+	// was computed from: a DerivedField's.
 	compared
 )
 

@@ -360,8 +360,8 @@ var _ = ginkgo.Describe("ObjectStore over the overlay", func() {
 		objects.Remove(stale)
 		replacement := nodeClaim("a", "z", 0, "1")
 		replacement.ResourceVersion, replacement.UID = "", "a-2"
-		// The fake client numbers each object's versions from 1, below what the informer has delivered, so the informer delivers
-		// the new object rather than the overlay holding it.
+		// The fake client numbers each object's versions from 1, below what the informer has delivered, so the informer
+		// delivers the new object rather than the overlay holding it.
 		Expect(kubeClient.Create(ctx, replacement)).To(Succeed())
 		objects.Put(replacement.DeepCopy())
 		got, ok := held()

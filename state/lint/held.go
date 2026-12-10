@@ -213,8 +213,8 @@ func matchingFields(pass *analysis.Pass, call *ast.CallExpr) (ast.Expr, bool) {
 }
 
 // options returns the arguments of call that are its variadic options, such as a Get's or a List's: a store's or a
-// Reader's List(opts...) and Get(key, opts...), and an Index's List(store, v, opts...). A call that spreads a slice into
-// them, or of a func that takes none, has none.
+// Reader's List(opts...) and Get(key, opts...), and an Index's List(store, v, opts...). A call that spreads a slice
+// into them, or of a func that takes none, has none.
 func options(pass *analysis.Pass, call *ast.CallExpr) []ast.Expr {
 	sig, ok := types.Unalias(pass.TypesInfo.TypeOf(call.Fun)).(*types.Signature)
 	if !ok || !sig.Variadic() || call.Ellipsis.IsValid() {

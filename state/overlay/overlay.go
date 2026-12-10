@@ -544,8 +544,8 @@ func (s *Source) Keys() []types.NamespacedName {
 }
 
 // Subscribe calls fn with the key of each object whose newest version may have changed: on each of the informer's
-// events, each of the client's writes and deletes, and each write the overlay stops holding. fn runs on the goroutine of
-// the change, after it's visible to Get, so it must not block. It returns a func that stops it.
+// events, each of the client's writes and deletes, and each write the overlay stops holding. fn runs on the goroutine
+// of the change, after it's visible to Get, so it must not block. It returns a func that stops it.
 func (s *Source) Subscribe(fn func(types.NamespacedName)) func() {
 	h := &fn
 	s.o.handlersMu.Lock()

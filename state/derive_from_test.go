@@ -54,8 +54,8 @@ type (
 	mountingPodEntry = Entry[testPod, podVolumes]
 )
 
-// podSubset is a pod's subset: its node, the PVCs it mounts, as a set, and their sizes its entry carries, and nothing else
-// of the pod.
+// podSubset is a pod's subset: its node, the PVCs it mounts, as a set, and their sizes its entry carries, and nothing
+// else of the pod.
 type podSubset struct {
 	Node  string
 	PVCs  []string // sorted, each once
@@ -76,8 +76,9 @@ func mountsOf(k types.NamespacedName, pvcs []string) []types.NamespacedName {
 	return keys
 }
 
-// subsetVolumes is pods onto nodes, each contributing the size of its PVCs through the pod's subset, which holds the sizes
-// a Derive from the PVCs carries onto the pod's entry, counting each subset run, each PVC's contribution and each pod's.
+// subsetVolumes is pods onto nodes, each contributing the size of its PVCs through the pod's subset, which holds the
+// sizes a Derive from the PVCs carries onto the pod's entry, counting each subset run, each PVC's contribution and each
+// pod's.
 type subsetVolumes struct {
 	pods       *mountingPods
 	volumes    *testVolumes

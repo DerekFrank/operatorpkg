@@ -34,8 +34,8 @@ type Term struct {
 type anyValue struct{}
 
 // GenericSelector is a source's reference to the entries of a target store: the keys it names now, resolved through
-// the target store's indexes. A DerivedField whose key returns one contributes to each key it resolves to, and keeps that
-// set current as the source changes its selector and as the target's entries change the index values it reads.
+// the target store's indexes. A DerivedField whose key returns one contributes to each key it resolves to, and keeps
+// that set current as the source changes its selector and as the target's entries change the index values it reads.
 //
 // Resolve, Terms and Equal are pure and cheap, never block and do no I/O: Resolve runs under the target store's lock.
 type GenericSelector[K comparable] interface {
@@ -155,8 +155,8 @@ func IndexTerm[K comparable, O, D any, V comparable](idx *Index[K, O, D, V], v V
 }
 
 // AnyTerm is the Term of every value of idx: a write that moves an entry into or out of any of idx's values touches it,
-// for a selector whose post-filter reads values it can't name, such as a Node's taints, any of which a DaemonSet may not
-// tolerate.
+// for a selector whose post-filter reads values it can't name, such as a Node's taints, any of which a DaemonSet may
+// not tolerate.
 func AnyTerm[K comparable, O, D any, V comparable](idx *Index[K, O, D, V]) Term {
 	return Term{Index: idx, Value: anyValue{}}
 }
@@ -275,8 +275,8 @@ func (c containing[K, O, D, V]) Equal(o GenericSelector[K]) bool {
 	return ok && other.idx == c.idx && other.v == c.v
 }
 
-// termListener is a DerivedField keyed by selectors onto a store, which a write that moves an entry's index values tells,
-// under the store's lock, once the entry is stored.
+// termListener is a DerivedField keyed by selectors onto a store, which a write that moves an entry's index values
+// tells, under the store's lock, once the entry is stored.
 type termListener[K comparable] interface {
 	touchedLocked(key K, terms []Term)
 }
@@ -416,8 +416,8 @@ func (d *derivation[K1, K2, O2, D2, C]) touchedLocked(key K2, terms []Term) {
 	}
 }
 
-// reresolveLocked re-resolves source after a write of key's entry, and moves its contribution, and its hold, to the keys
-// it resolves to now.
+// reresolveLocked re-resolves source after a write of key's entry, and moves its contribution, and its hold, to the
+// keys it resolves to now.
 func (d *derivation[K1, K2, O2, D2, C]) reresolveLocked(source K1, key K2) {
 	sel, ok := d.selected.of[source]
 	s := d.slots[source]
@@ -484,8 +484,8 @@ func (d *derivation[K1, K2, O2, D2, C]) placeKeyLocked(source K1, s *sourceSlot[
 	}
 }
 
-// shareKeyLocked moves key into or out of source's real record, as in says, for an indexedSelector: the record takes the
-// keys its index holds as of this write, which differ from those it held by key alone, as each write of the target
+// shareKeyLocked moves key into or out of source's real record, as in says, for an indexedSelector: the record takes
+// the keys its index holds as of this write, which differ from those it held by key alone, as each write of the target
 // touches the source, and its contribution moves at key unless a hold counts in its place. Keys that differ by more,
 // which no write should leave, move the contribution through a diff of the two.
 func (d *derivation[K1, K2, O2, D2, C]) shareKeyLocked(s *sourceSlot[K2, C], sel GenericSelector[K2], key K2, in bool) {
@@ -516,10 +516,10 @@ func (d *derivation[K1, K2, O2, D2, C]) shareKeyLocked(s *sourceSlot[K2, C], sel
 	}
 }
 
-// moveHoldLocked moves s's hold to keys, what its source's selector resolves to now, taking it out of the keys it leaves
-// and putting it into those it joins: a hold applies to whatever its source's selector resolves to, not to the keys
-// Reserve resolved. This is the one place a hold moves, and it isn't admitted again at its new keys, as the write that
-// moves it, such as a relabel, isn't: whether it should be is still open.
+// moveHoldLocked moves s's hold to keys, what its source's selector resolves to now, taking it out of the keys it
+// leaves and putting it into those it joins: a hold applies to whatever its source's selector resolves to, not to the
+// keys Reserve resolved. This is the one place a hold moves, and it isn't admitted again at its new keys, as the write
+// that moves it, such as a relabel, isn't: whether it should be is still open.
 func (d *derivation[K1, K2, O2, D2, C]) moveHoldLocked(s *sourceSlot[K2, C], keys keySet[K2]) {
 	prev := s.held.record
 	if !prev.set || sameKeys(prev.keys, keys) {

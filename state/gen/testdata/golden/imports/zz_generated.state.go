@@ -23,8 +23,8 @@ type Change = st.Change[string, *v1.Node, Derived]
 // Store is the Node store and its writes.
 type Store = st.Store[string, *v1.Node, Derived]
 
-// Fields are Derived's fields, by slot, in declaration order: a state.HoldableField for one marked +state:holds,
-// which holds are made on, and a state.Field for any other.
+// Fields are Derived's fields, by slot, in declaration order: a state.HoldableField for one
+// marked +state:holds, which holds are made on, and a state.Field for any other.
 var Fields = struct {
 	Capacity st.Field[Derived, v1.ResourceList]
 	Taints   st.Field[Derived, []v1.Taint]

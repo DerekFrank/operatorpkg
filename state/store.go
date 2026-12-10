@@ -59,11 +59,11 @@ func (e Entry[O, D]) Equal(o Entry[O, D]) bool {
 	return e.objectVersion == o.objectVersion && e.versions.same(o.versions)
 }
 
-// EntrySubset returns the Subset of store's entries that is the whole entry, for a DerivedField whose key or contribution
-// reads the entry's Derived fields, such as a NodeClaim's cost onto its NodePool, which reads the NodeClaim's own
-// Derived.Cost. A DerivedField of it recomputes on every change and touch without comparing subsets: an entry moves on
-// nearly every change, so keeping what to compare with costs more than the recomputes it saves. A DerivedField that
-// reads less takes a narrower Subset, as one that reads only the object takes ObjectSubset.
+// EntrySubset returns the Subset of store's entries that is the whole entry, for a DerivedField whose key or
+// contribution reads the entry's Derived fields, such as a NodeClaim's cost onto its NodePool, which reads the
+// NodeClaim's own Derived.Cost. A DerivedField of it recomputes on every change and touch without comparing subsets: an
+// entry moves on nearly every change, so keeping what to compare with costs more than the recomputes it saves. A
+// DerivedField that reads less takes a narrower Subset, as one that reads only the object takes ObjectSubset.
 func EntrySubset[K comparable, O, D any](store Reader[K, O, D]) *Subset[K, O, D, Entry[O, D]] {
 	t := SubsetOf(store, func(_ K, e Entry[O, D]) Entry[O, D] { return e })
 	t.entry = true
@@ -148,8 +148,8 @@ type core[K comparable, O, D any] struct {
 // Readers, so that a store's entries are written only by the writers its model names; read-only code takes a Reader.
 type Reader[K comparable, O, D any] struct{ s *core[K, O, D] }
 
-// Store is a store and its writes: Feed, of a store from NewStore, and the Holds of a HoldableField of its entries, which
-// take a *Store.
+// Store is a store and its writes: Feed, of a store from NewStore, and the Holds of a HoldableField of its entries,
+// which take a *Store.
 type Store[K comparable, O, D any] struct{ Reader[K, O, D] }
 
 func newCore[K comparable, O, D any](clk clock.WithDelayedExecution) *core[K, O, D] {
@@ -161,9 +161,9 @@ func newCore[K comparable, O, D any](clk clock.WithDelayedExecution) *core[K, O,
 }
 
 // NewStore returns a store of Go types a feed reports, such as a PVC's resolved driver, or of keys alone, such as the
-// singleton Cluster{} or a NodePool's unhealthy Node counts: an entry exists while a feed reports its object (Feed) or something
-// contributes to it, a DerivedField or a hold. An entry that exists only by its contributions holds the zero O, so its
-// reader reads its key. Its holds expire on the clock WithClock gives, or on the real clock;
+// singleton Cluster{} or a NodePool's unhealthy Node counts: an entry exists while a feed reports its object (Feed) or
+// something contributes to it, a DerivedField or a hold. An entry that exists only by its contributions holds the zero
+// O, so its reader reads its key. Its holds expire on the clock WithClock gives, or on the real clock;
 // Feed compares objects by WithEqual's func, or by reflect.DeepEqual. WithIndex and WithDerived build indexes and
 // DerivedFields into it as it's built. It takes no other option, and panics naming one that doesn't configure it, such
 // as another store's. An O that's a client.Object panics: an API object's store is an object store, and a NewStore
@@ -325,8 +325,8 @@ func (c *core[K, O, D]) touch(key K) {
 // Close stops everything that keeps the store current or holds a timer on it, and everything that follows it: an
 // object store stops following its source, each DerivedField into it stops following its source, after which the holds
 // against it don't expire, and its expiry timer stops, after which no hold expires. It drops every subscriber, so each
-// DerivedField from it and each Source a controller follows sees no change from it again, and a later subscriber is never
-// added. The entries stay as they were. It's idempotent.
+// DerivedField from it and each Source a controller follows sees no change from it again, and a later subscriber is
+// never added. The entries stay as they were. It's idempotent.
 func (s *Store[K, O, D]) Close() {
 	c := s.s
 	c.mu.Lock()
@@ -455,9 +455,9 @@ func (c *core[K, O, D]) storeLocked(key K, cur, next *slot[O, D]) {
 }
 
 // appendPendingLocked adds change to what the unlock notifies, merged into the change before it when that's of the same
-// key, which it left existing, and change keeps it existing: one write and what the selector DerivedFields contribute to
-// it in the same commit (touchedLocked) notify as one change, so that a subscriber never sees the entry without them. A
-// change that deletes the entry, or one after it, isn't merged, so that every deletion is notified.
+// key, which it left existing, and change keeps it existing: one write and what the selector DerivedFields contribute
+// to it in the same commit (touchedLocked) notify as one change, so that a subscriber never sees the entry without
+// them. A change that deletes the entry, or one after it, isn't merged, so that every deletion is notified.
 func (c *core[K, O, D]) appendPendingLocked(change Change[K, O, D]) {
 	if n := len(c.pending); n > 0 {
 		if last := &c.pending[n-1]; last.Key == change.Key && last.Exists && change.Existed && change.Exists {

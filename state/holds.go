@@ -39,13 +39,13 @@ func HoldableFieldAt[KS, K comparable, O, D any, F Contribution[F, F]](slot int,
 }
 
 // Holds returns the holds on f in s, for writes; read-only code reads the field through a Reader. The holds belong to
-// the field, and f has one claimant per store: a second Holds of f in s panics. Any number of the DerivedFields WithDerived
-// built into s may also write f. A hold is a provisional contribution of a source keyed by KS, counted in place of the
-// source's real one from the first of them, in construction order, from a source keyed by KS contributing an F, so that
-// the source's real contribution there covers what's held for it, and the hold binds to that source's object by its UID.
-// With none, a field whose KS is the store's K is held-only for its holds, as a record about an object, such as a
-// NodePool's drift back-off, which only what's Set for an entry, under its own key, sets, bound to the object Set sees;
-// one of another KS panics, as no source binds its holds.
+// the field, and f has one claimant per store: a second Holds of f in s panics. Any number of the DerivedFields
+// WithDerived built into s may also write f. A hold is a provisional contribution of a source keyed by KS, counted in
+// place of the source's real one from the first of them, in construction order, from a source keyed by KS contributing
+// an F, so that the source's real contribution there covers what's held for it, and the hold binds to that source's
+// object by its UID. With none, a field whose KS is the store's K is held-only for its holds, as a record about an
+// object, such as a NodePool's drift back-off, which only what's Set for an entry, under its own key, sets, bound to
+// the object Set sees; one of another KS panics, as no source binds its holds.
 func (f HoldableField[KS, K, O, D, F]) Holds(s *Store[K, O, D]) *Holds[KS, K, O, D, F] {
 	c := s.s
 	slot := f.Slot()
@@ -84,8 +84,9 @@ func (f Field[D, F]) describe() string {
 	return fmt.Sprintf("the field of %s at slot %d", reflect.TypeFor[D](), f.slot)
 }
 
-// Holds are the holds on one HoldableField of a store's entries: provisional contributions of its sources, keyed by KS, each held until the source's real contribution covers it (Contribution.Covers), Release ends it, its TTL
-// passes, the source object it's for goes, or the entries it's held on go. Make one with HoldableField.Holds.
+// Holds are the holds on one HoldableField of a store's entries: provisional contributions of its sources, keyed by KS,
+// each held until the source's real contribution covers it (Contribution.Covers), Release ends it, its TTL passes, the
+// source object it's for goes, or the entries it's held on go. Make one with HoldableField.Holds.
 type Holds[KS, K comparable, O, D any, F Contribution[F, F]] struct {
 	d *derivation[KS, K, O, D, F]
 }
@@ -152,8 +153,8 @@ func (h *Holds[KS, K, O, D, F]) SetAt(version uint64, source KS, keys []K, value
 
 // Release ends the hold source holds, whichever Reserve or Set made it, and moves the field back to source's real
 // contribution, for a writer that ends a value it holds without keeping each Reserve's Hold: one whose holds replace
-// each other, such as a NodePool's drift back-off, which each failure re-reserves at its next level. Release of a source
-// that holds nothing does nothing.
+// each other, such as a NodePool's drift back-off, which each failure re-reserves at its next level. Release of a
+// source that holds nothing does nothing.
 func (h *Holds[KS, K, O, D, F]) Release(source KS) { h.d.Release(source) }
 
 // Remove ends every hold, moving the field back to each source's real contribution, and grants nothing after: for a

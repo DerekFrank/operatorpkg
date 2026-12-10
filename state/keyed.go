@@ -32,7 +32,8 @@ type Map[K comparable, V any] struct {
 	n    int
 }
 
-// mapSeed hashes every Map's keys. A process's Maps share it, so a Map built in one goroutine reads the same in another.
+// mapSeed hashes every Map's keys. A process's Maps share it, so a Map built in one goroutine reads the same in
+// another.
 var mapSeed = maphash.MakeSeed()
 
 // mapBits is the hash bits each level of a Map's trie consumes: 32 children per branch.

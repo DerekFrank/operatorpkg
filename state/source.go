@@ -28,12 +28,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/source"
 )
 
-// Source is the store as a controller-runtime source narrowed to a Subset of its entries: it enqueues a request for every
-// entry the store holds, then for each key that appears, disappears, or whose subset of Old and of New differ, by the
-// subset's Equal. A nil subset is every change of an entry. The subset runs twice on every change of the store, and is a Subset
-// of this store, or Source panics, so a controller's wake and a DerivedField can share one. The request names the object
-// the key is: a key is a name, or a types.NamespacedName. A store keyed by anything else, such as the synthetic
-// Cluster{}, is a source only under Wake, which enqueues one empty request.
+// Source is the store as a controller-runtime source narrowed to a Subset of its entries: it enqueues a request for
+// every entry the store holds, then for each key that appears, disappears, or whose subset of Old and of New differ, by
+// the subset's Equal. A nil subset is every change of an entry. The subset runs twice on every change of the store, and
+// is a Subset of this store, or Source panics, so a controller's wake and a DerivedField can share one. The request
+// names the object the key is: a key is a name, or a types.NamespacedName. A store keyed by anything else, such as the
+// synthetic Cluster{}, is a source only under Wake, which enqueues one empty request.
 func (r Reader[K, O, D]) Source(sub subset[K, O, D]) source.SyncingSource {
 	if sub != nil && sub.reader().s != r.s {
 		panic(fmt.Sprintf("Source of a store of %s narrowed to a Subset of another", reflect.TypeFor[O]()))

@@ -42,8 +42,8 @@ type Change = state.Change[string, *corev1.Node, NodeClaimDerived]
 // Store is the NodeClaim store and its writes.
 type Store = state.Store[string, *corev1.Node, NodeClaimDerived]
 
-// Fields are NodeClaimDerived's fields, by slot, in declaration order: a state.HoldableField for one marked +state:holds,
-// which holds are made on, and a state.Field for any other.
+// Fields are NodeClaimDerived's fields, by slot, in declaration order: a state.HoldableField for one
+// marked +state:holds, which holds are made on, and a state.Field for any other.
 var Fields = struct {
 	Cost        state.Field[NodeClaimDerived, float64]
 	Nominations state.HoldableField[types.NamespacedName, string, *corev1.Node, NodeClaimDerived, Nominations]

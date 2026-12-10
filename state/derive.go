@@ -36,11 +36,11 @@ import (
 //   - key became zero, or the source entry gone: zero.Update(field, prev) at the old key.
 //
 // The zero C contributes nothing: zero.Update(field, zero) is field, zero.Update(c.Update(field, zero), c) is field
-// again, and next.Update(field, prev) equals next.Update(zero.Update(field, prev), zero). So Update is correct on a zero
-// receiver: what it needs to take prev's part out, such as the key of the pod prev holds, it reads from prev, never from
-// the receiver or the DerivedField's source key. Update returns a new field and leaves the one it gets intact. Count, Sum
-// and Value are shared contributions, as is resources.Resources outside this package; a contribution of its own writes
-// each of its fields through one of them where one fits.
+// again, and next.Update(field, prev) equals next.Update(zero.Update(field, prev), zero). So Update is correct on a
+// zero receiver: what it needs to take prev's part out, such as the key of the pod prev holds, it reads from prev,
+// never from the receiver or the DerivedField's source key. Update returns a new field and leaves the one it gets
+// intact. Count, Sum and Value are shared contributions, as is resources.Resources outside this package; a contribution
+// of its own writes each of its fields through one of them where one fits.
 type Contribution[F, C any] interface {
 	// Update returns field with the receiver contributing to it in place of prev, the zero C if the source is new to
 	// the key. The zero receiver takes prev out.
@@ -94,9 +94,10 @@ type derivation[K1, K2 comparable, O2, D2, C any] struct {
 	// unheld is whether Holds.Remove ended its holds, after which it grants none, under to's lock.
 	unheld bool
 	// mayHold are the sources Reserve held for, stored under to's lock before the hold binds to the source's slot, so that
-	// a DerivedField that reads it without the lock skips no change of a source that holds. A hold that ends drops its source,
-	// as a Remove or a refused Reserve may not, until a DerivedField's commit finds it without one. mayHolds counts them,
-	// added to before a source is stored, so that a DerivedField that reads none skips the map: the common case, no holds.
+	// a DerivedField that reads it without the lock skips no change of a source that holds. A hold that ends drops its
+	// source, as a Remove or a refused Reserve may not, until a DerivedField's commit finds it without one. mayHolds
+	// counts them, added to before a source is stored, so that a DerivedField that reads none skips the map: the common
+	// case, no holds.
 	mayHold  sync.Map // K1 -> struct{}
 	mayHolds atomic.Int64
 
@@ -104,11 +105,12 @@ type derivation[K1, K2 comparable, O2, D2, C any] struct {
 	unsubscribe func()
 }
 
-// record is what a source contributes: value, to key for a DerivedField keyed by one, or to each of keys for a DerivedField
-// keyed by a set.
+// record is what a source contributes: value, to key for a DerivedField keyed by one, or to each of keys for a
+// DerivedField keyed by a set.
 //
-// A set record's keys are a slice (sliceKeys), which a selector's touch may move a key of in place, or, for a Containing
-// selector, the keys its index holds under its value, a keySet the record shares with the index rather than copies.
+// A set record's keys are a slice (sliceKeys), which a selector's touch may move a key of in place, or, for a
+// Containing selector, the keys its index holds under its value, a keySet the record shares with the index rather than
+// copies.
 type record[K comparable, C any] struct {
 	key   K
 	keys  keySet[K] // bounded: the keys one source contributes to
@@ -286,8 +288,8 @@ func (d *derivation[K1, K2, O2, D2, C]) stop() {
 }
 
 // Remove stops following from and takes back everything the derivation contributed, ending its holds, for the package's
-// specs of the laws a derivation keeps to the end; a DerivedField has no way to be removed from a store it's built into.
-// Once removed, it grants nothing.
+// specs of the laws a derivation keeps to the end; a DerivedField has no way to be removed from a store it's built
+// into. Once removed, it grants nothing.
 func (d *derivation[K1, K2, O2, D2, C]) Remove() {
 	d.unsubscribe()
 	d.to.lock()

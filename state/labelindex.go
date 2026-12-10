@@ -299,12 +299,12 @@ type labelAlt struct {
 }
 
 // MatchingLabels is the selector of the entries of idx's store whose labels match any of selectors, ORed, and that
-// filter keeps. It resolves through idx's postings: the narrowest In or Exists requirement of each alternative, or every
-// entry for one with none, post-filtered by the alternative's own Matches, which applies NotIn and DoesNotExist, and by
-// filter. It registers each In value's key=value Term, each other requirement's key Term, the Term of every entry for an
-// alternative that an entry without its keys may match, and filter's Terms. It's a KeyMatcher: a write re-checks the
-// entry it wrote alone. No selectors selects nothing; labels.Everything() selects every entry. Resolving it through a
-// store WithIndex didn't build idx into panics.
+// filter keeps. It resolves through idx's postings: the narrowest In or Exists requirement of each alternative, or
+// every entry for one with none, post-filtered by the alternative's own Matches, which applies NotIn and DoesNotExist,
+// and by filter. It registers each In value's key=value Term, each other requirement's key Term, the Term of every
+// entry for an alternative that an entry without its keys may match, and filter's Terms. It's a KeyMatcher: a write
+// re-checks the entry it wrote alone. No selectors selects nothing; labels.Everything() selects every entry. Resolving
+// it through a store WithIndex didn't build idx into panics.
 func MatchingLabels[K comparable, O, D any, F LabelFilter[K, O, D, F]](idx *LabelIndex[K, O, D], filter F, selectors ...labels.Selector) GenericSelector[K] {
 	s := &labelSelector[K, O, D, F]{idx: idx, filter: filter, n: len(selectors)}
 	if len(selectors) > 1 {

@@ -103,11 +103,11 @@ func (h *Hold) Release() {
 // an object that already counts, such as a reboot's, carries everything else the object contributes. keys are one key
 // for a DerivedField keyed by one, and a set for a DerivedField keyed by a set.
 //
-// The hold holds until the first of: source's real contribution covers it (Contribution.Covers); Release; ttl on the store's clock,
-// a ttl that isn't positive never expiring, nor any hold once the DerivedField stops; the source object it's for going,
-// or another UID replacing it, the object being the one source holds at Reserve, or, for a source that doesn't exist
-// yet, the first that appears; and the target entry of a key going, which ends the hold on that key, and the hold once
-// it holds no key.
+// The hold holds until the first of: source's real contribution covers it (Contribution.Covers); Release; ttl on the
+// store's clock, a ttl that isn't positive never expiring, nor any hold once the DerivedField stops; the source object
+// it's for going, or another UID replacing it, the object being the one source holds at Reserve, or, for a source that
+// doesn't exist yet, the first that appears; and the target entry of a key going, which ends the hold on that key, and
+// the hold once it holds no key.
 //
 // admit sees each key's entry with the hold counted in its Derived fields: source's current contribution there, and
 // what replacing contribute there, taken out, and value put in. It must not change the entry. replacing are sources
@@ -179,9 +179,9 @@ func (c *Conflict) Error() string {
 	return fmt.Sprintf("the field moved from version %d to %d since it was read", c.Read, c.Current)
 }
 
-// ReserveEach holds value for each of sources in turn, as Reserve does, under one hold of the target store's lock, until
-// one is refused, and returns the holds of those before it, so sources may yield names as they're asked for, under the
-// lock, cheaply and without blocking: a decision for several objects at once, such as a static
+// ReserveEach holds value for each of sources in turn, as Reserve does, under one hold of the target store's lock,
+// until one is refused, and returns the holds of those before it, so sources may yield names as they're asked for,
+// under the lock, cheaply and without blocking: a decision for several objects at once, such as a static
 // NodePool's replicas, that no other admission interleaves with. admit sees the entries with the holds granted before
 // each counted.
 func (d *derivation[K1, K2, O2, D2, C]) ReserveEach(sources iter.Seq[K1], keys []K2, value func(real C, exists bool) C, ttl time.Duration,
@@ -209,9 +209,9 @@ func (d *derivation[K1, K2, O2, D2, C]) expiresAt(ttl time.Duration) time.Time {
 	return d.to.now().Add(ttl)
 }
 
-// reserveLocked holds value for source, as Reserve and Set do. A pinned hold is bound to the source object as it is now,
-// or to its absence: it ends once another object, or any for a source that doesn't exist, takes the source's key. An
-// unpinned one, for a source that doesn't exist yet, binds to the first object that appears.
+// reserveLocked holds value for source, as Reserve and Set do. A pinned hold is bound to the source object as it is
+// now, or to its absence: it ends once another object, or any for a source that doesn't exist, takes the source's key.
+// An unpinned one, for a source that doesn't exist yet, binds to the first object that appears.
 func (d *derivation[K1, K2, O2, D2, C]) reserveLocked(source K1, keys []K2, value func(real C, exists bool) C, expires time.Time,
 	replacing []K1, pinned bool, admit func(key K2, e Entry[O2, D2]) bool) (*Hold, K2, bool) {
 	var none K2
@@ -349,8 +349,8 @@ func (d *derivation[K1, K2, O2, D2, C]) endLocked(s *sourceSlot[K2, C]) {
 
 // Release ends the hold source holds, whichever Reserve made it, and moves the field back to source's real
 // contribution, for a writer that ends a value it holds without keeping each Reserve's Hold: one whose holds replace
-// each other, such as a NodePool's drift back-off, which each failure re-reserves at its next level. Release of a source
-// that holds nothing does nothing.
+// each other, such as a NodePool's drift back-off, which each failure re-reserves at its next level. Release of a
+// source that holds nothing does nothing.
 func (d *derivation[K1, K2, O2, D2, C]) Release(source K1) {
 	d.to.lock()
 	defer d.to.unlock()

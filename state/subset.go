@@ -32,18 +32,18 @@ type Equaler[T any] interface {
 
 // Subset is the part of each entry a reader depends on, in one store: fn(key, entry) picks it out of the entry, a T,
 // and T's Equal reports whether two are the same to the reader. A change of an entry that leaves its subset equal is no
-// change to what reads the subset: a Source of it enqueues nothing, and a DerivedField of it recomputes nothing. A false
-// equal loses a change; a false unequal costs a recompute. fn and Equal are pure and cheap, never block, and only read
-// the entry, which is the store's own. A Subset is tied to its store by type, so a DerivedField and a Source take only a
-// Subset of the store they read. Make one with SubsetOf, ObjectSubset, or the In of a SubsetSpec.
+// change to what reads the subset: a Source of it enqueues nothing, and a DerivedField of it recomputes nothing. A
+// false equal loses a change; a false unequal costs a recompute. fn and Equal are pure and cheap, never block, and only
+// read the entry, which is the store's own. A Subset is tied to its store by type, so a DerivedField and a Source take
+// only a Subset of the store they read. Make one with SubsetOf, ObjectSubset, or the In of a SubsetSpec.
 type Subset[K comparable, O, D any, T Equaler[T]] struct {
 	store Reader[K, O, D]
 	fn    func(K, Entry[O, D]) T
 	// reads are the slots of the only Derived fields fn reads, from a SubsetSpec, nil for a subset that may read any:
 	// a change that keeps the entry's object and each of their versions leaves the subset equal without computing it.
 	reads []int
-	// entry is whether the subset is the whole entry, EntrySubset's, which a DerivedField recomputes on every change rather
-	// than compare: an entry's subset moves on nearly every change, so comparing it costs more than it saves.
+	// entry is whether the subset is the whole entry, EntrySubset's, which a DerivedField recomputes on every change
+	// rather than compare: an entry's subset moves on nearly every change, so comparing it costs more than it saves.
 	entry bool
 }
 
@@ -52,8 +52,8 @@ func SubsetOf[K comparable, O, D any, T Equaler[T]](store Reader[K, O, D], fn fu
 	return &Subset[K, O, D, T]{store: store, fn: fn}
 }
 
-// Object is the subset of an entry that is its object, compared by identity, which ObjectSubset picks out: a pointer to an
-// API object is a new one on each version the store applies, so a change of the entry's Derived, or a touch
+// Object is the subset of an entry that is its object, compared by identity, which ObjectSubset picks out: a pointer to
+// an API object is a new one on each version the store applies, so a change of the entry's Derived, or a touch
 // a sweep makes, leaves it equal.
 type Object[O comparable] struct{ Object O }
 
@@ -96,8 +96,9 @@ func (t *Subset[K, O, D, T]) same(c Change[K, O, D]) bool {
 }
 
 // SubsetSpec is the part of each entry of a store of K, O and D a reader depends on, as a package-level value, such as
-// a generated one of a +state:subset struct: Of picks it out of an entry, and ReadsDerived are the slots (Field.Slot) of
-// the Derived fields Of reads, every one of them, or nil for an Of that may read any. In returns its Subset of a store.
+// a generated one of a +state:subset struct: Of picks it out of an entry, and ReadsDerived are the slots (Field.Slot)
+// of the Derived fields Of reads, every one of them, or nil for an Of that may read any. In returns its Subset of a
+// store.
 type SubsetSpec[K comparable, O, D any, T Equaler[T]] struct {
 	Of           func(K, Entry[O, D]) T
 	ReadsDerived []int

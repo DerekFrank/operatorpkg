@@ -276,7 +276,8 @@ func (g *pkgGen) hasMethod(t types.Type, name string, params []types.Type, resul
 	return true
 }
 
-// latestOf resolves a latest, whose fields sample the newest contribution into F's fields of their names, ignoring case.
+// latestOf resolves a latest, whose fields sample the newest contribution into F's fields of their names, ignoring
+// case.
 func (g *pkgGen) latestOf(c *contribution, m *marked, fields []*types.Var, fail func(string, ...any) *contribution) *contribution {
 	into, ok := c.into.Underlying().(*types.Struct)
 	if !ok {

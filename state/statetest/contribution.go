@@ -35,10 +35,11 @@ type Contribution[F, C any] interface {
 }
 
 // ExpectContribution checks that prev and next keep the laws state.Contribution states, on fields that start as base:
-// each is Equal to itself, two that are Equal update the fields alike, the zero contribution adds nothing, the zero contribution's Update takes out what Update from zero added for each of
-// prev and next, and next.Update in place of prev equals the zero contribution's Update taking prev out, then
-// next.Update from zero. Running the zero contribution's Update on each of them catches one that reads its own fields
-// as the receiver. Fields compare semantically, so a nil and an empty map are equal, as are equal quantities.
+// each is Equal to itself, two that are Equal update the fields alike, the zero contribution adds nothing, the zero
+// contribution's Update takes out what Update from zero added for each of prev and next, and next.Update in place of
+// prev equals the zero contribution's Update taking prev out, then next.Update from zero. Running the zero
+// contribution's Update on each of them catches one that reads its own fields as the receiver. Fields compare
+// semantically, so a nil and an empty map are equal, as are equal quantities.
 func ExpectContribution[F any, C Contribution[F, C]](t TB, base F, prev, next C) {
 	t.Helper()
 	ExpectContributionWith(t, func(a, b F) bool { return equality.Semantic.DeepEqual(a, b) }, base, prev, next)

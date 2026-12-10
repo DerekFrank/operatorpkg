@@ -23,8 +23,8 @@ type NodeChange = state.Change[string, *corev1.Node, NodeDerived]
 // NodeStore is the Node store and its writes.
 type NodeStore = state.Store[string, *corev1.Node, NodeDerived]
 
-// NodeFields are NodeDerived's fields, by slot, in declaration order: a state.HoldableField for one marked +state:holds,
-// which holds are made on, and a state.Field for any other.
+// NodeFields are NodeDerived's fields, by slot, in declaration order: a state.HoldableField for one
+// marked +state:holds, which holds are made on, and a state.Field for any other.
 var NodeFields = struct {
 	Pods     state.Field[NodeDerived, int]
 	Deleting state.Field[NodeDerived, bool]
@@ -45,8 +45,8 @@ type PodChange = state.Change[types.NamespacedName, *corev1.Pod, PodDerived]
 // PodStore is the Pod store and its writes.
 type PodStore = state.Store[types.NamespacedName, *corev1.Pod, PodDerived]
 
-// PodFields are PodDerived's fields, by slot, in declaration order: a state.HoldableField for one marked +state:holds,
-// which holds are made on, and a state.Field for any other.
+// PodFields are PodDerived's fields, by slot, in declaration order: a state.HoldableField for one
+// marked +state:holds, which holds are made on, and a state.Field for any other.
 var PodFields = struct {
 	Bound    state.Field[PodDerived, string]
 	Requests state.Field[PodDerived, corev1.ResourceList]

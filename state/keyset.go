@@ -38,8 +38,8 @@ const (
 // stay in a slice, in order.
 //
 // The Map holds each key's sequence, the order it was added in, so that its keys flatten in that order, as a slice
-// holds them: a List, which reads each entry, ranges them in the order the store wrote them, which is close to the order
-// they sit in memory, where the Map's hash order would visit them at random, at a cache miss each.
+// holds them: a List, which reads each entry, ranges them in the order the store wrote them, which is close to the
+// order they sit in memory, where the Map's hash order would visit them at random, at a cache miss each.
 type keySet[K comparable] struct {
 	few  []K
 	many Map[K, uint64]

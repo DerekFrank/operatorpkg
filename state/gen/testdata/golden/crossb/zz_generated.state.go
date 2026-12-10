@@ -30,8 +30,8 @@ type Change = state.Change[string, *corev1.Node, NodeDerived]
 // Store is the store of NodeDerived and its writes.
 type Store = state.Store[string, *corev1.Node, NodeDerived]
 
-// Fields are NodeDerived's fields, by slot, in declaration order: a state.HoldableField for one marked +state:holds,
-// which holds are made on, and a state.Field for any other.
+// Fields are NodeDerived's fields, by slot, in declaration order: a state.HoldableField for one
+// marked +state:holds, which holds are made on, and a state.Field for any other.
 var Fields = struct {
 	Cost  state.Field[NodeDerived, float64]
 	Usage state.HoldableField[string, string, *corev1.Node, NodeDerived, crossa.Usage]

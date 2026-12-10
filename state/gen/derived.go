@@ -224,7 +224,7 @@ func (g *pkgGen) writeDerived(w *bytes.Buffer, k *kind) {
 		fmt.Fprintf(&decl, "\t%s %s[%s, %s]\n", f.Name(), g.stateRef("Field"), d, t)
 		fmt.Fprintf(&init, "\t%s: %s(%d, %q, %s, %s),\n", f.Name(), g.stateRef("FieldAt"), slot, name, ptr, equal)
 	}
-	fmt.Fprintf(w, "// %s are %s's fields, by slot, in declaration order: a state.HoldableField for one marked %s,\n", k.fieldsVar(), d, holdsMarker)
-	fmt.Fprintf(w, "// which holds are made on, and a state.Field for any other.\n")
+	fmt.Fprintf(w, "// %s are %s's fields, by slot, in declaration order: a state.HoldableField for one\n", k.fieldsVar(), d)
+	fmt.Fprintf(w, "// marked %s, which holds are made on, and a state.Field for any other.\n", holdsMarker)
 	fmt.Fprintf(w, "var %s = struct {\n%s}{\n%s}\n\n", k.fieldsVar(), decl.String(), init.String())
 }
