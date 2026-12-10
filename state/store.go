@@ -107,6 +107,9 @@ type core[K comparable, O, D any] struct {
 	subscribers []*func(Change[K, O, D])
 	// pending are the changes made under mu, notified once it's released.
 	pending []Change[K, O, D]
+	// writing is one more than the index in pending of the change of the write whose Terms the selector DerivedFields
+	// re-resolve (touchedLocked), or 0: what they contribute to the written key in the same commit merges into it.
+	writing int
 	// objects follows an object store's source, the overlay's Source of its kind; it's nil in a store from NewStore.
 	objects feed
 	// sources are the DerivedFields into the store, by DerivedField; it's synced once they are.
@@ -455,22 +458,38 @@ func (c *core[K, O, D]) storeLocked(key K, cur, next *slot[O, D]) {
 	if next.exists {
 		change.New, change.newSlot = next.entry, next
 	}
-	c.appendPendingLocked(change)
+	written := c.appendPendingLocked(change)
+	outer := c.writing
+	c.writing = written + 1
 	c.touchedLocked(key, touched)
+	c.writing = outer
 }
 
-// appendPendingLocked adds change to what the unlock notifies, merged into the change before it when that's of the same
-// key, which it left existing, and change keeps it existing: one write and what the selector DerivedFields contribute
-// to it in the same commit (touchedLocked) notify as one change, so that a subscriber never sees the entry without
-// them. A change that deletes the entry, or one after it, isn't merged, so that every deletion is notified.
-func (c *core[K, O, D]) appendPendingLocked(change Change[K, O, D]) {
-	if n := len(c.pending); n > 0 {
-		if last := &c.pending[n-1]; last.Key == change.Key && last.Exists && change.Existed && change.Exists {
-			last.New, last.newSlot = change.New, change.newSlot
-			return
+// appendPendingLocked adds change to what the unlock notifies, and returns its index there. It's merged into the change
+// of the write being re-resolved (writing), or else into the change before it, when that's of the same key, which it
+// left existing, and change keeps it existing: one write and what the selector DerivedFields contribute to it in the
+// same commit (touchedLocked) notify as one change, though the commit moves contributions off other keys between the
+// two, so that a subscriber never sees the entry without them. A change that deletes the entry, or one after it, isn't
+// merged, so that every deletion is notified.
+func (c *core[K, O, D]) appendPendingLocked(change Change[K, O, D]) int {
+	merges := func(i int) bool {
+		prev := &c.pending[i]
+		if prev.Key != change.Key || !prev.Exists || !change.Existed || !change.Exists {
+			return false
 		}
+		prev.New, prev.newSlot = change.New, change.newSlot
+		return true
+	}
+	// The written key's change takes change only while it's the key's newest: the changes after it are the commit's
+	// moves off other keys, few.
+	if i := c.writing - 1; i >= 0 && c.pending[i].Key == change.Key && !slices.ContainsFunc(c.pending[i+1:], func(p Change[K, O, D]) bool { return p.Key == change.Key }) && merges(i) {
+		return i
+	}
+	if n := len(c.pending); n > 0 && merges(n-1) {
+		return n - 1
 	}
 	c.pending = append(c.pending, change)
+	return len(c.pending) - 1
 }
 
 // touchedLocked tells each selector DerivedField onto the store of the Terms a write of key touched.

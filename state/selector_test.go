@@ -22,6 +22,7 @@ import (
 	"math/rand/v2"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	ginkgo "github.com/onsi/ginkgo/v2"
@@ -240,6 +241,34 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 		Expect(usageAt(targets, "r").CPU).To(BeZero(), "no tier holds a key")
 		put(targets, target("p", 2, ""))
 		Expect(usageAt(targets, "p").CPU).To(Equal(int64(1)), "the name tier appeared")
+	})
+	ginkgo.It("should notify a tiered selector's new winner once, counted, in the commit that stores it", func() {
+		sources := NewStore[string, selecting, struct{}]()
+		byID := IndexOn(func(_ string, e targetEntry) []string {
+			if id, ok := e.Object.Labels["id"]; ok {
+				return []string{id}
+			}
+			return nil
+		})
+		var targets *targetStore
+		targets = objectStore[string, *corev1.Node, poolFields](WithIndex(byID), WithDerived(DerivedFieldOf[string, *corev1.Node](EntrySubset(sources.Reader), func(_ string, e Entry[selecting, struct{}]) GenericSelector[string] {
+			return Tiered[string](IndexTerm(byID, e.Object.Name), KeyTerm(targets.Reader, e.Object.Name))
+		}, selectingUsage, usageField)))
+		put(targets, target("p", 1, ""))
+		sources.Feed("s", selecting{Name: "p", CPU: 1})
+		var mu sync.Mutex
+		var seen []int64
+		targets.subscribe(func(c Change[string, *corev1.Node, poolFields]) {
+			mu.Lock()
+			defer mu.Unlock()
+			if c.Key == "q" {
+				seen = append(seen, c.New.Derived.CPU)
+			}
+		})
+		put(targets, target("q", 1, "id=p"))
+		mu.Lock()
+		defer mu.Unlock()
+		Expect(seen).To(Equal([]int64{1}), "notified the new winner without its contribution")
 	})
 	ginkgo.It("should resolve a reverse lookup through the target's index, and follow its entries' values", func() {
 		sources := NewStore[string, selecting, struct{}]()
