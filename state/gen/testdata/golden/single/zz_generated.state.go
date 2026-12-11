@@ -42,32 +42,6 @@ var Fields = struct {
 	Requests: state.FieldAt(5, "single.NodeDerived.Requests", func(d *NodeDerived) *map[string]int { return &d.Requests }, func(a, b map[string]int) bool { return maps.Equal(a, b) }),
 }
 
-// nodeInputsSubset is the subset of the entries of the store of NodeDerived that nodeInputs holds.
-var nodeInputsSubset = state.SubsetSpec[string, *corev1.Node, NodeDerived, nodeInputs]{
-	Of: func(_ string, e Entry) nodeInputs {
-		var s nodeInputs
-		s.node = e.Object
-		if e.Object != nil {
-			s.providerID = e.Object.Spec.ProviderID
-		}
-		if e.Object != nil {
-			s.labels = e.Object.ObjectMeta.Labels
-		}
-		if e.Object != nil && e.Object.Spec.ConfigSource != nil && e.Object.Spec.ConfigSource.ConfigMap != nil {
-			s.configMap = e.Object.Spec.ConfigSource.ConfigMap.Name
-		}
-		s.deleting = e.Derived.Deleting
-		s.capacity = state.VersionedOf(Fields.Capacity, e)
-		if e.Derived.Usage != nil {
-			s.usedPods = e.Derived.Usage.Pods
-		}
-		s.pods = state.VersionedOf(Fields.Pods, e)
-		s.linked = e.Derived.Linked.Node
-		return s
-	},
-	ReadsDerived: []int{Fields.Linked.Slot(), Fields.Pods.Slot(), Fields.Deleting.Slot(), Fields.Capacity.Slot(), Fields.Usage.Slot()},
-}
-
 // Equal reports whether a and b are equal, field by field.
 func (a nodeInputs) Equal(b nodeInputs) bool {
 	return a.node == b.node &&
@@ -79,19 +53,6 @@ func (a nodeInputs) Equal(b nodeInputs) bool {
 		a.pods.Version == b.pods.Version &&
 		a.linked == b.linked &&
 		maps.Equal(a.labels, b.labels)
-}
-
-// DeletingInputsSubset is the subset of the entries of the store of NodeDerived that DeletingInputs holds.
-var DeletingInputsSubset = state.SubsetSpec[string, *corev1.Node, NodeDerived, DeletingInputs]{
-	Of: func(_ string, e Entry) DeletingInputs {
-		var s DeletingInputs
-		s.Deleting = e.Derived.Deleting
-		if e.Object != nil {
-			s.Unschedulable = e.Object.Spec.Unschedulable
-		}
-		return s
-	},
-	ReadsDerived: []int{Fields.Deleting.Slot()},
 }
 
 // Equal reports whether a and b are equal, field by field.

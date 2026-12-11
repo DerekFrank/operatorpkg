@@ -57,37 +57,10 @@ var PodFields = struct {
 	}),
 }
 
-// nodeInputsSubset is the subset of the entries of the Node store that nodeInputs holds.
-var nodeInputsSubset = state.SubsetSpec[string, *corev1.Node, NodeDerived, nodeInputs]{
-	Of: func(_ string, e NodeEntry) nodeInputs {
-		var s nodeInputs
-		if e.Object != nil {
-			s.providerID = e.Object.Spec.ProviderID
-		}
-		s.pods = state.VersionedOf(NodeFields.Pods, e)
-		return s
-	},
-	ReadsDerived: []int{NodeFields.Pods.Slot()},
-}
-
 // Equal reports whether a and b are equal, field by field.
 func (a nodeInputs) Equal(b nodeInputs) bool {
 	return a.providerID == b.providerID &&
 		a.pods.Version == b.pods.Version
-}
-
-// podInputsSubset is the subset of the entries of the Pod store that podInputs holds.
-var podInputsSubset = state.SubsetSpec[types.NamespacedName, *corev1.Pod, PodDerived, podInputs]{
-	Of: func(_ types.NamespacedName, e PodEntry) podInputs {
-		var s podInputs
-		if e.Object != nil {
-			s.nodeName = e.Object.Spec.NodeName
-		}
-		s.requests = e.Derived.Requests
-		s.bound = e.Derived.Bound
-		return s
-	},
-	ReadsDerived: []int{PodFields.Bound.Slot(), PodFields.Requests.Slot()},
 }
 
 // Equal reports whether a and b are equal, field by field.

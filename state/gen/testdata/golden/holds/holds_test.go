@@ -26,7 +26,7 @@ func TestHolds(t *testing.T) {
 		t.Errorf("got slots %v", got)
 	}
 	e := state.NewEntry(&corev1.Node{}, NodeClaimDerived{Nominations: 2, Usage: Usage{Pods: 1}}, 0, 5)
-	if got := nominationInputsSubset.Of("a", e); got.nominations.Version != 5 || got.nominations.Value != 2 {
+	if got := state.VersionedOf(Fields.Nominations.Field, e); got.Version != 5 || got.Value != 2 {
 		t.Errorf("got %+v", got)
 	}
 	if got := state.Get(Fields.Usage.Field, e); got.Pods != 1 {

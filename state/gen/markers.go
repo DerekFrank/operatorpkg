@@ -20,7 +20,6 @@ type marked struct {
 	st      *types.Struct
 	equal   *marker
 	derived *marker
-	subset  *marker
 	// contribution is the type's +state:contribution, and contrib what it resolves to.
 	contribution *marker
 	contrib      *contribution
@@ -29,17 +28,15 @@ type marked struct {
 }
 
 // hasEqual reports whether the generated file declares the type's Equal.
-func (m *marked) hasEqual() bool { return m.equal != nil || m.subset != nil || m.contribution != nil }
+func (m *marked) hasEqual() bool { return m.equal != nil || m.contribution != nil }
 
 // marker is one +state: comment line.
 type marker struct {
 	pos token.Pos
 	// kind is a contribution marker's kind.
 	kind string
-	// opts are a derived or contribution marker's key=value options, and a subset marker's store=.
+	// opts are a derived or contribution marker's key=value options.
 	opts map[string]string
-	// paths are a subset marker's paths, in order.
-	paths []string
 }
 
 // markers returns the package's marked types in source order, reporting markers that are malformed or mark a type
@@ -257,29 +254,6 @@ func (g *pkgGen) parseMarker(m *marked, pos token.Pos, text string) {
 			return
 		}
 		set(&m.derived, &marker{pos: pos, opts: opts})
-	case "subset":
-		if sep != '=' || strings.TrimSpace(args) == "" {
-			g.errorf(pos, "+state:subset needs its paths: +state:subset=Object.A.B,Derived.C")
-			return
-		}
-		mk := &marker{pos: pos, opts: map[string]string{}}
-		for _, item := range strings.Split(args, ",") {
-			item = strings.TrimSpace(item)
-			if store, ok := strings.CutPrefix(item, "store="); ok {
-				if _, dup := mk.opts["store"]; dup {
-					g.errorf(pos, "+state:subset has store= twice")
-					return
-				}
-				mk.opts["store"] = store
-				continue
-			}
-			if strings.Contains(item, "=") {
-				g.errorf(pos, "+state:subset has an unknown option %q; it takes paths and store=", item)
-				return
-			}
-			mk.paths = append(mk.paths, item)
-		}
-		set(&m.subset, mk)
 	case "contribution":
 		kindName, rest, _ := strings.Cut(args, ",")
 		kindName = strings.TrimSpace(kindName)
@@ -293,7 +267,7 @@ func (g *pkgGen) parseMarker(m *marked, pos token.Pos, text string) {
 		}
 		set(&m.contribution, &marker{pos: pos, kind: kindName, opts: opts})
 	default:
-		g.errorf(pos, "unknown marker +state:%s; the markers are +state:equal, +state:derived, +state:subset, "+
+		g.errorf(pos, "unknown marker +state:%s; the markers are +state:equal, +state:derived, "+
 			"+state:contribution, and %s on a field", name, holdsMarker)
 	}
 }

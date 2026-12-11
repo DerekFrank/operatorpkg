@@ -245,28 +245,3 @@ var _ = ginkgo.Describe("SetAt", func() {
 		}
 	})
 })
-
-var _ = ginkgo.Describe("SubsetSpec", func() {
-	ginkgo.It("should leave a subset equal, without computing it, on a change that keeps the object and the fields it reads", func() {
-		var calls int
-		spec := SubsetSpec[string, string, poolFields, Value[int]]{
-			Of: func(_ string, e Entry[string, poolFields]) Value[int] {
-				calls++
-				return Value[int]{V: e.Derived.Backoff.Level}
-			},
-			ReadsDerived: []int{backoffField.Slot()},
-		}
-		sub := spec.In(newPools().Reader)
-		change := func(old, new Entry[string, poolFields]) Change[string, string, poolFields] {
-			return Change[string, string, poolFields]{Key: "x", Old: old, New: new, Existed: true, Exists: true}
-		}
-		old := NewEntry("p", poolFields{Backoff: backoff{Level: 1}}, 0, 0, 0, 5)
-		Expect(sub.same(change(old, NewEntry("p", poolFields{Reserved: 1, Backoff: backoff{Level: 1}}, 0, 7, 0, 5)))).To(BeTrue())
-		Expect(calls).To(BeZero(), "a change of a field it doesn't read, want Of not called")
-		Expect(sub.same(change(old, NewEntry("p", poolFields{Backoff: backoff{Level: 2}}, 0, 0, 0, 6)))).To(BeFalse())
-		Expect(calls).To(Equal(2), "a change of a field it reads, computed")
-		calls = 0
-		Expect(SubsetSpec[string, string, poolFields, Value[int]]{Of: spec.Of}.In(newPools().Reader).same(change(old, old))).To(BeTrue())
-		Expect(calls).To(Equal(2), "a spec without ReadsDerived, computed")
-	})
-})

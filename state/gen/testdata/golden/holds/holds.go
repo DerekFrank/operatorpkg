@@ -46,7 +46,7 @@ type NodeClaimDerived struct {
 
 // nominationInputs reads a held field's version.
 //
-// +state:subset=Derived.Nominations,Derived.Deleting
+// +state:equal
 type nominationInputs struct {
 	nominations state.Versioned[Nominations]
 	deleting    bool

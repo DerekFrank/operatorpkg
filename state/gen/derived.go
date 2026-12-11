@@ -45,16 +45,6 @@ func (k *kind) holdable(f *types.Var) bool {
 	return ok
 }
 
-// slot returns the slot of the Derived struct's field f, or -1.
-func (k *kind) slot(f *types.Var) int {
-	for i, field := range k.fields {
-		if field == f {
-			return i
-		}
-	}
-	return -1
-}
-
 // derivedKinds returns the package's kinds by their Derived type, reporting what's wrong with their markers.
 func (g *pkgGen) derivedKinds(marked []*marked) map[*types.TypeName]*kind {
 	var kinds []*kind

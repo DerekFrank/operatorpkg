@@ -76,13 +76,29 @@ type pair struct {
 	eq   func() bool
 }
 
+func quotaOf(e Entry) quotaInputs {
+	return quotaInputs{NodeClaim: e.Object, Node: e.Derived.Linked.Node, Requirements: e.Derived.Linked.Requirements,
+		Largest: e.Derived.LaunchCapacity}
+}
+
+func launchOf(e Entry) launchInputs {
+	return launchInputs{ProviderID: e.Object.Status.ProviderID, Deleting: e.Derived.Deleting, NodeClass: e.Object.Spec.NodeClassRef,
+		Requirements: e.Object.Spec.Requirements, Labels: e.Object.Labels, InstanceTypes: e.Derived.InstanceTypes}
+}
+
+func disruptionOf(e Entry) disruptionInputs {
+	u := e.Derived.Linked.Usage
+	return disruptionInputs{ProviderID: e.Object.Status.ProviderID, Node: e.Derived.Linked.Node, Deleting: e.Derived.Deleting,
+		Nominations: state.VersionedOf(Fields.Nominations, e), Pods: u.Pods, Terminating: u.Terminating, DoNotDisruptPods: u.DoNotDisrupt}
+}
+
 func pairs() []pair {
 	e1, e2 := entries()
-	q1, q2 := quotaInputsSubset.Of("a", e1), quotaInputsSubset.Of("a", e2)
+	q1, q2 := quotaOf(e1), quotaOf(e2)
 	// The quota subsets of two versions of a NodeClaim's object differ in nodeClaim; compare one version's, read twice.
 	q2.NodeClaim = q1.NodeClaim
-	l1, l2 := launchInputsSubset.Of("a", e1), launchInputsSubset.Of("a", e2)
-	d1, d2 := disruptionInputsSubset.Of("a", e1), disruptionInputsSubset.Of("a", e2)
+	l1, l2 := launchOf(e1), launchOf(e2)
+	d1, d2 := disruptionOf(e1), disruptionOf(e2)
 	return []pair{
 		{"quotaInputs", q1, q2, func() bool { return q1.Equal(q2) }},
 		{"launchInputs", l1, l2, func() bool { return l1.Equal(l2) }},

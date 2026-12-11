@@ -7,7 +7,7 @@ equal.go:19:1: +state:equal takes no arguments
 equal.go:23:6: +state markers mark a struct type, and NotStruct is a int
 equal.go:26:6: +state markers mark a non-generic struct type, and Generic is generic
 equal.go:29:6: +state markers mark a defined struct type, and Alias is an alias
-equal.go:34:1: unknown marker +state:equals; the markers are +state:equal, +state:derived, +state:subset, +state:contribution, and +state:holds on a field
+equal.go:34:1: unknown marker +state:equals; the markers are +state:equal, +state:derived, +state:contribution, and +state:holds on a field
 equal.go:38:1: duplicate +state:equal marker; the first is at equal.go:37:1
 equal.go:42:6: HasEqual has an Equal method at equal.go:45:17; remove it, or the +state marker that generates one
 equal.go:47:1: +state:equal is not in the doc comment of a type declaration, nor a +state:holds of a struct field

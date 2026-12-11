@@ -1,2 +1,1 @@
 clash.go:10:1: generated Entry clashes with Entry declared at clash.go:16:6
-clash.go:20:1: generated inputsSubset clashes with inputsSubset declared at clash.go:25:5

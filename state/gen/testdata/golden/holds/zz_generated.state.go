@@ -55,17 +55,6 @@ var Fields = struct {
 	Phase:       state.FieldAt(4, "holds.NodeClaimDerived.Phase", func(d *NodeClaimDerived) *corev1.NodePhase { return &d.Phase }, func(a, b corev1.NodePhase) bool { return a == b }),
 }
 
-// nominationInputsSubset is the subset of the entries of the NodeClaim store that nominationInputs holds.
-var nominationInputsSubset = state.SubsetSpec[string, *corev1.Node, NodeClaimDerived, nominationInputs]{
-	Of: func(_ string, e Entry) nominationInputs {
-		var s nominationInputs
-		s.nominations = state.VersionedOf(Fields.Nominations.Field, e)
-		s.deleting = e.Derived.Deleting
-		return s
-	},
-	ReadsDerived: []int{Fields.Nominations.Slot(), Fields.Deleting.Slot()},
-}
-
 // Equal reports whether a and b are equal, field by field.
 func (a nominationInputs) Equal(b nominationInputs) bool {
 	return a.nominations.Version == b.nominations.Version &&

@@ -47,8 +47,7 @@ type KeysOf[K1 comparable, T any, K2 comparable] interface {
 // the target re-resolves.
 //
 // A change of a source entry that exists before and after it computes the subset of both its old and its new entry, and
-// is skipped if the two are Equal, or if a SubsetSpec's ReadsDerived shows the subset unmoved without computing it. Any
-// other change recomputes key and contribution from the entry the store holds then and commits them, and an unchanged
+// is skipped if the two are Equal. Any other change recomputes key and contribution from the entry the store holds then and commits them, and an unchanged
 // contribution to the same keys moves no field and notifies no one. A sweep's touch, and a commit redone because its
 // source slot changed, instead compare the subset with the one the source's committed record was computed from, under
 // the target's lock, and an equal one commits nothing; a source whose record contributes nothing and holds no hold keeps

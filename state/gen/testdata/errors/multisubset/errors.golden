@@ -1,1 +1,0 @@
-multisubset.go:14:1: the package has 2 +state:derived types, so +state:subset of inputs needs store=Name

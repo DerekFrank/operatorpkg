@@ -47,7 +47,7 @@ type Entry[O, D any] struct {
 }
 
 // NewEntry returns an entry of o and d whose Derived fields are at versions, by slot, and whose object is at version 0:
-// an entry as a store would hold it, for a test of code that reads entries, such as a SubsetSpec's Of.
+// an entry as a store would hold it, for a test of code that reads entries, such as a Subset's.
 func NewEntry[O, D any](o O, d D, versions ...uint64) Entry[O, D] {
 	return Entry[O, D]{Object: o, Derived: d, versions: slices.Clone(versions)}
 }

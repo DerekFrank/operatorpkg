@@ -35,7 +35,7 @@ type Usage struct {
 // nodeInputs covers each kind of path: the object itself, its fields, a promoted field, a path through pointers, a
 // Derived field, a Versioned one, and a Derived path through a pointer.
 //
-// +state:subset=Object,Object.Spec.ProviderID,Object.Labels,Object.Spec.ConfigSource.ConfigMap.Name,Derived.Deleting,Derived.Capacity,Derived.Usage.Pods,Derived.Pods,Derived.Linked.Node
+// +state:equal
 type nodeInputs struct {
 	node       *corev1.Node
 	providerID string
@@ -48,10 +48,9 @@ type nodeInputs struct {
 	linked     *corev1.Node
 }
 
-// DeletingInputs is a subset that's also marked equal, which generates one Equal.
+// DeletingInputs is a struct marked equal.
 //
 // +state:equal
-// +state:subset=Derived.Deleting,Object.Spec.Unschedulable
 type DeletingInputs struct {
 	Deleting      bool
 	Unschedulable bool

@@ -35,20 +35,6 @@ var Fields = struct {
 	Taints: st.FieldAt(1, "imports.Derived.Taints", func(d *Derived) *[]v1.Taint { return &d.Taints }, func(a, b []v1.Taint) bool { return slices.Equal(a, b) }),
 }
 
-// inputsSubset is the subset of the entries of the Node store that inputs holds.
-var inputsSubset = st.SubsetSpec[string, *v1.Node, Derived, inputs]{
-	Of: func(_ string, e Entry) inputs {
-		var s inputs
-		if e.Object != nil {
-			s.allocatable = e.Object.Status.Allocatable
-		}
-		s.capacity = st.VersionedOf(Fields.Capacity, e)
-		s.taints = e.Derived.Taints
-		return s
-	},
-	ReadsDerived: []int{Fields.Capacity.Slot(), Fields.Taints.Slot()},
-}
-
 // Equal reports whether a and b are equal, field by field.
 func (a inputs) Equal(b inputs) bool {
 	return a.capacity.Version == b.capacity.Version &&

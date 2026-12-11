@@ -80,7 +80,7 @@ type NodeClaimDerived struct {
 // under an unexported field: the NodeClaim, its Node and that Node's requirements, by identity, and its
 // LaunchCapacity, a ResourceList.
 //
-// +state:subset=Object,Derived.Linked.Node,Derived.Linked.Requirements,Derived.LaunchCapacity
+// +state:equal
 type quotaInputs struct {
 	NodeClaim    *NodeClaim
 	Node         *corev1.Node
@@ -91,7 +91,7 @@ type quotaInputs struct {
 // launchInputs is shaped as Karpenter's: what decides the NodeClaim's launch options, its labels, and its
 // InstanceTypes.
 //
-// +state:subset=Object.Status.ProviderID,Derived.Deleting,Object.Spec.NodeClassRef,Object.Spec.Requirements,Object.Labels,Derived.InstanceTypes
+// +state:equal
 type launchInputs struct {
 	ProviderID    string
 	Deleting      bool
@@ -103,7 +103,7 @@ type launchInputs struct {
 
 // disruptionInputs is shaped as Karpenter's: scalars of the NodeClaim, and of its Node and the pods bound to it.
 //
-// +state:subset=Object.Status.ProviderID,Derived.Linked.Node,Derived.Deleting,Derived.Nominations,Derived.Linked.Usage.Pods,Derived.Linked.Usage.Terminating,Derived.Linked.Usage.DoNotDisrupt
+// +state:equal
 type disruptionInputs struct {
 	ProviderID       string
 	Node             *corev1.Node

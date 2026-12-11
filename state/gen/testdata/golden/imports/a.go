@@ -24,7 +24,7 @@ type Derived struct {
 
 // inputs reads a ResourceList, whose Quantity's package the source never imports.
 //
-// +state:subset=Object.Status.Allocatable,Derived.Capacity,Derived.Taints
+// +state:equal
 type inputs struct {
 	allocatable v1.ResourceList
 	capacity    st.Versioned[v1.ResourceList]

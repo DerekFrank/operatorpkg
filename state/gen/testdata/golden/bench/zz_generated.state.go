@@ -59,48 +59,12 @@ var Fields = struct {
 	Nominations: state.FieldAt(5, "bench.NodeClaimDerived.Nominations", func(d *NodeClaimDerived) *int { return &d.Nominations }, func(a, b int) bool { return a == b }),
 }
 
-// quotaInputsSubset is the subset of the entries of the NodeClaim store that quotaInputs holds.
-var quotaInputsSubset = state.SubsetSpec[string, *NodeClaim, NodeClaimDerived, quotaInputs]{
-	Of: func(_ string, e Entry) quotaInputs {
-		var s quotaInputs
-		s.NodeClaim = e.Object
-		s.Node = e.Derived.Linked.Node
-		s.Requirements = e.Derived.Linked.Requirements
-		s.Largest = e.Derived.LaunchCapacity
-		return s
-	},
-	ReadsDerived: []int{Fields.Linked.Slot(), Fields.LaunchCapacity.Slot()},
-}
-
 // Equal reports whether a and b are equal, field by field.
 func (a quotaInputs) Equal(b quotaInputs) bool {
 	return a.NodeClaim == b.NodeClaim &&
 		a.Node == b.Node &&
 		a.Requirements == b.Requirements &&
 		maps.EqualFunc(a.Largest, b.Largest, func(x, y resource.Quantity) bool { return x.Cmp(y) == 0 })
-}
-
-// launchInputsSubset is the subset of the entries of the NodeClaim store that launchInputs holds.
-var launchInputsSubset = state.SubsetSpec[string, *NodeClaim, NodeClaimDerived, launchInputs]{
-	Of: func(_ string, e Entry) launchInputs {
-		var s launchInputs
-		if e.Object != nil {
-			s.ProviderID = e.Object.Status.ProviderID
-		}
-		s.Deleting = e.Derived.Deleting
-		if e.Object != nil {
-			s.NodeClass = e.Object.Spec.NodeClassRef
-		}
-		if e.Object != nil {
-			s.Requirements = e.Object.Spec.Requirements
-		}
-		if e.Object != nil {
-			s.Labels = e.Object.ObjectMeta.Labels
-		}
-		s.InstanceTypes = e.Derived.InstanceTypes
-		return s
-	},
-	ReadsDerived: []int{Fields.InstanceTypes.Slot(), Fields.Deleting.Slot()},
 }
 
 // Equal reports whether a and b are equal, field by field.
@@ -111,30 +75,6 @@ func (a launchInputs) Equal(b launchInputs) bool {
 		slices.EqualFunc(a.Requirements, b.Requirements, func(x, y Requirement) bool { return x.Equal(y) }) &&
 		maps.Equal(a.Labels, b.Labels) &&
 		maps.EqualFunc(a.InstanceTypes, b.InstanceTypes, func(x, y LaunchOption) bool { return x.Equal(y) })
-}
-
-// disruptionInputsSubset is the subset of the entries of the NodeClaim store that disruptionInputs holds.
-var disruptionInputsSubset = state.SubsetSpec[string, *NodeClaim, NodeClaimDerived, disruptionInputs]{
-	Of: func(_ string, e Entry) disruptionInputs {
-		var s disruptionInputs
-		if e.Object != nil {
-			s.ProviderID = e.Object.Status.ProviderID
-		}
-		s.Node = e.Derived.Linked.Node
-		s.Deleting = e.Derived.Deleting
-		s.Nominations = state.VersionedOf(Fields.Nominations, e)
-		if e.Derived.Linked.Usage != nil {
-			s.Pods = e.Derived.Linked.Usage.Pods
-		}
-		if e.Derived.Linked.Usage != nil {
-			s.Terminating = e.Derived.Linked.Usage.Terminating
-		}
-		if e.Derived.Linked.Usage != nil {
-			s.DoNotDisruptPods = e.Derived.Linked.Usage.DoNotDisrupt
-		}
-		return s
-	},
-	ReadsDerived: []int{Fields.Linked.Slot(), Fields.Deleting.Slot(), Fields.Nominations.Slot()},
 }
 
 // Equal reports whether a and b are equal, field by field.

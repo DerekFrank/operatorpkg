@@ -8,12 +8,7 @@
 //	// +state:derived:store=Node,key=string,object=*corev1.Node
 //
 // on a Derived struct generates the aliases of its store's types, Entry, Reader, Change and Store, and its
-// Fields, by slot, store= being needed, and prefixing them, only in a package of more than one; and
-//
-//	// +state:subset=Object.Status.ProviderID,Derived.Deleting
-//
-// on a struct type generates its SubsetSpec, <Type>Subset, filling its fields from the paths in order, and its Equal,
-// store=Name naming the +state:derived store it reads in a package of more than one;
+// Fields, by slot, store= being needed, and prefixing them, only in a package of more than one;
 //
 //	// +state:holds[,source=<KeyType>]
 //

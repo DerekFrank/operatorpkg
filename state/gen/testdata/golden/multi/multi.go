@@ -26,7 +26,7 @@ type PodDerived struct {
 
 // nodeInputs reads the Node store.
 //
-// +state:subset=Object.Spec.ProviderID,Derived.Pods,store=Node
+// +state:equal
 type nodeInputs struct {
 	providerID string
 	pods       state.Versioned[int]
@@ -34,7 +34,7 @@ type nodeInputs struct {
 
 // podInputs reads the Pod store.
 //
-// +state:subset=store=Pod,Object.Spec.NodeName,Derived.Requests,Derived.Bound
+// +state:equal
 type podInputs struct {
 	nodeName string
 	requests corev1.ResourceList
