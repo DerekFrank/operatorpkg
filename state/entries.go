@@ -18,13 +18,11 @@ package state
 
 import (
 	"iter"
-
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// Objects returns the object of each entry seq yields, in its order. seq is a Reader's List or an Index's, and the
-// objects are as it returns them: copies, or, with client.UnsafeDisableDeepCopy, the store's own, read-only. Such as
-// the pods bound to a Node: Objects(PodsByNode.List(pods, name)).
+// Objects returns the object of each entry seq yields, in its order. seq is a Reader's List, an Index's or a Where of
+// one, and the objects are as it returns them: copies, or, with client.UnsafeDisableDeepCopy, the store's own,
+// read-only. Such as the pods bound to a Node: Objects(PodsByNode.List(pods, name)).
 func Objects[K comparable, O, D any](seq iter.Seq2[K, Entry[O, D]]) []O {
 	var objects []O
 	for _, e := range seq {
@@ -33,32 +31,15 @@ func Objects[K comparable, O, D any](seq iter.Seq2[K, Entry[O, D]]) []O {
 	return objects
 }
 
-// ObjectsOf returns the objects of the entries of store that idx indexes under v, the store's own, read-only: Objects of
-// idx.List(store, v, client.UnsafeDisableDeepCopy). Such as the VolumeAttachments to a Node:
-// ObjectsOf(ByNode, attachments, name).
-func ObjectsOf[K comparable, O, D any, V comparable](idx *Index[K, O, D, V], store Reader[K, O, D], v V) []O {
-	return Objects(idx.List(store, v, client.UnsafeDisableDeepCopy))
-}
-
-// ObjectsWhere returns the object of each entry seq yields that keep keeps, in its order, as Objects does.
-func ObjectsWhere[K comparable, O, D any](seq iter.Seq2[K, Entry[O, D]], keep func(Entry[O, D]) bool) []O {
-	var objects []O
-	for _, e := range seq {
-		if keep(e) {
-			objects = append(objects, e.Object)
+// Where yields each key and entry seq yields that keep keeps, in its order, as it ranges seq. seq is a Reader's List or
+// an Index's, and the entries' objects are as it returns them. Such as the running pods bound to a Node:
+// Objects(Where(PodsByNode.List(pods, name), running)).
+func Where[K comparable, O, D any](seq iter.Seq2[K, Entry[O, D]], keep func(Entry[O, D]) bool) iter.Seq2[K, Entry[O, D]] {
+	return func(yield func(K, Entry[O, D]) bool) {
+		for k, e := range seq {
+			if keep(e) && !yield(k, e) {
+				return
+			}
 		}
 	}
-	return objects
-}
-
-// Where returns each entry seq yields that keep keeps, in its order. seq is a Reader's List or an Index's, and the
-// entries' objects are as it returns them.
-func Where[K comparable, O, D any](seq iter.Seq2[K, Entry[O, D]], keep func(Entry[O, D]) bool) []Entry[O, D] {
-	var kept []Entry[O, D]
-	for _, e := range seq {
-		if keep(e) {
-			kept = append(kept, e)
-		}
-	}
-	return kept
 }

@@ -87,23 +87,22 @@ var _ = ginkgo.Describe("Entry helpers", func() {
 
 	ginkgo.It("should collect a Reader's List", func() {
 		Expect(podNames(Objects(pods.List()))).To(ConsistOf("a", "b", "c", "d"))
-		Expect(podNames(ObjectsWhere(pods.List(), running))).To(ConsistOf("b", "c", "d"))
-		Expect(Where(pods.List(), running)).To(HaveLen(3))
+		Expect(podNames(Objects(Where(pods.List(), running)))).To(ConsistOf("b", "c", "d"))
 	})
 	ginkgo.It("should collect an Index's List in its order", func() {
 		Expect(podNames(Objects(podsByNode.List(pods.Reader, "n1")))).To(Equal([]string{"c", "a", "b"}))
-		Expect(podNames(ObjectsWhere(podsByNode.List(pods.Reader, "n1"), running))).To(Equal([]string{"c", "b"}))
-		Expect(podNames(ObjectsOf(podsByNode, pods.Reader, "n1"))).To(Equal([]string{"c", "a", "b"}))
-		kept := Where(podsByNode.List(pods.Reader, "n1"), running)
-		Expect(kept).To(HaveLen(2))
-		Expect(kept[0].Object.Name).To(Equal("c"))
-		Expect(kept[1].Object.Name).To(Equal("b"))
+		Expect(podNames(Objects(Where(podsByNode.List(pods.Reader, "n1"), running)))).To(Equal([]string{"c", "b"}))
+		var keys []string
+		for k := range Where(podsByNode.List(pods.Reader, "n1"), running) {
+			keys = append(keys, k.Name)
+			break
+		}
+		Expect(keys).To(Equal([]string{"c"}), "a Where whose range stops at the first entry")
 	})
 	ginkgo.It("should return nothing for an empty List", func() {
 		Expect(Objects(podsByNode.List(pods.Reader, "none"))).To(BeEmpty())
-		Expect(ObjectsOf(podsByNode, pods.Reader, "none")).To(BeEmpty())
-		Expect(ObjectsWhere(podsByNode.List(pods.Reader, "n2"), func(Entry[*corev1.Pod, struct{}]) bool { return false })).To(BeEmpty())
-		Expect(Where(podsByNode.List(pods.Reader, "none"), running)).To(BeEmpty())
+		Expect(Objects(Where(podsByNode.List(pods.Reader, "n2"), func(Entry[*corev1.Pod, struct{}]) bool { return false }))).To(BeEmpty())
+		Expect(Objects(Where(podsByNode.List(pods.Reader, "none"), running))).To(BeEmpty())
 	})
 	ginkgo.It("should keep the List's copy semantics", func() {
 		key := types.NamespacedName{Namespace: "default", Name: "d"}
@@ -111,8 +110,7 @@ var _ = ginkgo.Describe("Entry helpers", func() {
 		Expect(Objects(podsByNode.List(pods.Reader, "n2"))[0]).ToNot(BeIdenticalTo(held.Object), "Objects of a List, want a copy")
 		Expect(Objects(podsByNode.List(pods.Reader, "n2", client.UnsafeDisableDeepCopy))[0]).To(BeIdenticalTo(held.Object),
 			"Objects of a List with UnsafeDisableDeepCopy, want the store's own object")
-		Expect(ObjectsOf(podsByNode, pods.Reader, "n2")[0]).To(BeIdenticalTo(held.Object), "ObjectsOf, want the store's own object")
-		Expect(Where(pods.List(client.UnsafeDisableDeepCopy), func(e Entry[*corev1.Pod, struct{}]) bool { return e.Object.Name == "d" })[0].Object).
+		Expect(Objects(Where(pods.List(client.UnsafeDisableDeepCopy), func(e Entry[*corev1.Pod, struct{}]) bool { return e.Object.Name == "d" }))[0]).
 			To(BeIdenticalTo(held.Object), "Where of a List with UnsafeDisableDeepCopy, want the store's own object")
 	})
 })

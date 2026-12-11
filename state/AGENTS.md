@@ -43,8 +43,7 @@ only.
   the selectors (`GenericSelector`), the
   holds (`HoldableField`, `Holds`, `Hold`), the sources `Reader.Source`,
   `Wake`, `Merge` and `Mapped`, the startup gate (`Gate`, `WithGate`), and
-  the helpers over a `List`: `Objects`, `ObjectsWhere`, `ObjectsOf` and
-  `Where`.
+  the helpers over a `List`: `Objects` and `Where`.
 - **`state/statetest`** checks a `Contribution`'s laws
   (`ExpectContribution`, `ExpectContributionWith`), holds `Objects`, fake
   informers a test fills in place of the API server's watches, under a real
@@ -790,9 +789,10 @@ for _, p := range pods.List(client.UnsafeDisableDeepCopy) { // the store's own o
   `state.WithoutHolds`. Any other option panics, naming it, including
   `client.MatchingFields`: matching a field is an [Index](#index)'s `List`.
 - **A `List` is collected with the helpers**, a Reader's or an Index's alike,
-  keeping its order and copy semantics: `Objects`, `ObjectsWhere(seq, keep)`,
-  `ObjectsOf(idx, store, v)`, the objects `idx` holds under `v`, read-only,
-  and `Where(seq, keep)`, the entries `keep` keeps. A spec reads keys and
+  keeping its order and copy semantics: `Objects(seq)`, its objects, and
+  `Where(seq, keep)`, the lazy sequence of the entries `keep` keeps, so the
+  objects of the running pods bound to a Node are
+  `Objects(Where(ByNode.List(pods, name), running))`. A spec reads keys and
   `Derived` fields with `statetest.Keys` and `statetest.DerivedOf`.
 - **A read takes one lookup per store per object.** A value aggregated across
   objects is a derived field.
