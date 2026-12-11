@@ -56,8 +56,8 @@ const (
 // The gate opens once, and stays open: a store or hook joining after it's open doesn't hold it.
 //
 //	g := state.NewGate()
-//	pods := state.NewObjectStore[types.NamespacedName, *corev1.Pod, PodFields](podSource, state.WithGate(g))
-//	nodes := state.NewObjectStore[string, *corev1.Node, NodeFields](nodeSource, state.WithGate(g),
+//	pods := state.NewObjectStore[types.NamespacedName, *corev1.Pod, PodFields](podSource, g)
+//	nodes := state.NewObjectStore[string, *corev1.Node, NodeFields](nodeSource, g,
 //		state.WithDerived(nodeUsage))
 //	// The PVC driver feed fills a NewStore of each PVC's driver, which joins the gate through its first List.
 //	g.Await("PVC drivers", pvcFeed.Listed)

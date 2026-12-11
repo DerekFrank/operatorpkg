@@ -14,8 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package gated registers controllers that read stores, through the gate and otherwise, and builds object stores with
-// and without it.
+// Package gated registers controllers that read stores, through the gate and otherwise.
 package gated
 
 import (
@@ -54,14 +53,4 @@ func Wire(ctx context.Context, m manager.Manager, g *state.Gate, r *Reconciler) 
 		return err
 	}
 	return g.Register(ctx, m, r, c)
-}
-
-// Stores builds the object stores.
-func Stores(g *state.Gate, from any, opts ...state.StoreOption) {
-	_ = state.NewObjectStore[string, int, struct{}](from) // want `an object store built without WithGate, which the gate doesn't wait for: build it WithGate`
-	_ = state.NewObjectStore[string, int, struct{}](from, state.WithGate(g))
-	// The options passed on may hold the gate.
-	_ = state.NewObjectStore[string, int, struct{}](from, opts...)
-	// A store from NewStore joins the gate of the stores it derives from.
-	_ = state.NewStore[string, int, struct{}]()
 }

@@ -19,14 +19,12 @@ package gated
 import (
 	"context"
 
-	"github.com/awslabs/operatorpkg/state"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 )
 
-// registerInTest registers and builds as a test does, as it likes.
+// registerInTest registers as a test does, as it likes.
 func registerInTest(ctx context.Context, m manager.Manager, r *Reconciler) {
 	_ = r.Register(ctx, m)
-	_ = state.NewObjectStore[string, int, struct{}](nil)
 }
 
 var _ = registerInTest

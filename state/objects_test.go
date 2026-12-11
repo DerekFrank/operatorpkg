@@ -36,7 +36,18 @@ func objectStore[K comparable, S client.Object, D any](opts ...StoreOption) *Sto
 
 // objectStoreOf returns an object store that follows from's informer of S, through the overlay.
 func objectStoreOf[K comparable, S client.Object, D any](from *statetest.Objects, opts ...StoreOption) *Store[K, S, D] {
-	s := NewObjectStore[K, S, D](from.Source(newObject[S]()), opts...)
+	// A test names the store's gate WithGate, which NewObjectStore takes positionally; a store a test gates on nothing
+	// joins a gate of its own.
+	g := NewGate()
+	var rest []StoreOption
+	for _, opt := range opts {
+		if o, ok := opt.(gateOption); ok {
+			g = o.gate
+			continue
+		}
+		rest = append(rest, opt)
+	}
+	s := NewObjectStore[K, S, D](from.Source(newObject[S]()), g, rest...)
 	sources.Store(s.s, from)
 	return s
 }

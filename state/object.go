@@ -162,15 +162,17 @@ func keyOf[K comparable]() func(types.NamespacedName) K {
 // under a name replaces the object, which ends the holds on its entry. It's synced once from is and it has applied
 // every key from held then; Start waits for that, as a manager runnable. A nil from is a kind the client doesn't
 // overlay, such as one whose CRD only a feature gate installs: the store holds nothing, and is synced. It builds the
-// indexes and DerivedFields of opts into the store before it follows from, and joins the Gate WithGate names, or else
-// the gate of a store a DerivedField into it is from. It panics on an option that doesn't
+// indexes and DerivedFields of opts into the store before it follows from, and joins g, which a controller registered
+// through g waits on; a nil g panics. It panics on an option that doesn't
 // configure an object store of S keyed by K, such as another store's, and as NewStore does on the indexes and
 // DerivedFields it builds in.
-func NewObjectStore[K comparable, S client.Object, D any](from *overlay.Source, opts ...StoreOption) *Store[K, S, D] {
+func NewObjectStore[K comparable, S client.Object, D any](from *overlay.Source, g *Gate, opts ...StoreOption) *Store[K, S, D] {
+	if g == nil {
+		panic(fmt.Sprintf("NewObjectStore of %T without a gate: every object store joins the gate its readers wait on", *new(S)))
+	}
 	key := keyOf[K]()
 	in := func(S) bool { return true }
 	var clk clock.WithDelayedExecution = clock.RealClock{}
-	var g *Gate
 	var name string
 	var b bindings[K, S, D]
 	for _, opt := range opts {
@@ -178,8 +180,6 @@ func NewObjectStore[K comparable, S client.Object, D any](from *overlay.Source, 
 			continue
 		}
 		switch o := opt.(type) {
-		case gateOption:
-			g = o.gate
 		case nameOption:
 			name = o.name
 		case filterOption[S]:

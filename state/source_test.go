@@ -130,7 +130,7 @@ var _ = ginkgo.Describe("Store Source", func() {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		from := statetest.NewUnsyncedObjects()
-		nodeClaims := NewObjectStore[types.NamespacedName, *corev1.Node, struct{}](from.Source(&corev1.Node{}))
+		nodeClaims := NewObjectStore[types.NamespacedName, *corev1.Node, struct{}](from.Source(&corev1.Node{}), NewGate())
 		pools := newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, usageOf, usageField)))
 		waitCtx, waitCancel := context.WithTimeout(ctx, 100*time.Millisecond)
 		defer waitCancel()

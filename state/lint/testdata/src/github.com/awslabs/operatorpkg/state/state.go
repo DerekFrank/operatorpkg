@@ -85,7 +85,7 @@ type option struct{}
 
 func (option) storeOption() {}
 
-func NewObjectStore[K comparable, O, D any](any, ...StoreOption) *Store[K, O, D] {
+func NewObjectStore[K comparable, O, D any](any, *Gate, ...StoreOption) *Store[K, O, D] {
 	return &Store[K, O, D]{}
 }
 

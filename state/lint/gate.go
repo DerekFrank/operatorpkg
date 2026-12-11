@@ -29,9 +29,6 @@ const (
 	contextPkg    = "context"
 )
 
-// gateOption is the store option that makes a store join a Gate.
-const gateOption = "WithGate"
-
 // checkGateRegister reports, outside the state package and tests, a call of a controller's Register(context.Context,
 // manager.Manager) error, of operatorpkg's controller.Controller or of a type declared in a package that depends on the
 // state package, unless it's in such a Register method itself, which passes on the manager it was given, and with it
@@ -84,24 +81,4 @@ func inRegister(info *types.Info, stack []ast.Node) bool {
 	}
 	fn, ok := info.Defs[decl.Name].(*types.Func)
 	return ok && fn.Name() == "Register" && registerSignature(fn.Type().(*types.Signature))
-}
-
-// checkGatedStores reports, outside the state package and tests, a NewObjectStore call whose options hold no WithGate:
-// the gate doesn't wait for the store, so a controller registered through it may act before the store syncs. Options
-// passed on with ... may hold one, and aren't reported.
-func checkGatedStores(c *checker) {
-	if inState(c.pass.Pkg.Path()) {
-		return
-	}
-	c.calls(func(call *ast.CallExpr) {
-		if name, _, ok := builder(c.pass, call); !ok || name != "NewObjectStore" || call.Ellipsis.IsValid() {
-			return
-		}
-		for _, arg := range call.Args[1:] {
-			if inner, ok := ast.Unparen(arg).(*ast.CallExpr); ok && stateFunc(c.pass, inner, gateOption) {
-				return
-			}
-		}
-		c.reportf(call.Pos(), "an object store built without WithGate, which the gate doesn't wait for: build it WithGate")
-	})
 }

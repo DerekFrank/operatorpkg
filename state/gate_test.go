@@ -189,26 +189,26 @@ var _ = ginkgo.Describe("Gate", func() {
 		name, _ := g.Pending()
 		Expect(name).To(Equal("Pod"))
 	})
-	ginkgo.It("should make a store built with a DerivedField from a store that joined it join it too", func() {
+	ginkgo.It("should hold an object store built with a DerivedField from an unsynced store until that one syncs", func() {
 		unsynced := statetest.NewUnsyncedObjects()
 		pods := podStore(unsynced, g)
 		count := DerivedFieldOf[string, *corev1.Node](EntrySubset(pods.Reader), func(_ types.NamespacedName, e Entry[*corev1.Pod, struct{}]) string {
 			return e.Object.Spec.NodeName
 		}, func(types.NamespacedName, Entry[*corev1.Pod, struct{}]) Count { return 1 }, nodePodsFields.Pods)
-		// The Node store's own source has synced; it's built without WithGate.
-		nodes := objectStoreOf[string, *corev1.Node, nodePods](statetest.NewObjects(), WithDerived(count))
+		// The Node store's own source has synced.
+		nodes := nodeStore(statetest.NewObjects(), g, WithDerived(count))
 		Expect(nodes.Synced()).To(BeFalse())
 		g.mu.Lock()
 		names := lo.Map(g.checks, func(c gateCheck, _ int) string { return c.name })
 		g.mu.Unlock()
 		Expect(names).To(Equal([]string{"Pod", "Node"}))
 	})
-	ginkgo.It("should name a store WithName, whether it joined WithGate or by a DerivedField", func() {
+	ginkgo.It("should name a store WithName", func() {
 		pods := objectStoreOf[types.NamespacedName, *corev1.Pod, struct{}](statetest.NewUnsyncedObjects(), WithGate(g), WithName("Workload"))
 		count := DerivedFieldOf[string, *corev1.Node](EntrySubset(pods.Reader), func(_ types.NamespacedName, e Entry[*corev1.Pod, struct{}]) string {
 			return e.Object.Spec.NodeName
 		}, func(types.NamespacedName, Entry[*corev1.Pod, struct{}]) Count { return 1 }, nodePodsFields.Pods)
-		objectStoreOf[string, *corev1.Node, nodePods](statetest.NewObjects(), WithDerived(count), WithName("Host"))
+		objectStoreOf[string, *corev1.Node, nodePods](statetest.NewObjects(), WithGate(g), WithDerived(count), WithName("Host"))
 		NewStore[string, int, struct{}](WithGate(g), WithName("Count"))
 		g.mu.Lock()
 		names := lo.Map(g.checks, func(c gateCheck, _ int) string { return c.name })
@@ -354,8 +354,8 @@ var _ = ginkgo.Describe("Gate", func() {
 					return overlaid, err
 				},
 			}))
-			pods := NewObjectStore[types.NamespacedName, *corev1.Pod, struct{}](lo.Must(overlaid.Source(&corev1.Pod{})), WithGate(g))
-			nodes := NewObjectStore[string, *corev1.Node, struct{}](lo.Must(overlaid.Source(&corev1.Node{})), WithGate(g))
+			pods := NewObjectStore[types.NamespacedName, *corev1.Pod, struct{}](lo.Must(overlaid.Source(&corev1.Pod{})), g)
+			nodes := NewObjectStore[string, *corev1.Node, struct{}](lo.Must(overlaid.Source(&corev1.Node{})), g)
 			ginkgo.DeferCleanup(pods.Close)
 			ginkgo.DeferCleanup(nodes.Close)
 			Expect(mgr.Add(pods)).To(Succeed())

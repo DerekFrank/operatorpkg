@@ -23,7 +23,7 @@ func TestCrossPackage(t *testing.T) {
 	if a.Equal(b) {
 		t.Error("quotas of different tiers are equal")
 	}
-	store := state.NewObjectStore[string, *corev1.Node, NodeDerived](nil)
+	store := state.NewObjectStore[string, *corev1.Node, NodeDerived](nil, state.NewGate())
 	if Fields.Usage.Holds(store) == nil || node != nil {
 		t.Fatal("no holds")
 	}

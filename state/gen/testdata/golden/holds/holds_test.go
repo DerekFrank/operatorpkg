@@ -11,13 +11,13 @@ import (
 )
 
 func TestHolds(t *testing.T) {
-	pods := state.NewObjectStore[types.NamespacedName, *corev1.Pod, struct{}](nil)
+	pods := state.NewObjectStore[types.NamespacedName, *corev1.Pod, struct{}](nil, state.NewGate())
 	// Nominations are held for pods, so a DerivedField from the pods, which contributes nothing, binds them.
 	nominations := state.DerivedFieldOf[string, *corev1.Node](state.ObjectSubset(pods.Reader),
 		func(types.NamespacedName, state.Object[*corev1.Pod]) string { return "" },
 		func(types.NamespacedName, state.Object[*corev1.Pod]) Nominations { return 0 },
 		Fields.Nominations)
-	var store *Store = state.NewObjectStore[string, *corev1.Node, NodeClaimDerived](nil, state.WithDerived(nominations))
+	var store *Store = state.NewObjectStore[string, *corev1.Node, NodeClaimDerived](nil, state.NewGate(), state.WithDerived(nominations))
 	// A held field's handle has Holds; another field's is a plain state.Field, which doesn't compile with Holds.
 	if Fields.Nominations.Holds(store) == nil || Fields.Usage.Holds(store) == nil {
 		t.Fatal("no holds")
