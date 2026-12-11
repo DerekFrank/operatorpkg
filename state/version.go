@@ -207,9 +207,6 @@ func handleOf[D, F any](h FieldHandle[D, F]) Field[D, F] {
 // Slot returns the field's slot: its index among its type's fields, at which an entry keeps its version.
 func (f Field[D, F]) Slot() int { return f.slot }
 
-// Name returns the field's name.
-func (f Field[D, F]) Name() string { return f.name }
-
 // VersionedOf returns f in e with its version.
 func VersionedOf[O, D, F any](f Field[D, F], e Entry[O, D]) Versioned[F] {
 	return Versioned[F]{Version: e.versions.of(f.slot), Value: *f.at(&e.Derived)}

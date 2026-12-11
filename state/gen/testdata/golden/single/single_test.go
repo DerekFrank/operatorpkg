@@ -13,9 +13,6 @@ func TestFields(t *testing.T) {
 	if got := []int{Fields.Linked.Slot(), Fields.Pods.Slot(), Fields.Requests.Slot()}; !slices.Equal(got, []int{0, 1, 5}) {
 		t.Errorf("got slots %v", got)
 	}
-	if got := Fields.Capacity.Name(); got != "single.NodeDerived.Capacity" {
-		t.Errorf("got name %s", got)
-	}
 }
 
 func TestVersionedEqual(t *testing.T) {
