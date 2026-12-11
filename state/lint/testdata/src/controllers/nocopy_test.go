@@ -23,7 +23,7 @@ func TestWritesHeldObjects(t *testing.T) {
 	var pools Pools
 	shared, _ := pools.Get("a")
 	shared.Object.Labels["a"] = "b"                   // want `shared.Object.Labels\["a"\] writes through an object a store holds`
-	shared.Object.StatusConditions().SetTrue("Ready") // want `shared.Object writes through an object a store holds`
+	shared.Object.StatusConditions().SetTrue("Ready") // want `shared.Object is the informer cache's object, which StatusConditions\(\) writes`
 	copied := shared.Object.DeepCopy()
 	copied.Labels["a"] = "b"
 	copied.StatusConditions().SetTrue("Ready")

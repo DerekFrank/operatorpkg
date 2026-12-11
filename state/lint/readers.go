@@ -29,13 +29,13 @@ import (
 	"golang.org/x/tools/go/types/typeutil"
 )
 
-// derivedMarker is the state-gen marker of a Derived struct, whose every field wakefilter checks has a reader.
+// derivedMarker is the state-gen marker of a Derived struct, whose every field derived checks has a reader.
 const derivedMarker = "+state:derived"
 
-// FieldReads is what wakefilter finds of one package for its per-field check, which reads cross packages: the fields
+// FieldReads is what derived finds of one package for its per-field check, which reads cross packages: the fields
 // of the package's +state:derived structs, every read of a struct field, the function each is in, and how the
 // package's functions reach one another and a Source, a wake, a mapTo or a DerivedField. It's the result of the
-// wakefilter and statelint analyzers; UnreadFields joins those of every package of a program, as Main does.
+// derived and statelint analyzers; UnreadFields joins those of every package of a program, as Main does.
 //
 // A node is a function, a func literal or a package's initializers, or what carries one: a func-typed parameter,
 // variable or field, a function's func or Subset result, or a SubsetOf call. An edge from a to b says that b runs, or is
@@ -75,7 +75,7 @@ const (
 	roleReal          = "role:real"
 )
 
-// collectFieldReads adds what wakefilter's per-field check needs of the package to out. It skips the state package and
+// collectFieldReads adds what derived's per-field check needs of the package to out. It skips the state package and
 // packages that don't depend on it, whose reads are of no store's fields.
 func collectFieldReads(c *checker, out *FieldReads) {
 	pass := c.pass

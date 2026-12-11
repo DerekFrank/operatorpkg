@@ -67,8 +67,8 @@ func checkHeldWrites(c *checker) {
 }
 
 // mutatedByCall returns what call changes, if it changes an object a store holds: the map delete or clear is passed,
-// the receiver of a pointer-receiver Set* method, the object whose StatusConditions() a Set* is called on, outside
-// tests only where StatusConditions() has options, since conditionsOfHeldObject reports one without, or the object
+// the receiver of a pointer-receiver Set* method, the object whose StatusConditions() a Set* is called on where
+// StatusConditions() has options, since checkStatusConditions reports one without, or the object
 // controllerutil's AddFinalizer or RemoveFinalizer is passed. A Set* method of the state package's, or one Shared's
 // Exempt names, writes none.
 func (h *held) mutatedByCall(call *ast.CallExpr) (ast.Expr, bool) {
@@ -95,7 +95,7 @@ func (h *held) mutatedByCall(call *ast.CallExpr) (ast.Expr, bool) {
 	}
 	if conditions, ok := ast.Unparen(sel.X).(*ast.CallExpr); ok {
 		inner, ok := ast.Unparen(conditions.Fun).(*ast.SelectorExpr)
-		if !ok || inner.Sel.Name != "StatusConditions" || (!isTest(h.pass, call.Pos()) && len(conditions.Args) == 0) {
+		if !ok || inner.Sel.Name != "StatusConditions" || len(conditions.Args) == 0 {
 			return nil, false
 		}
 		return inner.X, h.value(inner.X, 0)

@@ -128,7 +128,10 @@ func (x Sum) Covers(Sum) bool                    { return x != 0 }
 // Subset is the part of each entry of a store a reader depends on.
 type Subset[K comparable, O, D, T any] struct{}
 
-func SubsetOf[K comparable, O, D, T any](Reader[K, O, D], func(K, Entry[O, D]) T) *Subset[K, O, D, T] {
+// Equaler is a Subset's value, which compares by its Equal.
+type Equaler[T any] interface{ Equal(T) bool }
+
+func SubsetOf[K comparable, O, D any, T Equaler[T]](Reader[K, O, D], func(K, Entry[O, D]) T) *Subset[K, O, D, T] {
 	return &Subset[K, O, D, T]{}
 }
 

@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Command lint runs the state lint rules, an analyzer each, which -<rule>=false turns off, and wakefilter's check of
+// Command lint runs the state lint rules, an analyzer each, which -<rule>=false turns off, and derived's check of
 // every package's derived fields together: go run github.com/awslabs/operatorpkg/state/lint/cmd ./...
 package main
 

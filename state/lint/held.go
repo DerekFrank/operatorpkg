@@ -92,7 +92,7 @@ func definitions(pass *analysis.Pass) map[*types.Var]definition {
 
 // Shared names what else hands out the objects a store holds, uncopied, besides a read of the state package: a consumer's own package that wraps its stores, say, whose functions return the entries they
 // read, and whose values keep the objects of the entries they're built from. AnalyzersWith and AnalyzerWith follow it
-// in every rule that follows the objects a store holds: clientwrite, statusconditions and heldwrite. A nil func names
+// in readonly, which follows the objects a store holds. A nil func names
 // nothing.
 type Shared struct {
 	// Object reports whether e, an expression other than a local variable, such as a field selection or a call, is an

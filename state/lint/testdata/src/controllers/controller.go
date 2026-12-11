@@ -77,7 +77,9 @@ var byName = state.IndexOn(func(string, state.Entry[string, Counts]) []string { 
 var selfDerived = state.NewStore[string, string, Counts](state.WithDerived(state.DeriveFromSelf(func(string, state.Entry[string, Counts]) int { return 0 }, nil, nil, active))) // want `selfDerived is read only as a source`
 
 // Build builds the stores derived from the fleets.
-func (c *Controller) Build() {
+//
+//statelint:builder
+func (c *Controller) Build() { // want Build:"builds"
 	df := state.DerivedFieldOf[string, string](c.fleets.Reader, nil, nil, active)
 	c.wakes = state.NewStore[string, string, Counts](state.WithDerived(df)) // want `wakes is read only as a source`
 	c.read = state.NewStore[string, string, Counts](state.WithDerived(state.DerivedFieldOf[string, string](c.fleets.Reader, nil, nil, active)))
@@ -89,7 +91,7 @@ func (c *Controller) Build() {
 	plain := state.NewStore[string, string, Counts](state.WithIndex(byName))
 	_ = plain.Source(nil)
 	_ = c.wakes.Source(nil)
-	_ = c.wakes.Source(state.SubsetOf(c.wakes.Reader, func(string, state.Entry[string, Counts]) int { return 0 }))
+	_ = c.wakes.Source(state.SubsetOf(c.wakes.Reader, func(string, state.Entry[string, Counts]) zero { return zero{} }))
 	_ = c.wakes.Synced()
 	c.wakes.Close()
 	_ = selfDerived.Source(nil)
@@ -154,7 +156,7 @@ func (u untested) Covers(untested) bool            { return u != 0 }
 // generatedSum is a Contribution state-gen generates, which owes no law test: state-gen's golden tests check it.
 //
 // +state:contribution=sum,into=int
-type generatedSum struct{ N int }
+type generatedSum struct{ N int } // want generatedSum:"equal"
 
 // notContribution has an Update of another shape.
 type notContribution int

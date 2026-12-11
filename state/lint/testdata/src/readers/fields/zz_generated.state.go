@@ -12,3 +12,5 @@ var Fields = struct {
 
 // Equal reads every field, which, generated, is no reader of any.
 func (a Derived) Equal(b Derived) bool { return a.Unread == b.Unread && a.Tested == b.Tested }
+
+func (a Value) Equal(b Value) bool { return a == b }

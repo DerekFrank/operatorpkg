@@ -47,8 +47,8 @@ func wokenByHelper(e fields.Entry) int { return e.Derived.WokenByHelper }
 // Sources are what the controller wakes on.
 func (c *Controller) Sources() []any {
 	return []any{
-		c.store.Source(state.SubsetOf(c.store.Reader, func(_ string, e fields.Entry) int {
-			return e.Derived.Woken + e.Derived.Both + wokenByHelper(e)
+		c.store.Source(state.SubsetOf(c.store.Reader, func(_ string, e fields.Entry) fields.Value {
+			return fields.Value(e.Derived.Woken + e.Derived.Both + wokenByHelper(e))
 		})),
 		c.store.Source(nil, func(name string) []string {
 			e, _ := c.store.Get(name)

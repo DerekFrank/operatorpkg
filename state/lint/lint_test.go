@@ -66,15 +66,16 @@ func TestShared(t *testing.T) {
 }
 
 // packages are the testdata packages: a controller that breaks and keeps each rule, one that reads a store through
-// another package's alias of it, a package that reads no stores, one that registers controllers through the gate and
-// otherwise, and the state package and a subpackage of it, which the rules that exempt them
-// don't report.
-var packages = []string{"controllers", "aliased", "plain", "gated", "github.com/awslabs/operatorpkg/state", "github.com/awslabs/operatorpkg/state/statetest"}
+// another package's alias of it, a package that reads no stores, one that registers controllers and builds and adds
+// stores through the gate and otherwise, one whose builders it calls, and the state package and a subpackage of it,
+// which the rules that exempt them don't report.
+var packages = []string{"controllers", "aliased", "plain", "gated", "stores", "github.com/awslabs/operatorpkg/state", "github.com/awslabs/operatorpkg/state/statetest"}
 
-// TestRules checks each rule with a passing and a failing case: client writes and StatusConditions() of held objects,
-// RequeueAfter without a deadline or a poll, Contributions without a law test,
-// stores built WithDerived read only as a source, keys and values that read
-// a store, Derived and held objects written, holds a path drops, and controllers registered outside the gate.
+// TestRules checks each rule with a passing and a failing case: readonly's writes of held objects and Derived;
+// derived's keys and values that read a store, Subset values without a generated Equal, Contributions without a law
+// test and stores built WithDerived read only as a source; holds a path drops; wakes' RequeueAfter without a deadline
+// or a poll; and gate's controllers registered outside it, stores added to a manager and builders called outside a
+// Register.
 func TestRules(t *testing.T) {
 	analysistest.Run(t, analysistest.TestData(), lint.Analyzer, packages...)
 }
@@ -116,14 +117,25 @@ func TestAnalyzers(t *testing.T) {
 	}
 }
 
-// readers are the testdata packages of wakefilter's per-field check: one that declares a store's derived fields and
+// TestNames checks the rules' names, which -<rule>=false and a diagnostic's category name.
+func TestNames(t *testing.T) {
+	var got []string
+	for _, a := range lint.Analyzers {
+		got = append(got, a.Name)
+	}
+	if want := []string{"readonly", "derived", "holds", "wakes", "gate"}; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("rules are %v, want %v", got, want)
+	}
+}
+
+// readers are the testdata packages of derived's per-field check: one that declares a store's derived fields and
 // the DerivedFields of some, and one that reads them, in a reconcile, sources, wakes, a collector and a test.
 var readers = []string{"readers/fields", "readers/controller"}
 
-// TestUnreadFields checks that UnreadFields, of what wakefilter and Analyzer find of each package, reports the fields
+// TestUnreadFields checks that UnreadFields, of what derived and Analyzer find of each package, reports the fields
 // whose declarations carry an // unread `<regexp>` comment, with a message the regexp matches, and no other.
 func TestUnreadFields(t *testing.T) {
-	for _, a := range []*analysis.Analyzer{lint.Analyzer, wakefilterAnalyzer(t)} {
+	for _, a := range []*analysis.Analyzer{lint.Analyzer, derivedAnalyzer(t)} {
 		t.Run(a.Name, func(t *testing.T) {
 			results := analysistest.Run(t, analysistest.TestData(), a, readers...)
 			var reads []*lint.FieldReads
@@ -165,13 +177,13 @@ func TestUnreadFields(t *testing.T) {
 
 var unreadComment = regexp.MustCompile("^// unread `(.*)`$")
 
-func wakefilterAnalyzer(t *testing.T) *analysis.Analyzer {
+func derivedAnalyzer(t *testing.T) *analysis.Analyzer {
 	for _, a := range lint.Analyzers {
-		if a.Name == "wakefilter" {
+		if a.Name == "derived" {
 			return a
 		}
 	}
-	t.Fatal("no wakefilter analyzer")
+	t.Fatal("no derived analyzer")
 	return nil
 }
 

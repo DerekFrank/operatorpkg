@@ -28,7 +28,7 @@ import (
 )
 
 // Main runs analyzers, a consumer's as well as the package's, on the packages its arguments name, as multichecker.Main
-// does, -<analyzer>=false turning one off and -test=false skipping tests, then wakefilter's per-field check across all
+// does, -<analyzer>=false turning one off and -test=false skipping tests, then derived's per-field check across all
 // of them, which no analyzer of one package can make: it prints each diagnostic, and each field UnreadFields returns,
 // and exits 3 if there's any, or 1 if the packages don't load.
 func Main(analyzers ...*analysis.Analyzer) {

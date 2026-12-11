@@ -34,21 +34,21 @@ func TestContribution(t *testing.T) {
 // A test's DerivedField's keys and values may read what they like.
 func TestDerivesFromStores(t *testing.T) {
 	s := state.NewStore[string, string, Counts]()
-	sub := state.SubsetOf(s.Reader, func(string, state.Entry[string, Counts]) int { return 0 })
-	state.DerivedFieldOf[string, string](sub, nil, func(k string, _ int) int {
+	sub := state.SubsetOf(s.Reader, func(string, state.Entry[string, Counts]) zero { return zero{} })
+	state.DerivedFieldOf[string, string](sub, nil, func(k string, _ zero) int {
 		_, _ = s.Get(k)
 		return 0
 	}, active)
 }
 
-// A test requeues, writes held objects through a client, reserves and drops holds, and derives a store it only
-// wakes on, unreported.
+// A test requeues, reserves and drops holds, and derives a store it only wakes on, unreported. It writes no held
+// object, through a client or StatusConditions(), as no other code does.
 func TestUnreported(t *testing.T) {
 	var fleets *Fleets
 	var kubeClient client.Writer
 	shared, _ := fleets.Get("a")
-	_ = kubeClient.Delete(context.Background(), shared.Object)
-	_ = shared.Object.StatusConditions()
+	_ = kubeClient.Delete(context.Background(), shared.Object) // want `shared.Object is the informer cache's object, which a client write overwrites`
+	_ = shared.Object.StatusConditions()                       // want `shared.Object is the informer cache's object, which StatusConditions\(\) writes`
 	_ = Result{RequeueAfter: time.Second}
 	var p *NodePools
 	p.ReserveNodes("a", 1, 1)

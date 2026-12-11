@@ -793,9 +793,8 @@ node := e.Object.DeepCopy()     // a copy to change and write
   object, as is an object a `Value` join carries onto another entry. Writing
   one, even through the client, writes the cache: `Create`, `Update`, `Patch`,
   `Status().Patch` and a `Delete` that leaves the object in storage decode the
-  server's response into the object they're passed. statelint's `clientwrite`
-  and `heldwrite` report a client write of one, and any other write through
-  one. Write a `DeepCopy`, and read conditions with
+  server's response into the object they're passed. statelint's `readonly`
+  reports a client write of one, and any other write through one. Write a `DeepCopy`, and read conditions with
   `StatusConditions(status.WithObservedOnly())`.
 - **Read an object that has a store through its `Reader`, and write it
   through the client.** A controller that reads through Readers takes a
@@ -940,102 +939,124 @@ defer g.Close()
 
 ## Lint
 
-`state/lint` checks the rules that hold for any consumer, an analyzer each in
-`lint.Analyzers`, which `lint.Analyzer` (`statelint`) runs together and
-`lint.Main`, which `state/lint/cmd` runs, runs as a multichecker does
-(`-<rule>=false` turns one off), then `wakefilter`'s check of every package's
-derived fields, which a consumer's own command runs by calling `lint.Main`
-with its analyzers and the package's. An
-object a store holds is the `Object` of an entry a `Get` or `List` of a store,
-`Reader` or `Index` returned, whatever its options, of an entry a function was
-passed or a struct field holds, or a local holding one. A
-consumer whose own package hands out a store's objects, such as a wrapper of
-its stores, names what else holds one in a `lint.Shared` (an expression that
-is one, a call that returns them, a `Set*` method that writes none), which
-`lint.AnalyzersWith` and `lint.AnalyzerWith` follow in `clientwrite`,
-`statusconditions` and `heldwrite` too.
+`state/lint` checks the rules that hold for any consumer, outside the state
+package, an analyzer each in `lint.Analyzers`, which `lint.Analyzer`
+(`statelint`) runs together and `lint.Main`, which `state/lint/cmd` runs, runs
+as a multichecker does (`-<rule>=false` turns one off), then `derived`'s check
+of every package's derived fields, which a consumer's own command runs by
+calling `lint.Main` with its analyzers and the package's. Each rule is one
+invariant, and checks it however it can be broken. An object a store holds is
+the `Object` of an entry a `Get` or `List` of a store, `Reader` or `Index`
+returned, whatever its options, of an entry a function was passed or a struct
+field holds, or a local holding one. A consumer whose own package hands out a
+store's objects, such as a wrapper of its stores, names what else holds one in
+a `lint.Shared` (an expression that is one, a call that returns them, a `Set*`
+method that writes none), which `lint.AnalyzersWith` and `lint.AnalyzerWith`
+follow in `readonly` too.
 
-- `clientwrite`: outside tests, a client write of an object a store holds,
-  which overwrites the informer cache's object: write a `DeepCopy`;
-- `statusconditions`: `StatusConditions()` without options on one, which writes
-  it: pass `status.WithObservedOnly()`;
-- `requeueafter`: a `RequeueAfter` in a package that depends on the state
-  package, directly or through a package it imports, such as one of the
+- `readonly`: what a store holds is written only by its owner, tests
+  included:
+  - a client write of an object a store holds, which overwrites the informer
+    cache's object with the server's response: write a `DeepCopy`;
+  - `StatusConditions()` without options on one, which writes it: pass
+    `status.WithObservedOnly()`;
+  - any other write through one, which changes it for every reader, and for
+    every other spec: an assignment or `++`/`--` to a part of it
+    (`e.Object.Spec.X = v`), a map element store, `delete` or `clear` of a map
+    it holds (`e.Object.Labels[k] = v`), a slice element store, a
+    pointer-receiver `Set*` method of it (`SetConditions`, `SetLabels`), a
+    `Set*` on its `StatusConditions(...)`, or controllerutil's `AddFinalizer`
+    or `RemoveFinalizer` of it. The write may be through a local, which is what
+    its last assignment before the write, by position, holds, or through a
+    pointer to a part of it (`p := &e.Object.Spec`); a local copy of a struct
+    shares its maps, slices and pointers but not its own fields. A write of a
+    `DeepCopy` isn't one. It misses a write through a struct field a store's
+    object was stored on, a slice or map element a held object was put in, a
+    func it was passed to (any function but controllerutil's two, and any
+    method but `Set*`), an `append` whose result isn't assigned back, which can
+    still write the store's backing array, and an object a local was reassigned
+    on another branch than the write's;
+  - an assignment to an entry's `Derived` or a part of it, even of a copy
+    (`e.Derived`, `e.Derived.X`, `p.Derived.X` through a pointer to the entry,
+    or through a local defined as `&e.Derived` or `&e.Derived.X`): only
+    `DerivedField`s, and the holds on them, write `Derived`.
+- `derived`: a derived value is exactly a function of its source, and
+  something reads it:
+  - outside tests, a `DerivedFieldOf`'s or `DeriveFromSelf`'s `key` or
+    contribution that calls `Get`, `List` or `Keys` of a store, `Reader` or
+    `Index`: nothing recomputes it when that store changes, so a `DerivedField`
+    from the store carries what it needs onto the source's own entry. It
+    resolves a func literal, a function the package declares, or a variable
+    defined as one, and doesn't follow calls out of them;
+  - a `SubsetOf` whose value isn't a `+state:equal` (or
+    `+state:contribution`) type, and a hand-written `Equal` of one: a
+    `SubsetOf`'s value compares by the `Equal` state-gen writes, since one that
+    misses a field misses wakes. A value of a type parameter, which the
+    instantiation picks, and one of the state package's types are exempt;
+  - a `Contribution` type without a `statetest.ExpectContribution` test of its
+    laws in the package that declares it, the state package included: a
+    package that only uses one owes no test of it, nor one whose `Update`
+    state-gen wrote, which its golden tests check;
+  - outside tests, a store built `WithDerived`, assigned to a variable or
+    field of the package, read only as a source (`Source`, `Synced`, `Close`,
+    a Subset a `Source` takes): wake on the source store's narrowed `Source`
+    instead;
+  - through `lint.UnreadFields` of every package's `lint.FieldReads`, the
+    analyzer's result, a field of a `+state:derived` struct without a reader:
+    a read outside tests that's outside a `Source`'s subset or `mapTo` and a
+    `Wake`'s count, and is no `DerivedField`'s input (its source, subset, key
+    or contribution), or is an input of a field that has one, followed through
+    any chain of them, a cycle having none. Delete such a field with the
+    `DerivedField` that computes it: waking on what it's derived from is
+    `Source`'s job. A read is in the function or func literal it's written in,
+    which runs as what calls it, or takes it, does, followed through
+    parameters, variables, fields, results and `SubsetOf`s, across packages; a
+    function nothing in the program calls, such as a `Reconcile`, a
+    collector's `Collect` or a func a library takes, is a reader, and a test's
+    call makes none. It doesn't see a call through an interface or through a
+    func stored where it doesn't follow: a function called only so is a
+    reader, but one also called from a source runs only as a source. A read of
+    a whole `Derived`, and a generated file's read, reads no field.
+- `holds`: outside tests, a `Reserve*` call returning holds (a `*state.Hold`,
+  a slice of them, or a struct holding one), such as a `Holds`' `Reserve` or
+  `ReserveEach`, from which a path reaches a return, or the call again around
+  a loop, without the holds being released, returned, stored on a field or
+  passed on. It's a flow check on the function's SSA, and approximate: the
+  holds are followed through locals, conversions, slicing and indexing; any
+  call they're passed to, `append` among them, takes them over; a branch on
+  whether there are none (`c == nil`, `len(c) == 0`) holds none on its empty
+  side; a branch on how many there are, such as a loop over them, counts as
+  handling them; a path that panics drops nothing. So it misses holds dropped
+  inside a loop that handles only some of them, or by whatever they're passed
+  to, and it can't see that a refusal means nothing was granted: such a path
+  releases what it was given all the same. Whether a read gates a `Reserve`
+  whose `admit` doesn't check it again isn't checked.
+- `wakes`: outside tests, a `RequeueAfter` in a package that depends on the
+  state package, directly or through a package it imports, such as one of the
   consumer's typed aliases of its stores, unless the line carries
-  `//statelint:deadline <reason>` or `//statelint:poll <what it polls>`;
-- `contributiontest`: a `Contribution` type without a
-  `statetest.ExpectContribution` test in the package that declares it, the
-  state package included: a package that only uses one owes no test of it,
-  nor one whose `Update` state-gen wrote, which its golden tests check;
-- `wakefilter`: outside tests, a store built `WithDerived`, assigned to a
-  variable or field of the package, read only as a source (`Source`, `Synced`,
-  `Close`, a Subset a `Source` takes): wake on the source store's narrowed
-  `Source` instead. And, through `lint.UnreadFields` of every package's
-  `lint.FieldReads`, the analyzer's result, a field of a `+state:derived`
-  struct without a reader: a read outside tests that's outside a `Source`'s
-  subset or `mapTo` and a `Wake`'s count, and is no `DerivedField`'s input
-  (its source, subset, key or contribution), or is an input of a field that
-  has one, followed through any chain of them, a cycle having none. Delete
-  such a field with the `DerivedField` that computes it: waking on what it's
-  derived from is `Source`'s job. A read is in the function or func literal
-  it's written in, which runs as what calls it, or takes it, does, followed
-  through parameters, variables, fields, results and `SubsetOf`s, across
-  packages; a function nothing in the program calls, such as a `Reconcile`,
-  a collector's `Collect` or a func a library takes, is a reader, and a test's
-  call makes none. It doesn't see a call through an interface or through a
-  func stored where it doesn't follow: a function called only so is a reader,
-  but one also called from a source runs only as a source. A read of a whole
-  `Derived`, and a generated file's read, reads no field;
-- `purederive`: outside tests, a `DerivedFieldOf`'s or `DeriveFromSelf`'s `key`
-  or contribution that calls `Get`, `List` or `Keys` of a store, `Reader` or
-  `Index`: nothing recomputes it when that store changes, so a `DerivedField`
-  from the store carries what it needs onto the source's own entry. It resolves
-  a func literal, a function the package declares, or a variable defined as
-  one, and doesn't follow calls out of them;
-- `derivedwrite`: outside the state package, tests included, an assignment to
-  an entry's `Derived` or a part of it (`e.Derived`, `e.Derived.X`,
-  `p.Derived.X` through a pointer to the entry, or through a local defined as
-  `&e.Derived` or `&e.Derived.X`): only `DerivedField`s, and the holds on them,
-  write `Derived`;
-- `heldwrite`: outside the state package, tests included, a write through an
-  object a store holds, which changes it for every reader, and for every other
-  spec: an assignment or `++`/`--` to a part of it (`e.Object.Spec.X = v`), a
-  map element store, `delete` or `clear` of a map it holds (`e.Object.Labels[k]
-  = v`), a slice element store, a pointer-receiver `Set*` method of it
-  (`SetConditions`, `SetLabels`), a `Set*` on its `StatusConditions(...)`, or
-  controllerutil's `AddFinalizer` or `RemoveFinalizer` of it. The write may be
-  through a local, which is what its last assignment before the write, by
-  position, holds, or through a pointer to a part of it (`p :=
-  &e.Object.Spec`); a local copy of a struct shares its maps, slices and
-  pointers but not its own fields. A write of a `DeepCopy` isn't one. It misses
-  a write through a struct field a store's object was stored on, a slice or map
-  element a held object was put in, a func it was passed to (any function but
-  controllerutil's two, and any method but `Set*`), an `append` whose result
-  isn't assigned back, which can still write the store's backing array, and an
-  object a local was reassigned on another branch than the write's;
-- `holds`: outside the state package and tests, a `Reserve*` call returning
-  holds (a `*state.Hold`, a slice of them, or a struct holding one), such as a
-  `Holds`' `Reserve` or `ReserveEach`, from which a path reaches a return, or
-  the call again around a loop, without the holds being released, returned,
-  stored on a field or passed on. It's a flow check on the function's SSA, and
-  approximate: the holds are followed through locals, conversions, slicing and
-  indexing; any call they're passed to, `append` among them, takes them over; a
-  branch on whether there are none (`c == nil`, `len(c) == 0`) holds none on
-  its empty side; a branch on how many there are, such as a loop over them,
-  counts as handling them; a path that panics drops nothing. So it misses holds
-  dropped inside a loop that handles only some of them, or by whatever they're
-  passed to, and it can't see that a refusal means nothing was granted: such a
-  path releases what it was given all the same. Whether a read gates a
-  `Reserve` whose `admit` doesn't check it again isn't checked.
-
-- `gateregister`: outside the state package and tests, a call of the
-  `Register(context.Context, manager.Manager) error` of operatorpkg's
-  `controller.Controller`, or of a type of a package that depends on the state
-  package, but in such a `Register` method itself, which passes on the
-  manager, and with it the gate, it was given: register a controller with
-  `Gate.Register`, and a hydrator with `Gate.RegisterHydrators`. It misses a
-  controller built and registered without a `Register` method, such as a
-  builder's `Complete` on the manager itself.
+  `//statelint:deadline <reason>` or `//statelint:poll <what it polls>`: a
+  controller that reads stores wakes on their sources.
+- `gate`: the state is wired through a `Gate`, so nothing reads it before it's
+  hydrated, outside tests:
+  - a call of the `Register(context.Context, manager.Manager) error` of
+    operatorpkg's `controller.Controller`, or of a type of a package that
+    depends on the state package, but in such a `Register` method itself,
+    which passes on the manager, and with it the gate, it was given: register
+    a controller with `Gate.Register`, and a hydrator with
+    `Gate.RegisterHydrators`. It misses a controller built and registered
+    without a `Register` method, such as a builder's `Complete` on the manager
+    itself;
+  - a manager's `Add` of a store: `Gate.RegisterHydrators` adds the stores
+    that joined the gate;
+  - a call of another package's builder, a function marked
+    `//statelint:builder` that builds a store, a `DerivedField` or an index by
+    a controller's policy, anywhere but a `Register`, another builder, or a
+    function marked `//statelint:wiring`, which builds the state once where the
+    operator is wired; and an exported function that calls a state builder, or
+    a builder of its own package, but is marked neither, nor is a `Register`,
+    nor calls another package's builder outside a `Register`, which is
+    reported instead: such a function, a controller's constructor say, builds
+    what its `Register` should.
 
 The rules that name a consumer's layout, such as where its stores may be built
 and who may write them, are the consumer's own lint.

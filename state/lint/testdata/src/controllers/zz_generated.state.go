@@ -5,3 +5,5 @@ package controllers
 func (g generatedSum) Update(f int, prev generatedSum) int { return f + g.N - prev.N }
 func (g generatedSum) Equal(o generatedSum) bool           { return g == o }
 func (g generatedSum) Covers(generatedSum) bool            { return g.N != 0 }
+
+func (zero) Equal(zero) bool { return true }

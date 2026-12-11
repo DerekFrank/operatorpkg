@@ -14,42 +14,44 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package lint checks the rules of the state package's AGENTS.md that hold for any user of it. Each rule is an
-// analyzer of its own, in Analyzers, and Analyzer runs them all:
+// Package lint checks the rules of the state package's AGENTS.md that hold for any user of it, outside the state
+// package. Each rule is an analyzer of its own, in Analyzers, and Analyzer runs them all:
 //
-//   - clientwrite: an object a store holds is the informer cache's, so it's never passed to a client write.
-//   - statusconditions: nor is it read through StatusConditions() without options, which writes it: pass
-//     status.WithObservedOnly().
-//   - requeueafter: a controller that reads stores requeues after a wall-clock deadline only, on a line that says so
-//     with //statelint:deadline <reason>, or polls what no store holds, on a line that says so with
-//     //statelint:poll <what it polls>.
-//   - contributiontest: every Contribution has a statetest.ExpectContribution test in the package that declares it,
-//     the shared ones in the state package too, but for one state-gen generates, which its golden tests check.
-//   - wakefilter: a store built WithDerived has a reader besides a source: waking a controller on part of an entry is
-//     Source's job. So does every field of a +state:derived struct, outside tests: a read outside a source's subset,
-//     a mapTo and a Wake's count, that is no DerivedField's input, or is one of a field that has a reader, followed
-//     through any chain of them. A field's readers are in every package, so its analyzer's result, a FieldReads, is
-//     what UnreadFields joins of all of them, as Main does; UnreadFields says what it follows.
-//   - purederive: a DerivedField's key and value read no store's entries, outside tests: nothing recomputes them on
-//     another store's change, so a DerivedField of that store carries what they need onto the source's own entry.
-//   - derivedwrite: only DerivedFields write Derived: outside the state package, tests included, nothing assigns an
-//     entry's Derived or a part of it.
-//   - heldwrite: an object a store holds is written by nobody but its informer: outside the state package, tests
-//     included, nothing assigns, increments, stores an element of, deletes from or calls a Set* method of a part of
-//     one; checkHeldWrites says what it follows.
-//   - holds: every hold is handled: outside the state package and tests, every path from a Reserve* that returns holds,
-//     such as a Holds' Reserve or ReserveEach,
-//     releases them, returns them, stores them on a field or passes them on, such as to a write that releases them if
-//     it definitely fails, before it returns or loops back to the Reserve*. The check is approximate; checkReservation
-//     says how.
-//   - gateregister: a controller that reads stores is registered only through a Gate, so that none starts before the
-//     state is hydrated: outside the state package and tests, nothing calls the Register(context.Context,
-//     manager.Manager) error of operatorpkg's controller.Controller, or of a type of a package that depends on the
-//     state package, but such a Register method itself, which passes on the manager, and the gate, it was given.
+//   - readonly: what a store holds is written only by its owner. An object a store holds is its informer's: nothing
+//     assigns, increments, stores an element of, deletes from, clears or calls a Set* method of a part of one, passes
+//     it to a client write, which overwrites it with the server's response, or calls its StatusConditions() without
+//     options, which writes it. An entry's Derived is its DerivedFields': nothing assigns it or a part of it, even of a
+//     copy. Tests included.
+//   - derived: a derived value is exactly a function of its source, and something reads it. A DerivedField's key and
+//     value read no store, since nothing recomputes them on another store's change; a Subset's value compares by an
+//     Equal state-gen writes, from +state:equal, since a hand-written one that misses a field misses wakes; a
+//     Contribution has a statetest.ExpectContribution test of its laws in the package that declares it, but for one
+//     state-gen writes; and a store built WithDerived has a reader besides a source, as does every field of a
+//     +state:derived struct, outside tests: a read outside a source's subset, a mapTo and a Wake's count, that is no
+//     DerivedField's input, or is one of a field that has a reader, followed through any chain of them. A field's
+//     readers are in every package, so the analyzer's result, a FieldReads, is what UnreadFields joins of all of
+//     them, as Main does; UnreadFields says what it follows. Tests excluded but for the Contribution's own test.
+//   - holds: every path from a Reserve* that returns holds, such as a Holds' Reserve or ReserveEach, releases them,
+//     returns them, stores them on a field or passes them on, such as to a write that releases them if it definitely
+//     fails, before it returns or loops back to the Reserve*. The check is approximate; checkReservation says how.
+//     Tests excluded.
+//   - wakes: a controller that reads stores wakes on their sources: in a package that depends on the state package, a
+//     RequeueAfter is a wall-clock deadline, on a line that says so with //statelint:deadline <reason>, or a poll of
+//     what no store holds, with //statelint:poll <what it polls>. Tests excluded.
+//   - gate: the state is wired through a Gate, so that nothing reads it before it's hydrated. A controller that
+//     reads stores is registered only by a Gate's Register, or a hydrator by its RegisterHydrators: nothing calls the
+//     Register(context.Context, manager.Manager) error of operatorpkg's controller.Controller, or of a type of a
+//     package that depends on the state package, but another such Register, which passes on the manager it was given.
+//     Nothing adds a store to a manager: the Gate's RegisterHydrators does. And the state is built while it's wired: a
+//     function marked //statelint:builder, which builds a store, a DerivedField or an index, is called from another
+//     package only by a Register, a builder or a function marked //statelint:wiring, which builds the state once where
+//     the operator is wired; an exported function that calls a state builder or a marked one is marked one or the
+//     other. Tests excluded.
 //
-// An object a store holds is the Object of an entry a Get or List of a store, Reader or Index returned, of an entry a function was passed or a struct field holds, or a local holding one;
-// held.object says how it's followed. A consumer whose own package hands out a store's objects, such as a wrapper of its
-// stores, names what else holds one with a Shared, which AnalyzersWith and AnalyzerWith follow too.
+// An object a store holds is the Object of an entry a Get or List of a store, Reader or Index returned, of an entry a
+// function was passed or a struct field holds, or a local holding one; held.object says how it's followed. A consumer
+// whose own package hands out a store's objects, such as a wrapper of its stores, names what else holds one with a
+// Shared, which AnalyzersWith and AnalyzerWith follow too.
 package lint
 
 import (
@@ -83,9 +85,9 @@ const (
 // builderArgs are the arguments of a builder the rules read.
 type builderArgs struct {
 	// store is whether the builder builds a store from options, a WithDerived among which makes the store one that
-	// wakefilter checks is read as more than a source.
+	// derived checks is read as more than a source.
 	store bool
-	// key and value are the DerivedField's key and contribution funcs, which purederive checks read no store.
+	// key and value are the DerivedField's key and contribution funcs, which derived checks read no store.
 	key, value int
 }
 
@@ -105,6 +107,9 @@ var builders = map[string]builderArgs{
 	"DerivedFieldOf": {key: 1, value: 2},
 	// DeriveFromSelf(subset, key, contribution, field, opts...)
 	"DeriveFromSelf": {key: 1, value: 2},
+	// IndexOn(values) and LabelIndexOn()
+	"IndexOn":      none,
+	"LabelIndexOn": none,
 }
 
 // derivedOption is the store option that builds a DerivedField into the store it's passed to.
@@ -137,7 +142,7 @@ type checker struct {
 	in   *inspector.Inspector
 	h    *held
 	rule string
-	// reads is what wakefilter adds the package's derived fields and their reads to, for UnreadFields.
+	// reads is what derived adds the package's derived fields and their reads to, for UnreadFields.
 	reads *FieldReads
 }
 
@@ -146,27 +151,23 @@ func (c *checker) reportf(pos token.Pos, format string, args ...any) {
 	c.pass.Report(analysis.Diagnostic{Pos: pos, Category: c.rule, Message: fmt.Sprintf(format, args...)})
 }
 
-// rule is one of the package's rules: its analyzer's name, what it checks, and the check.
+// rule is one of the package's rules: its analyzer's name, what it checks, the facts it exports, and its checks.
 type rule struct {
 	name, doc string
 	ssa       bool
-	check     func(*checker)
+	facts     []analysis.Fact
+	checks    []func(*checker)
 }
 
-// wakefilter is the rule whose analyzer's result is a package's FieldReads.
-const wakefilter = "wakefilter"
+// derivedRule is the rule whose analyzer's result is a package's FieldReads.
+const derivedRule = "derived"
 
 var rules = []rule{
-	{name: "clientwrite", doc: "reports a client write of an object a store holds, which overwrites the informer cache's object", check: checkClientWrites},
-	{name: "statusconditions", doc: "reports StatusConditions() without options on an object a store holds, which writes it", check: checkStatusConditions},
-	{name: "requeueafter", doc: "reports a RequeueAfter in a package that depends on the state package without a //statelint:deadline or //statelint:poll directive", check: checkRequeueAfter},
-	{name: "contributiontest", doc: "reports a Contribution without a statetest.ExpectContribution test in its package", check: checkContributions},
-	{name: wakefilter, doc: "reports a store built WithDerived that is read only as a source, and, through UnreadFields, a +state:derived field without a reader besides a source, a DerivedField of one, or a test", check: checkWakeFilters},
-	{name: "purederive", doc: "reports a DerivedField's key or value func that reads a store", check: checkPureValues},
-	{name: "derivedwrite", doc: "reports a write of an entry's Derived outside the state package", check: checkDerivedWrites},
-	{name: "heldwrite", doc: "reports a write through an object a store holds outside the state package", check: checkHeldWrites},
-	{name: "holds", doc: "reports a Reserve* whose holds a path drops", ssa: true, check: checkHolds},
-	{name: "gateregister", doc: "reports a controller that reads stores registered other than through a state.Gate", check: checkGateRegister},
+	{name: "readonly", doc: "reports a write of what a store holds: an object, which is its informer's, or an entry's Derived, which is its DerivedFields'", checks: []func(*checker){checkClientWrites, checkStatusConditions, checkHeldWrites, checkDerivedWrites}},
+	{name: derivedRule, doc: "reports a derived value that isn't exactly a function of its source, or that nothing reads: a key or value that reads a store, a Subset value without a generated Equal, a Contribution without a law test, a store built WithDerived read only as a source, and, through UnreadFields, a +state:derived field without a reader besides a source, a DerivedField of one, or a test", facts: []analysis.Fact{new(equalMarked)}, checks: []func(*checker){checkPureValues, checkSubsetValues, checkContributions, checkWakeFilters}},
+	{name: "holds", doc: "reports a Reserve* whose holds a path drops", ssa: true, checks: []func(*checker){checkHolds}},
+	{name: "wakes", doc: "reports a RequeueAfter in a package that depends on the state package without a //statelint:deadline or //statelint:poll directive", checks: []func(*checker){checkRequeueAfter}},
+	{name: "gate", doc: "reports state wired around a Gate: a controller registered other than through it, a store added to a manager, a builder called outside a Register", facts: []analysis.Fact{new(builds)}, checks: []func(*checker){checkGateRegister, checkStoreAdds, checkBuilderCalls}},
 }
 
 // Analyzers are the package's rules, an analyzer each.
@@ -188,6 +189,7 @@ func AnalyzersWith(shared Shared) []*analysis.Analyzer {
 			Doc:        r.doc,
 			URL:        "https://pkg.go.dev/github.com/awslabs/operatorpkg/state/lint",
 			Requires:   requires,
+			FactTypes:  r.facts,
 			ResultType: fieldReadsType,
 			Run:        func(pass *analysis.Pass) (any, error) { return runRules(pass, shared, r) },
 		}
@@ -202,15 +204,16 @@ func AnalyzerWith(shared Shared) *analysis.Analyzer {
 		Doc:        "checks the rules of the state package's AGENTS.md: that the objects stores hold aren't written, that DerivedFields read and write what they should, and that holds are handled",
 		URL:        "https://pkg.go.dev/github.com/awslabs/operatorpkg/state/lint",
 		Requires:   []*analysis.Analyzer{inspect.Analyzer, buildssa.Analyzer},
+		FactTypes:  factTypes(),
 		ResultType: fieldReadsType,
 		Run:        func(pass *analysis.Pass) (any, error) { return runRules(pass, shared, rules...) },
 	}
 }
 
-// fieldReadsType is the type of every analyzer's result: the package's FieldReads, of wakefilter, or nil.
+// fieldReadsType is the type of every analyzer's result: the package's FieldReads, of derived, or nil.
 var fieldReadsType = reflect.TypeFor[*FieldReads]()
 
-// runRules runs rs on pass, and returns what wakefilter, if it's among them, finds of the package's derived fields for
+// runRules runs rs on pass, and returns what derived, if it's among them, finds of the package's derived fields for
 // UnreadFields, or nil.
 func runRules(pass *analysis.Pass, shared Shared, rs ...rule) (*FieldReads, error) {
 	in := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
@@ -218,13 +221,24 @@ func runRules(pass *analysis.Pass, shared Shared, rs ...rule) (*FieldReads, erro
 	var reads *FieldReads
 	for _, r := range rs {
 		c := &checker{pass: pass, in: in, h: h, rule: r.name}
-		if r.name == wakefilter {
+		if r.name == derivedRule {
 			reads = &FieldReads{}
 			c.reads = reads
 		}
-		r.check(c)
+		for _, check := range r.checks {
+			check(c)
+		}
 	}
 	return reads, nil
+}
+
+// factTypes are the facts every rule exports.
+func factTypes() []analysis.Fact {
+	var out []analysis.Fact
+	for _, r := range rules {
+		out = append(out, r.facts...)
+	}
+	return out
 }
 
 // inState returns whether path is the state package or one of its subpackages.
@@ -248,7 +262,7 @@ func builder(pass *analysis.Pass, call *ast.CallExpr) (string, builderArgs, bool
 	return fn.Name(), args, true
 }
 
-// checkClientWrites reports, outside tests, a client write of an object a store holds.
+// checkClientWrites reports a client write of an object a store holds.
 func checkClientWrites(c *checker) {
 	c.calls(func(call *ast.CallExpr) {
 		if obj, ok := writtenHeldObject(c.pass, c.h, call); ok {
@@ -257,7 +271,7 @@ func checkClientWrites(c *checker) {
 	})
 }
 
-// checkStatusConditions reports, outside tests, StatusConditions() without options on an object a store holds.
+// checkStatusConditions reports StatusConditions() without options on an object a store holds.
 func checkStatusConditions(c *checker) {
 	c.calls(func(call *ast.CallExpr) {
 		if obj, ok := conditionsOfHeldObject(c.h, call); ok {
@@ -266,13 +280,12 @@ func checkStatusConditions(c *checker) {
 	})
 }
 
-// calls calls fn with each call of the package's non-test files.
+// calls calls fn with each call of the package's files, outside the state package.
 func (c *checker) calls(fn func(*ast.CallExpr)) {
-	c.in.Preorder([]ast.Node{(*ast.CallExpr)(nil)}, func(n ast.Node) {
-		if !isTest(c.pass, n.Pos()) {
-			fn(n.(*ast.CallExpr))
-		}
-	})
+	if inState(c.pass.Pkg.Path()) {
+		return
+	}
+	c.in.Preorder([]ast.Node{(*ast.CallExpr)(nil)}, func(n ast.Node) { fn(n.(*ast.CallExpr)) })
 }
 
 // checkRequeueAfter reports, outside tests and the state package, a RequeueAfter, as a composite literal's key or an

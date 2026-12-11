@@ -33,3 +33,15 @@ func requeue(r state.Reader[string, string, int]) Result {
 	_, _ = r.Get("a")
 	return Result{RequeueAfter: time.Minute}
 }
+
+// conditioned is an object with status conditions.
+type conditioned struct{}
+
+func (*conditioned) StatusConditions(...bool) any { return nil }
+
+// conditions is a subpackage of the state package's, which reads an object's StatusConditions() without options
+// unreported.
+func conditions(r state.Reader[string, *conditioned, int]) {
+	e, _ := r.Get("a")
+	_ = e.Object.StatusConditions()
+}

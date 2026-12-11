@@ -62,6 +62,11 @@ type Derived struct {
 	Both int
 }
 
+// Value is a Subset's value, whose Equal state-gen writes.
+//
+// +state:equal
+type Value int // want Value:"equal"
+
 // Store is the store of the fleets' entries.
 var Store *state.Store[string, int, Derived]
 
@@ -77,7 +82,7 @@ var output = state.DeriveFromSelf(func(_ string, e Entry) int { return e.Derived
 
 // second derives Second from First, through a Subset in a local.
 func second() {
-	inputs := state.SubsetOf(Store.Reader, func(_ string, e Entry) int { return e.Derived.First })
+	inputs := state.SubsetOf(Store.Reader, func(_ string, e Entry) Value { return Value(e.Derived.First) })
 	_ = state.DerivedFieldOf[string, int](inputs, key, count, Fields.Second)
 }
 
@@ -88,11 +93,11 @@ var (
 )
 
 // SecondSubset is the Subset of Second, which a Source of another package takes.
-func SecondSubset(r state.Reader[string, int, Derived]) *state.Subset[string, int, Derived, int] {
+func SecondSubset(r state.Reader[string, int, Derived]) *state.Subset[string, int, Derived, Value] {
 	return state.SubsetOf(r, secondOf)
 }
 
-func secondOf(_ string, e Entry) int { return e.Derived.Second }
+func secondOf(_ string, e Entry) Value { return Value(e.Derived.Second) }
 
 // Source is the Source of the subset on makes of each entry.
 func Source(r state.Reader[string, int, Derived], on func(string, Entry) int) any {
@@ -100,5 +105,5 @@ func Source(r state.Reader[string, int, Derived], on func(string, Entry) int) an
 }
 
 func sources(r state.Reader[string, int, Derived], on func(string, Entry) int) any {
-	return r.Source(state.SubsetOf(r, func(k string, e Entry) int { return on(k, e) }))
+	return r.Source(state.SubsetOf(r, func(k string, e Entry) Value { return Value(on(k, e)) }))
 }
