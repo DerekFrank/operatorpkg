@@ -35,9 +35,9 @@ only.
 - **`state`** holds the primitives: `Entry`, `Store` and `Reader`
   (`NewObjectStore`, `NewStore` and their options), the `DerivedField`s
   (`DerivedFieldOf`, `DeriveFromSelf`, `Contribution`) of a `Subset`
-  (`SubsetOf`, `ObjectSubset`, `EntrySubset`, `SubsetSpec`), the field
+  (`SubsetOf`, `ObjectSubset`, `EntrySubset`), the field
   handles and versions (`Field`, `VersionOf`,
-  `Versioned`), the shared contributions `Count`, `Sum`, `Value` and `Keyed`
+  `Versioned`), the shared contributions `Sum`, `Value`, `Resources` and `Keyed`
   (of a persistent `Map`), the index descriptors (`IndexOn`, `IndexOnSubset`,
   `OrderedIndexOn`, `LabelIndexOn`), the selectors (`GenericSelector`), the
   holds (`HoldableField`, `Holds`, `Hold`), the sources `Reader.Source`,
@@ -236,8 +236,7 @@ object types, are named, as Go can't infer them. `field` is the field's
 generated handle, a `state.Field` or a `state.HoldableField` (a
 `state.FieldHandle[D, F]`): `Fields.Pods`. `source` is the part of the
 source entry the key and contribution read (see [Subsets](#subsets)):
-`state.ObjectSubset(store)` for the object alone, a `SubsetOf` or a
-`SubsetSpec`'s `In` for less, and `state.EntrySubset(store)` for the whole
+`state.ObjectSubset(store)` for the object alone, a `SubsetOf` for less, and `state.EntrySubset(store)` for the whole
 entry. `state.DeriveFromSelf(subset, key, contribution, field, opts...)` is the
 same of the store it's built into, of what its `subset`, a `func(K, Entry) T`,
 picks out of its entries. `opts` is `OnExpire`.
@@ -335,11 +334,10 @@ nodes := state.NewObjectStore[string, *corev1.Node, NodeDerived](from, g, state.
 - **`key(k, subset)` and `contribution(k, subset)` see only the source
   subset**: `key` is a `state.KeysOf`, one key, a set or a `GenericSelector`.
   Everything the `DerivedField` commits follows from the subset.
-- **A subset that copies paths out of an entry is generated** by
-  `+state:subset` (see [state-gen](#state-gen)): its `SubsetSpec`'s `In(store)`
-  is a Subset that a change keeping the object and each `Derived` field it
-  reads at its version leaves equal without computing it. Test one on
-  `state.NewEntry(o, d, versions...)`.
+- **A subset that reads a `Derived` field reads it at its version**:
+  `state.VersionedOf(Fields.X, e)` is a `state.Versioned[F]`, which a
+  `+state:equal` struct compares by version alone, so a write of the entry's
+  other fields compares a word. Test one on `state.NewEntry(o, d, versions...)`.
 - **A subset reads no other store.** What a source needs of another store's
   entries a `DerivedField` of that store carries onto the source's own entry,
   keyed by a `GenericSelector` of the sources that read it, as the PVCs' sizes
@@ -499,15 +497,19 @@ contribution's arithmetic is written and tested once:
 
 | Contribution | Field | `Update(f, prev)` | The zero receiver, removing `prev` |
 |---|---|---|---|
-| `state.Count` | `int`, a sum of counts | `f + n - prev` | `f - prev` |
-| `state.Sum` | `float64`, a sum | `f + (x - prev)` | `f - prev` |
+| `state.Sum[N]` | `N`, a number, a sum | `f + (N - prev.N)` | `f - prev.N` |
 | `state.Value[V]` | `V`, a join's value | `V` | the zero `V` |
+| `state.Resources` | `corev1.ResourceList`, a sum by quantity | `f + r - prev`, without zeros | `f - prev` |
 | `state.Keyed[K, V]` | `state.Map[K, V]`, one key per source | `f` with `Key` set to `Value` | `f` without `prev`'s key |
 
-- **A `Count` or a `Sum` counts into one field from many sources**, such as
-  each Node, a `state.Count(1)`, into a cluster-wide count: `state.CountOne`
-  is that contribution, of any key and subset, and `state.CountIf(flag)` is
-  the `Count` of a flag.
+- **A `Sum` adds into one field from many sources**, such as each Node, a
+  `state.Sum[int]{N: 1}`, into a cluster-wide count: `state.CountOne` is that
+  contribution, of any key and subset, and `state.CountIf(flag)` is the count
+  of a flag. `N` is any integer or float type.
+- **A `Resources` adds a resource list into one from many sources**, such as
+  each pod's requests into its Node's, by quantity: a resource that sums to
+  zero is dropped, and a sum of nothing is nil. Its `Update` returns `f` itself
+  when `prev` is equal, so an unchanged source allocates nothing.
 - **A `Value` keeps the laws only while each key has at most one
   contributor.** It's for a join, such as a Node onto the entry of the object
   that owns it: a second source contributing to the same key overwrites the
@@ -519,9 +521,9 @@ contribution's arithmetic is written and tested once:
   write.
 - **A `Keyed`** keeps the laws while each key of the `Map` has at most one
   contributor, as a source's own store key is.
-- **A shared contribution to a kind's type**, such as a resource list, lives
-  with the consumer, or is generated: a `+state:contribution=sum` sums a
-  `corev1.ResourceList` field by quantity.
+- **A contribution of the consumer's own** writes each of its fields through
+  one of these where one fits, and keeps in its own methods only what is the
+  consumer's, such as a `Covers` that counts a resource besides the list.
 
 ### Writing a contribution
 
@@ -534,9 +536,11 @@ contribution's arithmetic is written and tested once:
   can carry what isn't in its field for its `Covers`, beside what it writes. It
   stays small, since a `DerivedField` keeps one per source in a map, which
   holds a record over 128 bytes in an allocation of its own: keep flags, and
-  turn them into a `state.Count` as you write them.
+  turn them into a `state.CountIf` as you write them.
 - **A standard contribution is generated**: state-gen writes the methods of a
-  struct marked `+state:contribution=sum|count|value|keyed|latest`.
+  struct marked `+state:contribution=sum|value|latest`. A held field, whose
+  type is its own contribution, is a generated `sum` or `value` struct, since
+  a shared contribution's `Update` folds into another type.
 - **A custom fold is kept only where neither fits**, with the reason in its
   comment.
 - **`Update` is correct on a zero receiver.** A contribution carries only its
@@ -608,7 +612,7 @@ package's source and its dependencies', so a verify step can diff a rerun.
 error.
 
 - **A run reads another package's markers, never its generated file.** A field
-  of a type marked in another package, `+state:equal`, `+state:subset` or
+  of a type marked in another package, `+state:equal` or
   `+state:contribution`, compares by its generated `Equal`, and a held field of
   one's `+state:contribution` into itself is its own `Contribution`, whether
   that package is in the same run or a dependency whose generated file is
@@ -628,23 +632,14 @@ error.
   struct, whose type is its own `state.Contribution`, makes its handle in
   `Fields` a `state.HoldableField` (`HoldableFieldAt`), whose `Holds` are of
   sources keyed by the store's key, or by the `source=` type.
-- **`+state:subset=Path,...[,store=Name]`** on a struct generates its
-  `SubsetSpec`, `<Type>Subset`, filling its fields from the paths in order
-  (`Object`, `Object.Spec.X`, `Derived.Y`; a `Derived` field read as a
-  `state.Versioned[F]` compares by version), and its `Equal`. `store=` names
-  the `+state:derived` store it reads in a package of more than one.
 - **`+state:contribution=<kind>[,into=F]`** on a struct generates its
   `Update(f F, prev T) F`, `Equal` and `Covers`, `F` being the struct itself
-  unless `into=` names it:
-  - `sum`: each field adds to `F`'s field of its name, or to `F` itself, a
-    scalar; numbers, `resource.Quantity` and `corev1.ResourceList` add, and a
-    `state.Count` converts to the int it adds to. It covers once it adds
-    anything.
-  - `count`: a sum of one integer field.
-  - `value`: sets the field to the struct, or to its one field, of the field's
-    type; it covers once it isn't the zero value.
-  - `keyed` (`into=` required): fields `key`, `value` and `set` set one key of a
-    `state.Map` or a Go map; it covers once it sets a key.
+  unless `into=` names it. A type with its own `Covers` keeps it:
+  - `sum`: each field, a number, adds to `F`'s field of its name, converting
+    to its type; it covers once it adds anything. A sum into a number is a
+    `state.Sum`.
+  - `value` (no options): sets the field to the struct; it covers once it
+    isn't the zero value. A value of another type is a `state.Value`.
   - `latest` (`into=`, `by=` and `tiebreak=` required, `count=` optional): the
     newest sample by `by` (a `time.Time` or an ordered type), then `tiebreak`,
     kept until one at least as new replaces it; `count=` names `F`'s integer
@@ -710,9 +705,9 @@ handoff happen under the target store's one lock.
   will be; a create that returns `AlreadyExists` releases its holds and fails.
 - **`Contribution.Covers(provisional)`** says whether a real record counts what
   the hold counted, so the commit that counts it ends the hold. The shared
-  contributions cover once the real one contributes anything: a `Count` or a
-  `Sum` that isn't zero, a `Value` that isn't the zero `V`, a `Keyed` that sets
-  its key. A held field's type is its contribution, so one whose holds need
+  contributions cover once the real one contributes anything: a `Sum` that
+  isn't zero, a `Value` that isn't the zero `V`, a `Resources` that isn't
+  empty, a `Keyed` that sets its key. A held field's type is its contribution, so one whose holds need
   more has its own `Covers`. A real record that doesn't cover the hold changes
   nothing the field counts.
 - **A real record counts what its hold counted, as soon as it can,** so the
@@ -1032,8 +1027,8 @@ and who may write them, are the consumer's own lint.
    `DerivedField` onto an entry).
 2. Put the fields on the entry of the object they describe, and comment each
    with what it holds, which store feeds it, and when a source stops counting.
-3. Pick the shared contribution for each field (`state.Count`, `state.Sum`,
-   `state.Value` for a join, `state.Keyed`), or generate one with
+3. Pick the shared contribution for each field (`state.Sum`, `state.Value` for
+   a join, `state.Resources`, `state.Keyed`), or generate one with
    `+state:contribution`. For values one contribution computes together, keep
    them one struct field and write a contribution type over it whose `Update`
    writes each of its fields through a shared one, correct on a zero receiver,
