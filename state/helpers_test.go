@@ -97,6 +97,7 @@ var _ = ginkgo.Describe("Entry helpers", func() {
 	ginkgo.It("should collect an Index's List in its order", func() {
 		Expect(podNames(Objects(podsByNode.List(pods.Reader, "n1")))).To(Equal([]string{"a", "b", "c"}))
 		Expect(podNames(ObjectsWhere(podsByNode.List(pods.Reader, "n1"), running))).To(Equal([]string{"b", "c"}))
+		Expect(podNames(ObjectsOf(podsByNode, pods.Reader, "n1"))).To(Equal([]string{"a", "b", "c"}))
 		kept := Where(podsByNode.List(pods.Reader, "n1"), running)
 		Expect(kept).To(HaveLen(2))
 		Expect(kept[0].Object.Name).To(Equal("b"))
@@ -106,6 +107,7 @@ var _ = ginkgo.Describe("Entry helpers", func() {
 	})
 	ginkgo.It("should return nothing for an empty List", func() {
 		Expect(Objects(podsByNode.List(pods.Reader, "none"))).To(BeEmpty())
+		Expect(ObjectsOf(podsByNode, pods.Reader, "none")).To(BeEmpty())
 		Expect(ObjectsWhere(podsByNode.List(pods.Reader, "n2"), func(Entry[*corev1.Pod, struct{}]) bool { return false })).To(BeEmpty())
 		Expect(Where(podsByNode.List(pods.Reader, "none"), running)).To(BeEmpty())
 		Expect(Keys(podsByNode.List(pods.Reader, "none"))).To(BeEmpty())
@@ -116,6 +118,7 @@ var _ = ginkgo.Describe("Entry helpers", func() {
 		Expect(Objects(podsByNode.List(pods.Reader, "n2"))[0]).ToNot(BeIdenticalTo(held.Object), "Objects of a List, want a copy")
 		Expect(Objects(podsByNode.List(pods.Reader, "n2", client.UnsafeDisableDeepCopy))[0]).To(BeIdenticalTo(held.Object),
 			"Objects of a List with UnsafeDisableDeepCopy, want the store's own object")
+		Expect(ObjectsOf(podsByNode, pods.Reader, "n2")[0]).To(BeIdenticalTo(held.Object), "ObjectsOf, want the store's own object")
 		Expect(Where(pods.List(client.UnsafeDisableDeepCopy), func(e Entry[*corev1.Pod, struct{}]) bool { return e.Object.Name == "d" })[0].Object).
 			To(BeIdenticalTo(held.Object), "Where of a List with UnsafeDisableDeepCopy, want the store's own object")
 	})

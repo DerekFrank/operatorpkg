@@ -42,7 +42,7 @@ only.
   `OrderedIndexOn`, `LabelIndexOn`), the selectors (`GenericSelector`), the
   holds (`HoldableField`, `Holds`, `Hold`), the sources `Reader.Source`,
   `Wake`, `Merge` and `Mapped`, the startup gate (`Gate`, `WithGate`), and
-  the helpers over a `List`: `Objects`, `ObjectsWhere`, `Where`, `Keys` and
+  the helpers over a `List`: `Objects`, `ObjectsWhere`, `ObjectsOf`, `Where`, `Keys` and
   `DerivedOf`.
 - **`state/statetest`** checks a `Contribution`'s laws
   (`ExpectContribution`, `ExpectContributionWith`), holds `Objects`, fake
@@ -793,6 +793,7 @@ for _, p := range pods.List(client.UnsafeDisableDeepCopy) { // the store's own o
   [Index](#index)'s `List`.
 - **A `List` is collected with the helpers**, a Reader's or an Index's alike,
   keeping its order and copy semantics: `Objects`, `ObjectsWhere(seq, keep)`,
+  `ObjectsOf(idx, store, v)`, the objects `idx` holds under `v`, read-only,
   `Where(seq, keep)`, the entries `keep` keeps, and `Keys`.
   `DerivedOf(reader, key)` is a key's `Derived` fields, read without a copy,
   whether or not its object has arrived.

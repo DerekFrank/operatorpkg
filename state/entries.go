@@ -33,6 +33,13 @@ func Objects[K comparable, O, D any](seq iter.Seq2[K, Entry[O, D]]) []O {
 	return objects
 }
 
+// ObjectsOf returns the objects of the entries of store that idx indexes under v, the store's own, read-only: Objects of
+// idx.List(store, v, client.UnsafeDisableDeepCopy). Such as the VolumeAttachments to a Node:
+// ObjectsOf(ByNode, attachments, name).
+func ObjectsOf[K comparable, O, D any, V comparable](idx *Index[K, O, D, V], store Reader[K, O, D], v V) []O {
+	return Objects(idx.List(store, v, client.UnsafeDisableDeepCopy))
+}
+
 // ObjectsWhere returns the object of each entry seq yields that keep keeps, in its order, as Objects does.
 func ObjectsWhere[K comparable, O, D any](seq iter.Seq2[K, Entry[O, D]], keep func(Entry[O, D]) bool) []O {
 	var objects []O
