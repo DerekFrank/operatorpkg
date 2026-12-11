@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/types"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -113,6 +114,65 @@ func TestAnalyzers(t *testing.T) {
 			}
 		})
 	}
+}
+
+// readers are the testdata packages of wakefilter's per-field check: one that declares a store's derived fields and
+// the DerivedFields of some, and one that reads them, in a reconcile, sources, wakes, a collector and a test.
+var readers = []string{"readers/fields", "readers/controller"}
+
+// TestUnreadFields checks that UnreadFields, of what wakefilter and Analyzer find of each package, reports the fields
+// whose declarations carry an // unread `<regexp>` comment, with a message the regexp matches, and no other.
+func TestUnreadFields(t *testing.T) {
+	for _, a := range []*analysis.Analyzer{lint.Analyzer, wakefilterAnalyzer(t)} {
+		t.Run(a.Name, func(t *testing.T) {
+			results := analysistest.Run(t, analysistest.TestData(), a, readers...)
+			var reads []*lint.FieldReads
+			want := map[string]*regexp.Regexp{}
+			for _, r := range results {
+				reads = append(reads, r.Result.(*lint.FieldReads))
+				for _, f := range r.Pass.Files {
+					for _, group := range f.Comments {
+						for _, c := range group.List {
+							if m := unreadComment.FindStringSubmatch(c.Text); m != nil {
+								pos := r.Pass.Fset.Position(c.Pos())
+								want[fmt.Sprintf("%s:%d", pos.Filename, pos.Line)] = regexp.MustCompile(m[1])
+							}
+						}
+					}
+				}
+			}
+			if len(want) == 0 {
+				t.Fatal("no unread comments")
+			}
+			got := map[string]bool{}
+			for _, f := range lint.UnreadFields(reads...) {
+				line := fmt.Sprintf("%s:%d", f.Pos.Filename, f.Pos.Line)
+				got[line] = true
+				if re, ok := want[line]; !ok {
+					t.Errorf("unexpected finding %s", f)
+				} else if !re.MatchString(f.Message) {
+					t.Errorf("finding %s doesn't match %s", f, re)
+				}
+			}
+			for line, re := range want {
+				if !got[line] {
+					t.Errorf("%s: no finding matching %s", line, re)
+				}
+			}
+		})
+	}
+}
+
+var unreadComment = regexp.MustCompile("^// unread `(.*)`$")
+
+func wakefilterAnalyzer(t *testing.T) *analysis.Analyzer {
+	for _, a := range lint.Analyzers {
+		if a.Name == "wakefilter" {
+			return a
+		}
+	}
+	t.Fatal("no wakefilter analyzer")
+	return nil
 }
 
 type diagnostic struct {

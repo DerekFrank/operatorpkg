@@ -927,7 +927,10 @@ defer g.Close()
 
 `state/lint` checks the rules that hold for any consumer, an analyzer each in
 `lint.Analyzers`, which `lint.Analyzer` (`statelint`) runs together and
-`state/lint/cmd` runs as a multichecker (`-<rule>=false` turns one off). An
+`lint.Main`, which `state/lint/cmd` runs, runs as a multichecker does
+(`-<rule>=false` turns one off), then `wakefilter`'s check of every package's
+derived fields, which a consumer's own command runs by calling `lint.Main`
+with its analyzers and the package's. An
 object a store holds is the `Object` of an entry a `Get` or `List` of a store,
 `Reader` or `Index` returned, whatever its options, of an entry a function was
 passed or a struct field holds, or a local holding one. A
@@ -952,7 +955,22 @@ is one, a call that returns them, a `Set*` method that writes none), which
 - `wakefilter`: outside tests, a store built `WithDerived`, assigned to a
   variable or field of the package, read only as a source (`Source`, `Synced`,
   `Close`, a Subset a `Source` takes): wake on the source store's narrowed
-  `Source` instead;
+  `Source` instead. And, through `lint.UnreadFields` of every package's
+  `lint.FieldReads`, the analyzer's result, a field of a `+state:derived`
+  struct without a reader: a read outside tests that's outside a `Source`'s
+  subset or `mapTo` and a `Wake`'s count, and is no `DerivedField`'s input
+  (its source, subset, key or contribution), or is an input of a field that
+  has one, followed through any chain of them, a cycle having none. Delete
+  such a field with the `DerivedField` that computes it: waking on what it's
+  derived from is `Source`'s job. A read is in the function or func literal
+  it's written in, which runs as what calls it, or takes it, does, followed
+  through parameters, variables, fields, results and `SubsetOf`s, across
+  packages; a function nothing in the program calls, such as a `Reconcile`,
+  a collector's `Collect` or a func a library takes, is a reader, and a test's
+  call makes none. It doesn't see a call through an interface or through a
+  func stored where it doesn't follow: a function called only so is a reader,
+  but one also called from a source runs only as a source. A read of a whole
+  `Derived`, and a generated file's read, reads no field;
 - `purederive`: outside tests, a `DerivedFieldOf`'s or `DeriveFromSelf`'s `key`
   or contribution that calls `Get`, `List` or `Keys` of a store, `Reader` or
   `Index`: nothing recomputes it when that store changes, so a `DerivedField`

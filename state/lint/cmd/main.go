@@ -14,14 +14,10 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Command lint runs the state lint rules, an analyzer each, which -<rule>=false turns off: go run
-// github.com/awslabs/operatorpkg/state/lint/cmd ./...
+// Command lint runs the state lint rules, an analyzer each, which -<rule>=false turns off, and wakefilter's check of
+// every package's derived fields together: go run github.com/awslabs/operatorpkg/state/lint/cmd ./...
 package main
 
-import (
-	"golang.org/x/tools/go/analysis/multichecker"
+import "github.com/awslabs/operatorpkg/state/lint"
 
-	"github.com/awslabs/operatorpkg/state/lint"
-)
-
-func main() { multichecker.Main(lint.Analyzers...) }
+func main() { lint.Main(lint.Analyzers...) }
