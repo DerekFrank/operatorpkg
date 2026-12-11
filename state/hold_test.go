@@ -17,6 +17,7 @@ limitations under the License.
 package state
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"sync"
@@ -58,6 +59,11 @@ func launchUsageOf(_ types.NamespacedName, e nodeClaimEntry) launchUsage {
 func cpu(n int64) func(launchUsage, bool) launchUsage {
 	return func(launchUsage, bool) launchUsage { return launchUsage{usage: usage{CPU: n, Count: 1}} }
 }
+
+// wokenUsage is a NodePool's usage, as a Subset's value a Source wakes on.
+type wokenUsage poolUsage
+
+func (u wokenUsage) Equal(o wokenUsage) bool { return u == o }
 
 func fitsHold(_ string, e Entry[string, poolFields]) bool {
 	return e.Derived.CPU <= holdLimit
@@ -187,13 +193,53 @@ var _ = ginkgo.Describe("Hold", func() {
 		Expect(fields(s, "x")).To(cpuAndCount(5, 2))
 		Expect(unheld("x")).To(Equal(poolUsage{CPU: 5, Count: 2}), "once covered, nothing's held")
 	})
+	ginkgo.It("should wake a Source narrowed to a held field when its held or its unheld value changes, and only then", func() {
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		put(nodeClaims, nodeClaim("a", "x", 1, "3"))
+		usageQueue, claimsQueue := newQueue(), newQueue()
+		Expect(s.Source(SubsetOf(s.Reader, func(_ string, e Entry[string, poolFields]) wokenUsage {
+			return wokenUsage(e.Derived.poolUsage)
+		})).Start(ctx, usageQueue)).To(Succeed())
+		Expect(s.Source(SubsetOf(s.Reader, func(_ string, e Entry[string, poolFields]) volumeSize {
+			return volumeSize(e.Derived.Claims)
+		})).Start(ctx, claimsQueue)).To(Succeed())
+		Expect(drain(usageQueue)).To(Equal([]string{"x"}), "want every key held at Start")
+		Expect(drain(claimsQueue)).To(Equal([]string{"x"}), "want every key held at Start")
+		unheld := func() poolUsage {
+			e, _ := s.Get("x", WithoutHolds())
+			return e.Derived.poolUsage
+		}
+
+		_, ok := reserve("h", 4)
+		Expect(ok).To(BeTrue())
+		Expect(fields(s, "x")).To(cpuAndCount(7, 2))
+		Expect(unheld()).To(Equal(poolUsage{CPU: 3, Count: 1}))
+		Expect(drain(usageQueue)).To(Equal([]string{"x"}), "want a wake for the held value rising")
+		// Created, not launched: the hold still counts in its place, so the held value stays, and the unheld one rises.
+		put(nodeClaims, nodeClaim("h", "x", 1, "0"))
+		Expect(fields(s, "x")).To(cpuAndCount(7, 2))
+		Expect(unheld()).To(Equal(poolUsage{CPU: 3, Count: 2}))
+		Expect(drain(usageQueue)).To(Equal([]string{"x"}), "want a wake for the unheld value rising under an unchanged held one")
+		put(nodeClaims, nodeClaim("h", "x", 2, "0"))
+		Expect(drain(usageQueue)).To(BeEmpty(), "want nothing for a write that moves neither value")
+		// Launched as held: the real record covers the hold and counts what it held, so only the unheld value moves.
+		put(nodeClaims, nodeClaim("h", "x", 3, "4"))
+		Expect(fields(s, "x")).To(cpuAndCount(7, 2))
+		Expect(unheld()).To(Equal(poolUsage{CPU: 7, Count: 2}))
+		Expect(drain(usageQueue)).To(Equal([]string{"x"}), "want a wake for the covering record, which the unheld value counts")
+		Expect(drain(claimsQueue)).To(BeEmpty(), "want nothing for a Source narrowed to a field none of this moved")
+	})
 	ginkgo.It("should move the field from the hold to the real record that covers it in one commit", func() {
 		var mu sync.Mutex
 		var seen []poolUsage
 		s.subscribe(func(c entryChange[string, string, poolFields]) {
 			mu.Lock()
 			defer mu.Unlock()
-			seen = append(seen, c.New.Derived.poolUsage)
+			// A change of the fields without holds alone, as each write before launch is, moves nothing counted.
+			if !c.Existed || c.Old.Derived.poolUsage != c.New.Derived.poolUsage {
+				seen = append(seen, c.New.Derived.poolUsage)
+			}
 		})
 		_, ok := reserve("a", 4)
 		Expect(ok).To(BeTrue())
@@ -407,7 +453,12 @@ var _ = ginkgo.Describe("Hold", func() {
 	})
 	ginkgo.It("should expire at its TTL without a read, count the expiry, and notify the target's subscribers", func() {
 		counted := make(chan int64, 10)
-		s.subscribe(func(c entryChange[string, string, poolFields]) { counted <- c.New.Derived.CPU })
+		// A change of the fields without holds alone, as the unlaunched NodeClaim's creation is, moves no CPU counted.
+		s.subscribe(func(c entryChange[string, string, poolFields]) {
+			if !c.Existed || c.Old.Derived.CPU != c.New.Derived.CPU {
+				counted <- c.New.Derived.CPU
+			}
+		})
 		// One for a NodeClaim that never appears, and one for a NodeClaim that's created and never launches.
 		_, ok := reserve("never-created", 20)
 		Expect(ok).To(BeTrue())
@@ -617,5 +668,42 @@ var _ = ginkgo.Describe("Hold", func() {
 		Expect(violations).To(BeEmpty())
 		Expect(fields(s, "x")).To(cpuAndCount(0, 0), "fields after every NodeClaim went away")
 		Expect(clk.HasWaiters()).To(BeFalse(), "a hold outlived its NodeClaim")
+		e, _ := s.Get("x")
+		Expect(e.unheld).To(BeNil(), "kept the fields without holds apart once nothing's held")
+	})
+	ginkgo.It("should keep the fields without holds as the real records alone count them, under concurrency", func() {
+		admitAll := func(string, Entry[string, poolFields]) bool { return true }
+		var wg sync.WaitGroup
+		for w := range 16 {
+			wg.Go(func() {
+				for i := range 60 {
+					name := fmt.Sprintf("%d-%d", w, i)
+					hold, _, ok := d.Reserve(key(name), []string{"x"}, cpu(2), time.Minute, nil, admitAll)
+					Expect(ok).To(BeTrue())
+					switch i % 4 {
+					case 0:
+						hold.Release()
+					case 1:
+						put(nodeClaims, nodeClaim(name, "x", 1, "0"))
+					case 2:
+						put(nodeClaims, nodeClaim(name, "x", 1, "0"))
+						put(nodeClaims, nodeClaim(name, "x", 2, "1"))
+					case 3:
+						put(nodeClaims, nodeClaim(name, "x", 1, "0"))
+						remove(nodeClaims, types.NamespacedName{Name: name})
+					}
+				}
+			})
+		}
+		wg.Wait()
+		var real poolUsage
+		for k, e := range nodeClaims.List() {
+			real = launchUsageOf(k, e).Update(real, launchUsage{})
+		}
+		Expect(real).To(Equal(poolUsage{CPU: 16 * 15, Count: 16 * 30}), "the NodeClaims left")
+		e, _ := s.Get("x", WithoutHolds())
+		Expect(e.Derived.poolUsage).To(Equal(real), "the fields without holds against a recount of the real records")
+		// Each unlaunched NodeClaim is still held for 2 CPU in place of its real record's none.
+		Expect(fields(s, "x")).To(cpuAndCount(16*15+16*15*2, 16*30))
 	})
 })

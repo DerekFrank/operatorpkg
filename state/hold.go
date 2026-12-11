@@ -60,37 +60,22 @@ func (s sourceSlot[K2, C]) counted() (record[K2, C], bool) {
 	return s.real, s.hasReal
 }
 
+// realWrite is what a move of the slot's real record writes: both the fields that count holds and those without, or,
+// while a hold counts in its place, only those without.
+func (s sourceSlot[K2, C]) realWrite() write {
+	if s.held != nil {
+		return writeUnheld
+	}
+	return writeBoth
+}
+
 // storeSlotLocked stores k's slot, or drops it once it has neither a real record nor a hold.
 func (d *builtField[K1, K2, O2, D2, C]) storeSlotLocked(k K1, s sourceSlot[K2, C]) {
-	if s.held != nil {
-		if d.held == nil {
-			d.held = map[K1]struct{}{}
-		}
-		d.held[k] = struct{}{}
-	} else {
-		delete(d.held, k)
-	}
 	if !s.hasReal && s.held == nil {
 		delete(d.slots, k)
 		return
 	}
 	d.slots[k] = s
-}
-
-// unheldLocked takes what the field counts of the holds on key out of f, putting back each held source's real record
-// there, if it contributes one: f as it would be without the holds.
-func (d *builtField[K1, K2, O2, D2, C]) unheldLocked(key K2, f *D2) {
-	for source := range d.held {
-		s := d.slots[source]
-		if !s.held.record.has(key) {
-			continue
-		}
-		var real C
-		if s.hasReal && s.real.has(key) {
-			real = s.real.value
-		}
-		d.update(f, real, s.held.record.value)
-	}
 }
 
 type onExpire struct{ fn func() }
@@ -247,7 +232,7 @@ func (d *builtField[K1, K2, O2, D2, C]) reserveLocked(source K1, keys []K2, valu
 		// the field moves back to its real record.
 		if s.held != nil {
 			d.endLocked(&s)
-			d.moveLocked(before, had, s.real, true)
+			d.moveLocked(before, had, s.real, true, writeHeld)
 			d.storeSlotLocked(source, s)
 		}
 		return &Hold{}, none, true
@@ -298,7 +283,7 @@ func (d *builtField[K1, K2, O2, D2, C]) reserveLocked(source K1, keys []K2, valu
 	held.expiry = d.deadlineLocked(source, held, expires)
 	s.held = held
 	if !same {
-		d.moveLocked(before, had, next, true)
+		d.moveLocked(before, had, next, true, writeHeld)
 	}
 	d.storeSlotLocked(source, s)
 	return &Hold{release: func() { d.release(source, held) }}, none, true
@@ -338,12 +323,12 @@ func (d *builtField[K1, K2, O2, D2, C]) targetGoneLocked(key K2) {
 			next := before
 			next.keys = sliceKeys(slices.DeleteFunc(slices.Clone(before.keys.few), func(k K2) bool { return k == key }))
 			s.held.record = next
-			d.moveLocked(before, true, next, true)
+			d.moveLocked(before, true, next, true, writeHeld)
 			continue
 		}
 		d.endLocked(&s)
 		after, has := s.counted()
-		d.moveLocked(before, true, after, has)
+		d.moveLocked(before, true, after, has, writeHeld)
 		d.storeSlotLocked(source, s)
 	}
 }
@@ -398,7 +383,7 @@ func (d *builtField[K1, K2, O2, D2, C]) releaseLocked(source K1, held *provision
 	before, had := s.counted()
 	d.endLocked(&s)
 	after, has := s.counted()
-	d.moveLocked(before, had, after, has)
+	d.moveLocked(before, had, after, has, writeHeld)
 	d.storeSlotLocked(source, s)
 }
 

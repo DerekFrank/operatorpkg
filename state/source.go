@@ -30,8 +30,11 @@ import (
 
 // Source is the store as a controller-runtime source narrowed to a Subset of its entries: it enqueues a request for
 // every entry the store holds, then for each key that appears, disappears, or whose subset of Old and of New differ, by
-// the subset's Equal. A nil subset is every change of an entry. The subset runs twice on every change of the store, and
-// is a Subset of this store, or Source panics, so a controller's wake and a DerivedField can share one. The request
+// the subset's Equal, read as the entry counts its holds or as it is without them (WithoutHolds): a subset of a held
+// field wakes when either value moves, such as a hold's NodeClaim being created, which leaves the held count as it was
+// and raises the count without holds. A nil subset is every change of an entry. The subset runs twice on every change
+// of the store, and twice more on a change of an entry whose fields without holds differ from its Derived fields, before
+// or after it, and is a Subset of this store, or Source panics, so a controller's wake and a DerivedField can share one. The request
 // names the object the key is: a key is a name, or a types.NamespacedName. A store keyed by anything else, such as the
 // synthetic Cluster{}, is a source only under Wake, which enqueues one empty request.
 //
@@ -104,7 +107,7 @@ func (src storeSource[K, O, D]) changed(c entryChange[K, O, D]) bool {
 	if src.subset == nil || c.Existed != c.Exists {
 		return true
 	}
-	return !src.subset.same(c)
+	return !src.subset.same(c) || !src.subset.sameWithoutHolds(c)
 }
 
 func request(key any) (reconcile.Request, bool) {

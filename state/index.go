@@ -107,8 +107,8 @@ func (x *Index[K, O, D, V]) List(store Reader[K, O, D], v V, opts ...ReadOption)
 	return func(yield func(K, Entry[O, D]) bool) {
 		for k := range ks.list() {
 			e, ok := r.get(k)
-			if ok && unheld {
-				e, ok = r.unheld(k)
+			if unheld {
+				e = e.withoutHolds()
 			}
 			if ok && !yield(k, e) {
 				return

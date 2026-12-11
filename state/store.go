@@ -44,6 +44,12 @@ type Entry[O, D any] struct {
 	// objectVersion is the version the store gave Object when it applied it, from the counter its field versions take
 	// theirs from, so that two reads of an entry hold one object exactly when their objectVersions are equal.
 	objectVersion uint64
+	// unheld are the Derived fields without what's held on them, each held field as its sources' real records alone
+	// make it, or nil while they're Derived itself: kept beside Derived from the commit that sets the two apart, a hold
+	// or a real record a hold counts in place of, until the one that brings them together, so that a read WithoutHolds
+	// takes no lock, and a change of an entry carries both, which a Source compares. Shared and never changed, as
+	// Derived is.
+	unheld *D
 }
 
 // NewEntry returns an entry of o and d whose Derived fields are at versions, by slot, and whose object is at version 0:
@@ -52,11 +58,19 @@ func NewEntry[O, D any](o O, d D, versions ...uint64) Entry[O, D] {
 	return Entry[O, D]{Object: o, Derived: d, versions: slices.Clone(versions)}
 }
 
-// Equal reports whether e and o are one version of an entry: the same object as the store applied it, and every
-// Derived field at the same version (VersionOf). It compares no object or field, so it's as cheap for any O and D: a
-// store's touch, or a commit that left every field as it was, changes no version.
+// Equal reports whether e and o are one version of an entry: the same object as the store applied it, every Derived
+// field at the same version (VersionOf), and the same fields without holds. It compares no object or field, so it's as
+// cheap for any O and D: a store's touch, or a commit that left every field as it was, changes no version.
 func (e Entry[O, D]) Equal(o Entry[O, D]) bool {
-	return e.objectVersion == o.objectVersion && e.versions.same(o.versions)
+	return e.objectVersion == o.objectVersion && e.versions.same(o.versions) && e.unheld == o.unheld
+}
+
+// withoutHolds returns e with its Derived fields without what's held on them.
+func (e Entry[O, D]) withoutHolds() Entry[O, D] {
+	if e.unheld != nil {
+		e.Derived = *e.unheld
+	}
+	return e
 }
 
 // entrySubset returns the Subset of store's entries that is the whole entry, a DerivedFieldOf's of a Reader, for one
@@ -123,8 +137,6 @@ type core[K comparable, O, D any] struct {
 	gones map[any]func(K)
 	// closed is whether Close ran.
 	closed bool
-	// unhelds take what each DerivedField into the store counts of its holds on a key out of a Derived, under mu.
-	unhelds []func(K, *D)
 	// indexes are the store's Indexes, kept under mu.
 	indexes []indexer[K, O, D]
 	// listeners are the DerivedFields keyed by selectors onto the store, told under mu of the terms each write touches.
@@ -242,8 +254,8 @@ type ReadOption struct {
 }
 
 // WithoutHolds is the option of a read, a Reader's Get or List or an Index's List, that returns each entry's Derived
-// fields without what's held on them: each as its sources' real records alone make it, as though no hold were. Such a
-// read takes the store's lock, once per entry.
+// fields without what's held on them: each as its sources' real records alone make it, as though no hold were. Each
+// entry keeps them beside its Derived fields, so such a read takes no lock, and is of the same moment as the entry.
 func WithoutHolds() ReadOption { return ReadOption{withoutHolds: true} }
 
 // withoutHoldsIn returns whether opts has WithoutHolds.
@@ -256,15 +268,10 @@ func withoutHoldsIn(opts []ReadOption) bool {
 	return false
 }
 
-// unheld returns key's entry, under the store's lock, with its Derived fields without the holds on them.
+// unheld returns key's entry with its Derived fields without the holds on them.
 func (r Reader[K, O, D]) unheld(key K) (Entry[O, D], bool) {
-	r.s.lock()
-	defer r.s.unlock()
 	e, ok := r.get(key)
-	for _, u := range r.s.unhelds {
-		u(key, &e.Derived)
-	}
-	return e, ok
+	return e.withoutHolds(), ok
 }
 
 // get returns key's entry as Get does, without copying it.
@@ -284,9 +291,8 @@ func (r Reader[K, O, D]) List(opts ...ReadOption) iter.Seq2[K, Entry[O, D]] {
 		return r.list()
 	}
 	return func(yield func(K, Entry[O, D]) bool) {
-		for k := range r.list() {
-			e, exists := r.unheld(k)
-			if exists && !yield(k, e) {
+		for k, e := range r.list() {
+			if !yield(k, e.withoutHolds()) {
 				return
 			}
 		}
@@ -422,13 +428,56 @@ func (c *core[K, O, D]) load(key K) (*slot[O, D], bool) {
 	return sl, true
 }
 
-// derivedLocked updates key's Derived field f in the copy of its slot it stores, and adds refs to the key's
-// contributions: update replaces the field and shares the rest, changing no map or slice they hold, and f takes a
-// new version if it changed. An entry of a store from NewStore exists while it's fed or has a contribution.
-func (c *core[K, O, D]) derivedLocked(f *registeredField[D], key K, update func(*D), refs int) {
+// write is which of an entry's fields an update writes: the Derived fields, which count what's held, and the fields
+// without holds (Entry.unheld), which count each source's real record. A source no hold counts in place of moves both
+// alike; a hold moves the Derived fields alone, and a real record a hold counts in place of the unheld fields alone.
+type write uint8
+
+const (
+	// writeBoth writes a source's real record no hold counts in place of: Derived, and the unheld fields while they're
+	// kept apart.
+	writeBoth write = iota
+	// writeHeld writes a hold, or the move between it and its source's real record: Derived alone, keeping the unheld
+	// fields apart as they were.
+	writeHeld
+	// writeUnheld writes the real record of a source a hold counts in place of: the unheld fields alone.
+	writeUnheld
+)
+
+// derivedLocked updates key's Derived field f, or its field without holds, as w says, in the copy of its slot it
+// stores, and adds refs to the key's contributions, unless it writes only the field without holds: update replaces the
+// field and shares the rest, changing no map or slice they hold, and f takes a new version if it changed. An entry of a
+// store from NewStore exists while it's fed or has a contribution. The fields without holds are kept apart from
+// Derived only while some field differs between them.
+func (c *core[K, O, D]) derivedLocked(f *registeredField[D], key K, update func(*D), refs int, w write) {
 	cur, _ := c.load(key)
 	next := *cur
-	update(&next.entry.Derived)
+	switch w {
+	case writeUnheld:
+		before := cur.entry.withoutHolds().Derived
+		unheld := before
+		update(&unheld)
+		if !f.changed(&before, &unheld) {
+			return
+		}
+		next.entry.unheld = c.apartLocked(&next.entry.Derived, &unheld)
+		c.storeLocked(key, cur, &next)
+		return
+	case writeHeld:
+		if next.entry.unheld == nil {
+			unheld := cur.entry.Derived
+			next.entry.unheld = &unheld
+		}
+		update(&next.entry.Derived)
+		next.entry.unheld = c.apartLocked(&next.entry.Derived, next.entry.unheld)
+	case writeBoth:
+		update(&next.entry.Derived)
+		if cur.entry.unheld != nil {
+			unheld := *cur.entry.unheld
+			update(&unheld)
+			next.entry.unheld = c.apartLocked(&next.entry.Derived, &unheld)
+		}
+	}
 	next.entry.versions = c.versionLocked(f, &cur.entry, &next.entry)
 	if c.refs[key] += refs; c.refs[key] == 0 {
 		delete(c.refs, key)
@@ -437,6 +486,17 @@ func (c *core[K, O, D]) derivedLocked(f *registeredField[D], key K, update func(
 		next.exists = exists
 	}
 	c.storeLocked(key, cur, &next)
+}
+
+// apartLocked returns unheld, the fields without holds of an entry whose Derived fields are derived, or nil once every
+// field the store's DerivedFields write is the same in both, by its FieldAt's equal.
+func (c *core[K, O, D]) apartLocked(derived, unheld *D) *D {
+	for _, f := range c.fields {
+		if f.changed(derived, unheld) {
+			return unheld
+		}
+	}
+	return nil
 }
 
 // feedLocked sets key's object as objectLocked does, unless it holds an equal one.
@@ -464,7 +524,7 @@ func (c *core[K, O, D]) objectLocked(key K, obj O, ok bool) {
 }
 
 // storeLocked stores next under key, or deletes the slot once its entry doesn't exist and nothing contributes to it,
-// and records the change of an entry that existed before or after. It indexes next before storing it, so a reader that
+// counted or real, and records the change of an entry that existed before or after. It indexes next before storing it, so a reader that
 // reads the new slot finds it in the indexes.
 func (c *core[K, O, D]) storeLocked(key K, cur, next *slot[O, D]) {
 	var touched []term
@@ -478,7 +538,7 @@ func (c *core[K, O, D]) storeLocked(key K, cur, next *slot[O, D]) {
 	// The selector DerivedFields re-resolve the sources on the terms the write touched once it's stored, in the same
 	// commit, so that what they contribute to key lands on the slot stored, and is notified after the write: a write
 	// that stores no entry touches nothing.
-	if next.exists || c.refs[key] != 0 || len(next.gone) != 0 {
+	if next.exists || c.refs[key] != 0 || len(next.gone) != 0 || next.entry.unheld != nil {
 		c.slots.Store(key, next)
 	} else {
 		c.slots.Delete(key)

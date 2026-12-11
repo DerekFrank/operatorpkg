@@ -75,8 +75,6 @@ type builtField[K1, K2 comparable, O2, D2, C any] struct {
 
 	// slots are what each source key contributes, under to's lock: its real record, and what Reserve holds for it.
 	slots map[K1]sourceSlot[K2, C]
-	// held are the source keys of the slots that hold, under to's lock, which a read WithoutHolds takes out.
-	held map[K1]struct{}
 	// set is whether the DerivedField is keyed by a set, as a hold's record is then.
 	set bool
 	// selected is the state of a DerivedField keyed by GenericSelectors, nil for one keyed by keys.
@@ -280,18 +278,24 @@ func (d *builtField[K1, K2, O2, D2, C]) Remove() {
 	d.removed = true
 	for _, s := range d.slots {
 		r, ok := s.counted()
+		w := writeBoth
 		if s.held != nil {
 			d.endLocked(&s)
+			w = writeHeld
+			if s.hasReal {
+				for _, k := range s.real.slice() {
+					d.to.derivedLocked(d.field, k, func(f *D2) { d.remove(f, s.real.value) }, 0, writeUnheld)
+				}
+			}
 		}
 		if !ok {
 			continue
 		}
 		for _, k := range r.slice() {
-			d.to.derivedLocked(d.field, k, func(f *D2) { d.remove(f, r.value) }, -1)
+			d.to.derivedLocked(d.field, k, func(f *D2) { d.remove(f, r.value) }, -1, w)
 		}
 	}
 	d.slots = map[K1]sourceSlot[K2, C]{}
-	d.held = nil
 	if d.selected != nil {
 		for source := range d.selected.of {
 			d.unregisterLocked(source)
@@ -316,6 +320,8 @@ func (d *builtField[K1, K2, O2, D2, C]) apply(k K1) { d.applyFrom(k) }
 // target's as of this commit, and registers it on sel's terms; a hold moves with the keys it resolves to.
 func (d *builtField[K1, K2, O2, D2, C]) commitLocked(k K1, read any, next record[K2, C], sel GenericSelector[K2], contributes bool) {
 	s := d.slots[k]
+	// A source that holds moves the fields without holds from its real record to next, whatever the hold does.
+	held, real, hadReal := s.held != nil, s.real, s.hasReal
 	if d.selected != nil {
 		if contributes {
 			next.keys = d.resolveLocked(k, sel, s)
@@ -344,11 +350,16 @@ func (d *builtField[K1, K2, O2, D2, C]) commitLocked(k K1, read any, next record
 		}
 	}
 	switch {
+	case !held:
+		d.moveLocked(before, had, next, contributes, writeBoth)
 	case s.held == nil:
-		d.moveLocked(before, had, next, contributes)
+		d.moveLocked(before, had, next, contributes, writeHeld)
 	case contributes && d.covers(next.value, s.held.record.value):
 		d.endLocked(&s)
-		d.moveLocked(before, had, next, true)
+		d.moveLocked(before, had, next, true, writeHeld)
+	}
+	if held {
+		d.moveLocked(real, hadReal, next, contributes, writeUnheld)
 	}
 	d.storeSlotLocked(k, s)
 }
@@ -360,10 +371,10 @@ func (d *builtField[K1, K2, O2, D2, C]) remove(fields *D2, c C) {
 }
 
 // moveSetLocked moves a source's contribution from the keys of prev to those of next, many, through a set.
-func (d *builtField[K1, K2, O2, D2, C]) moveSetLocked(prev, next record[K2, C], same bool) {
+func (d *builtField[K1, K2, O2, D2, C]) moveSetLocked(prev, next record[K2, C], same bool, w write) {
 	removed, added := diffSets(prev.keys, next.keys)
 	for _, k := range removed {
-		d.to.derivedLocked(d.field, k, func(f *D2) { d.remove(f, prev.value) }, -1)
+		d.to.derivedLocked(d.field, k, func(f *D2) { d.remove(f, prev.value) }, -1, w)
 	}
 	if !same {
 		gone := make(map[K2]struct{}, len(removed)+len(added))
@@ -372,13 +383,13 @@ func (d *builtField[K1, K2, O2, D2, C]) moveSetLocked(prev, next record[K2, C], 
 		}
 		for _, k := range next.keys.slice() {
 			if _, ok := gone[k]; !ok {
-				d.to.derivedLocked(d.field, k, func(f *D2) { d.update(f, next.value, prev.value) }, 0)
+				d.to.derivedLocked(d.field, k, func(f *D2) { d.update(f, next.value, prev.value) }, 0, w)
 			}
 		}
 	}
 	var zero C
 	for _, k := range added {
-		d.to.derivedLocked(d.field, k, func(f *D2) { d.update(f, next.value, zero) }, 1)
+		d.to.derivedLocked(d.field, k, func(f *D2) { d.update(f, next.value, zero) }, 1, w)
 	}
 }
 
@@ -438,12 +449,13 @@ func lookupOf[K comparable](s keySet[K]) func(K) bool {
 
 // moveLocked moves a source's contribution from prev to next, dispatching to Update as Contribution describes: a key
 // in both takes next in place of prev, a key prev alone holds takes prev out, and a key next alone holds takes next in.
-func (d *builtField[K1, K2, O2, D2, C]) moveLocked(prev record[K2, C], had bool, next record[K2, C], contributes bool) {
+// w is which of the fields it moves: those that count holds, those without holds, or both.
+func (d *builtField[K1, K2, O2, D2, C]) moveLocked(prev record[K2, C], had bool, next record[K2, C], contributes bool, w write) {
 	if !next.set && had && contributes && prev.key == next.key {
 		if d.equal(prev.value, next.value) {
 			return
 		}
-		d.to.derivedLocked(d.field, next.key, func(f *D2) { d.update(f, next.value, prev.value) }, 0)
+		d.to.derivedLocked(d.field, next.key, func(f *D2) { d.update(f, next.value, prev.value) }, 0, w)
 		return
 	}
 	same := !had || !contributes || d.equal(prev.value, next.value)
@@ -451,7 +463,7 @@ func (d *builtField[K1, K2, O2, D2, C]) moveLocked(prev record[K2, C], had bool,
 		// The same keys, as a selector that resolves as it did keeps them: each takes next in place of prev.
 		if !same {
 			for _, k := range next.keys.slice() {
-				d.to.derivedLocked(d.field, k, func(f *D2) { d.update(f, next.value, prev.value) }, 0)
+				d.to.derivedLocked(d.field, k, func(f *D2) { d.update(f, next.value, prev.value) }, 0, w)
 			}
 		}
 		return
@@ -464,7 +476,7 @@ func (d *builtField[K1, K2, O2, D2, C]) moveLocked(prev record[K2, C], had bool,
 		if !contributes {
 			next = record[K2, C]{set: true}
 		}
-		d.moveSetLocked(prev, next, same)
+		d.moveSetLocked(prev, next, same, w)
 		return
 	}
 	if had {
@@ -472,9 +484,9 @@ func (d *builtField[K1, K2, O2, D2, C]) moveLocked(prev record[K2, C], had bool,
 			k := prev.at(i)
 			switch {
 			case !contributes || !next.has(k):
-				d.to.derivedLocked(d.field, k, func(f *D2) { d.remove(f, prev.value) }, -1)
+				d.to.derivedLocked(d.field, k, func(f *D2) { d.remove(f, prev.value) }, -1, w)
 			case !same:
-				d.to.derivedLocked(d.field, k, func(f *D2) { d.update(f, next.value, prev.value) }, 0)
+				d.to.derivedLocked(d.field, k, func(f *D2) { d.update(f, next.value, prev.value) }, 0, w)
 			}
 		}
 	}
@@ -482,7 +494,7 @@ func (d *builtField[K1, K2, O2, D2, C]) moveLocked(prev record[K2, C], had bool,
 		var zero C
 		for i := range next.len() {
 			if k := next.at(i); !had || !prev.has(k) {
-				d.to.derivedLocked(d.field, k, func(f *D2) { d.update(f, next.value, zero) }, 1)
+				d.to.derivedLocked(d.field, k, func(f *D2) { d.update(f, next.value, zero) }, 1, w)
 			}
 		}
 	}

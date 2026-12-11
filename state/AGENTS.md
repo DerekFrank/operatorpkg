@@ -568,7 +568,9 @@ contribution's arithmetic is written and tested once:
   with its usage, onto the entry of the object its owner reference names.
 - **Every derived field has a reader.** A field with no reader is deleted with
   its `DerivedField`. A `DerivedField` computes a field a reader reads; waking
-  a controller on part of an entry is a narrowed `Source`'s job.
+  a controller on part of an entry is a narrowed `Source`'s job, which wakes on
+  a held field's held and unheld values alike, so no field duplicates a held
+  one without holds to be woken on.
 
 ### Keeping values pure
 
@@ -737,10 +739,11 @@ handoff happen under the target store's one lock.
 - **A held-only field has one lifetime: values that end at different times go
   in different fields**, such as a back-off level held until it's reset, and
   its window, held until its end.
-- **A field a decision admits against counts holds; one that's published
-  doesn't.** Keep a field of the objects' own status beside the one that
-  counts holds, a `DerivedField` of the object subset that holds nothing, for
-  the status writers and the controllers that act on existing objects.
+- **A field a decision admits against counts holds; a reader of what exists
+  reads it without them.** A status writer, or a controller that acts on
+  existing objects, reads the held field `WithoutHolds()` and wakes on a
+  `Source` narrowed to it, which fires when either value moves. No field
+  duplicates a held one without holds.
 - **A hold travels with its work**: every path that drops the work before its
   write releases it.
 - **Fields an `admit` reads share an entry.** Fields share a store only when a
@@ -770,9 +773,12 @@ node := e.Object.DeepCopy()     // a copy to change and write
   without what's held, each held field as its sources' real records alone make
   it, as though no hold were, such as a published usage that counts only what
   exists. It's the one read of a field without its holds, so no field
-  duplicates a held one without holds. Such a read takes the store's lock, once
-  per entry. A `Get`, a `List` and an Index's `List` take it, and nothing else:
-  matching a field is an [Index](#index)'s `List`.
+  duplicates a held one without holds. Each entry keeps its fields without
+  holds beside `Derived`, set apart from the commit that holds something, or
+  moves a real record a hold counts in place of, until the one that brings them
+  together, so such a read takes no lock and is of the entry's own moment. A
+  `Get`, a `List` and an Index's `List` take it, and nothing else: matching a
+  field is an [Index](#index)'s `List`.
 - **A `List` is collected with the helpers**, a Reader's or an Index's alike,
   keeping its order: `Objects(seq)`, its objects, and
   `Where(seq, keep)`, the lazy sequence of the entries `keep` keeps, so the
@@ -819,13 +825,21 @@ controllerruntime.NewControllerManagedBy(m).
 	Complete(c)
 ```
 
+- **Wake on what you read.** A controller narrows its `Source` to the fields
+  it reads, with a `SubsetOf` that picks them out of the entry, never the whole
+  entry, and reads them as it wakes on them: a reader of a held field without
+  its holds reads `Get(key, state.WithoutHolds())`.
 - **`Source(subset)`** enqueues every key the store holds, then each key that
   appears, disappears, or whose subset of `Old` and of `New` differ, by the
-  subset's `Equal`. The subset is the store's own, or `Source` panics, so a
-  controller's wake and a `DerivedField` can share one. A subset's value is a
-  comparable scalar or a `+state:equal` type, whose `Equal` state-gen
-  generates. The subset runs twice on every change. `Source(nil)`
-  enqueues every change.
+  subset's `Equal`, read as the entry counts its holds or as it is without
+  them: a subset of a held field fires when its held value or its unheld value
+  moves, such as a hold's object being created, which leaves the held count as
+  it was and raises the unheld one. The subset is the store's own, or `Source`
+  panics, so a controller's wake and a `DerivedField` can share one. A subset's
+  value is a comparable scalar or a `+state:equal` type, whose `Equal` state-gen
+  generates. The subset runs twice on every change, and twice more on one of an
+  entry whose fields without holds differ from its `Derived` before or after
+  it. `Source(nil)` enqueues every change, of either.
 - **A `Source` waits for its store to sync.** Its `WaitForSync` returns once
   the store is `Synced`, so a controller watching it never acts on partial
   fields; controller-runtime bounds the wait with its `CacheSyncTimeout`,
@@ -917,8 +931,9 @@ defer g.Close()
 - **An unbounded condition is waited on in `Reconcile`, and woken on.** A
   condition that may never hold, such as "nothing is launching", is checked in
   the reconcile, which returns without a `RequeueAfter` and wakes on a `Source`
-  of the derived field that tells it, which moves once the field holds the
-  change; a wake on the source store can come before it does.
+  narrowed to the derived field that tells it, held or unheld as the reconcile
+  reads it, which moves once the field holds the change; a wake on the source
+  store can come before it does.
 - **Every kind a store follows reads through the overlay.** The consumer
   overlays each kind on the client it builds its stores over, then reads each
   kind's newest versions through it.

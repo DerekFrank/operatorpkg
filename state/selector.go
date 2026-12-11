@@ -354,9 +354,7 @@ func (d *builtField[K1, K2, O2, D2, C]) reresolveLocked(source K1, key K2) {
 	if !sameKeys(s.real.keys, real) {
 		prev := s.real
 		s.real.keys = real
-		if s.held == nil {
-			d.moveLocked(prev, true, s.real, true)
-		}
+		d.moveLocked(prev, true, s.real, true, s.realWrite())
 		d.selected.placeLocked(source, real, true)
 	}
 	d.storeSlotLocked(source, s)
@@ -378,10 +376,8 @@ func (d *builtField[K1, K2, O2, D2, C]) placeKeyLocked(source K1, s *sourceSlot[
 	if in {
 		pos[key] = len(keys)
 		s.real.keys = sliceKeys(append(keys, key))
-		if s.held == nil {
-			var zero C
-			d.to.derivedLocked(d.field, key, func(f *D2) { d.update(f, s.real.value, zero) }, 1)
-		}
+		var zero C
+		d.to.derivedLocked(d.field, key, func(f *D2) { d.update(f, s.real.value, zero) }, 1, s.realWrite())
 		return
 	}
 	last := len(keys) - 1
@@ -389,9 +385,7 @@ func (d *builtField[K1, K2, O2, D2, C]) placeKeyLocked(source K1, s *sourceSlot[
 	pos[keys[i]] = i
 	delete(pos, key)
 	s.real.keys = sliceKeys(keys[:last])
-	if s.held == nil {
-		d.to.derivedLocked(d.field, key, func(f *D2) { d.remove(f, s.real.value) }, -1)
-	}
+	d.to.derivedLocked(d.field, key, func(f *D2) { d.remove(f, s.real.value) }, -1, s.realWrite())
 }
 
 // shareKeyLocked moves key into or out of source's real record, as in says, for an indexedSelector: the record takes
@@ -410,19 +404,17 @@ func (d *builtField[K1, K2, O2, D2, C]) shareKeyLocked(s *sourceSlot[K2, C], sel
 	case !in && had:
 		moved = -1
 	}
-	if s.held != nil {
-		return
-	}
+	w := s.realWrite()
 	if next.len() != prev.keys.len()+moved || next.has(key) != in {
-		d.moveLocked(prev, true, s.real, true)
+		d.moveLocked(prev, true, s.real, true, w)
 		return
 	}
 	switch moved {
 	case 1:
 		var zero C
-		d.to.derivedLocked(d.field, key, func(f *D2) { d.update(f, s.real.value, zero) }, 1)
+		d.to.derivedLocked(d.field, key, func(f *D2) { d.update(f, s.real.value, zero) }, 1, w)
 	case -1:
-		d.to.derivedLocked(d.field, key, func(f *D2) { d.remove(f, s.real.value) }, -1)
+		d.to.derivedLocked(d.field, key, func(f *D2) { d.remove(f, s.real.value) }, -1, w)
 	}
 }
 
@@ -438,7 +430,7 @@ func (d *builtField[K1, K2, O2, D2, C]) moveHoldLocked(s *sourceSlot[K2, C], key
 	next := prev
 	// A hold's keys are a slice of their own, which never aliases its real record's, which a touch moves in place.
 	next.keys = sliceKeys(slices.Clone(keys.slice()))
-	d.moveLocked(prev, true, next, true)
+	d.moveLocked(prev, true, next, true, writeHeld)
 	s.held.record = next
 }
 

@@ -66,12 +66,24 @@ type subset[K comparable, O, D any] interface {
 	reader() Reader[K, O, D]
 	// same returns whether a change of an entry that exists before and after it leaves the subset equal.
 	same(c entryChange[K, O, D]) bool
+	// sameWithoutHolds returns whether such a change leaves the subset of the entry's fields without holds equal.
+	sameWithoutHolds(c entryChange[K, O, D]) bool
 }
 
 func (t *Subset[K, O, D, T]) reader() Reader[K, O, D] { return t.store }
 
 func (t *Subset[K, O, D, T]) same(c entryChange[K, O, D]) bool {
 	return t.fn(c.Key, c.Old).Equal(t.fn(c.Key, c.New))
+}
+
+// sameWithoutHolds compares the subsets only when the fields without holds may differ: an entry keeps them apart from
+// its Derived fields only while something's held, so a change of an entry that holds nothing costs a comparison of
+// two pointers.
+func (t *Subset[K, O, D, T]) sameWithoutHolds(c entryChange[K, O, D]) bool {
+	if c.Old.unheld == c.New.unheld {
+		return true
+	}
+	return t.fn(c.Key, c.Old.withoutHolds()).Equal(t.fn(c.Key, c.New.withoutHolds()))
 }
 
 // load returns the store's slot for k, the subset of its entry, and whether the entry exists. The slot is what the

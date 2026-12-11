@@ -468,6 +468,16 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 	})
 })
 
+// unheldCPUs returns the CPU each of keys counts WithoutHolds.
+func unheldCPUs[K comparable, O any](targets *Store[K, O, poolFields], keys ...K) []int64 {
+	var cpus []int64
+	for _, k := range keys {
+		e, _ := targets.Get(k, WithoutHolds())
+		cpus = append(cpus, e.Derived.CPU)
+	}
+	return cpus
+}
+
 var _ = ginkgo.Describe("GenericSelector holds", func() {
 	admitAll := func(string, targetEntry) bool { return true }
 	ginkgo.It("should move a live hold with its source's selector edit, recomputing the old and the new targets", func() {
@@ -482,12 +492,16 @@ var _ = ginkgo.Describe("GenericSelector holds", func() {
 		_, _, ok := d.in(targets).Reserve("nc", []string{"a"}, func(launchUsage, bool) launchUsage { return launchUsage{usage: usage{CPU: 8, Count: 1}} }, 0, nil, admitAll)
 		Expect(ok).To(BeTrue())
 		Expect([]int64{usageAt(targets, "a").CPU, usageAt(targets, "b").CPU}).To(Equal([]int64{8, 0}), "the hold counts in place of the real 1")
+		Expect(unheldCPUs(targets, "a", "b")).To(Equal([]int64{1, 0}), "without the hold, the real 1 where the selector resolves")
 		sources.Feed("nc", selecting{Selectors: []string{"zone=b"}, CPU: 1})
 		Expect([]int64{usageAt(targets, "a").CPU, usageAt(targets, "b").CPU}).To(Equal([]int64{0, 8}), "the hold moved with the selector")
+		Expect(unheldCPUs(targets, "a", "b")).To(Equal([]int64{0, 1}), "without the hold, the real 1 moved with the selector")
 		put(targets, target("a", 2, "zone=b"))
 		Expect([]int64{usageAt(targets, "a").CPU, usageAt(targets, "b").CPU}).To(Equal([]int64{8, 8}), "and with a relabel that joins it")
+		Expect(unheldCPUs(targets, "a", "b")).To(Equal([]int64{1, 1}), "without the hold, the real 1 joined the relabeled target")
 		sources.Feed("nc", selecting{Selectors: []string{"zone=b"}, CPU: 2, Launched: true})
 		Expect([]int64{usageAt(targets, "a").CPU, usageAt(targets, "b").CPU}).To(Equal([]int64{2, 2}), "covered, the real contribution where the selector resolves")
+		Expect(unheldCPUs(targets, "a", "b")).To(Equal([]int64{2, 2}), "covered, the same without holds")
 	})
 	ginkgo.It("should not admit a moved hold again", func() {
 		var d *DerivedField[string, string, *corev1.Node, poolFields, launchUsage]
