@@ -98,7 +98,7 @@ func request(key any) (reconcile.Request, bool) {
 // controller-runtime bounds the wait with CacheSyncTimeout, which a store meets, since its feeds sync once they apply
 // their first List.
 func (src storeSource[K, O, D]) WaitForSync(ctx context.Context) error {
-	return waitForSync(ctx, src.store)
+	return waitForSync(ctx, src.store.Synced)
 }
 
 // waker is a source Wake folds into one request: a store's Source, or a Wake.
@@ -225,17 +225,12 @@ func (q mappedQueue) AddRateLimited(r reconcile.Request) {
 	}
 }
 
-// Synced is a store, or anything else that reports whether it holds what its sources held when it started.
-type Synced interface {
-	Synced() bool
-}
-
-// waitForSync returns once every store is synced, polling each 10ms, or ctx's error once it's done.
-func waitForSync(ctx context.Context, stores ...Synced) error {
+// waitForSync returns once synced does, polling it each 10ms, or ctx's error once it's done.
+func waitForSync(ctx context.Context, synced func() bool) error {
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		if synced(stores) {
+		if synced() {
 			return nil
 		}
 		select {
@@ -244,13 +239,4 @@ func waitForSync(ctx context.Context, stores ...Synced) error {
 		case <-ticker.C:
 		}
 	}
-}
-
-func synced(stores []Synced) bool {
-	for _, s := range stores {
-		if !s.Synced() {
-			return false
-		}
-	}
-	return true
 }
