@@ -157,7 +157,7 @@ var _ = ginkgo.Describe("Wake", func() {
 	})
 	ginkgo.It("should panic on a source that isn't a store's or a Wake", func() {
 		var notWaker struct{ source.SyncingSource }
-		Expect(func() { Wake(nil, notWaker) }).To(PanicWith(ContainSubstring("isn't a store's Source or a Wake")))
+		Expect(func() { Wake(nil, notWaker) }).To(PanicWith(ContainSubstring("isn't a store's unmapped Source or a Wake")))
 	})
 	ginkgo.It("should fold every change into one request", func() {
 		ctx, cancel := context.WithCancel(ctx)

@@ -34,17 +34,34 @@ import (
 // is a Subset of this store, or Source panics, so a controller's wake and a DerivedField can share one. The request
 // names the object the key is: a key is a name, or a types.NamespacedName. A store keyed by anything else, such as the
 // synthetic Cluster{}, is a source only under Wake, which enqueues one empty request.
-func (r Reader[K, O, D]) Source(sub subset[K, O, D]) source.SyncingSource {
+//
+// With mapTo, the source enqueues the requests mapTo returns for each request in place of the request, for a
+// controller that wakes on another kind's store, such as a Pod controller woken by a PVC's change, mapped to the pods
+// that mount it. mapTo runs on the goroutine that made the change, once the store's lock is released, so it reads the
+// stores as they are then, or later: a request for a key that's gone maps only to what mapTo finds without its entry.
+// It's cheap and never blocks, and an empty result enqueues nothing. A Wake can't fold a mapped Source. Source panics
+// on more than one mapTo.
+func (r Reader[K, O, D]) Source(sub subset[K, O, D], mapTo ...func(reconcile.Request) []reconcile.Request) source.SyncingSource {
 	if sub != nil && sub.reader().s != r.s {
 		panic(fmt.Sprintf("Source of a store of %s narrowed to a Subset of another", reflect.TypeFor[O]()))
 	}
-	return storeSource[K, O, D]{store: r, subset: sub}
+	src := storeSource[K, O, D]{store: r, subset: sub}
+	switch len(mapTo) {
+	case 0:
+	case 1:
+		src.mapTo = mapTo[0]
+	default:
+		panic(fmt.Sprintf("Source of a store of %s with %d mapTo funcs, want at most one", reflect.TypeFor[O](), len(mapTo)))
+	}
+	return src
 }
 
 type storeSource[K comparable, O, D any] struct {
 	store Reader[K, O, D]
 	// subset, if set, narrows the source to the changes of its subset.
 	subset subset[K, O, D]
+	// mapTo, if set, maps each request the source enqueues to the requests it enqueues in its place.
+	mapTo func(reconcile.Request) []reconcile.Request
 }
 
 func (src storeSource[K, O, D]) Start(ctx context.Context, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
@@ -54,7 +71,13 @@ func (src storeSource[K, O, D]) Start(ctx context.Context, queue workqueue.Typed
 	}
 	src.subscribe(ctx, func(key K) {
 		r, _ := request(key)
-		queue.Add(r)
+		if src.mapTo == nil {
+			queue.Add(r)
+			return
+		}
+		for _, req := range src.mapTo(r) {
+			queue.Add(req)
+		}
 	})
 	return nil
 }
@@ -106,7 +129,13 @@ type waker interface {
 	source.SyncingSource
 	// wake calls fn for every change the source enqueues, and for every key it holds when it starts, until ctx is done.
 	wake(ctx context.Context, fn func())
+	// mapped is whether the source maps its requests, which a Wake, enqueueing one empty request, would drop.
+	mapped() bool
 }
+
+func (src storeSource[K, O, D]) mapped() bool { return src.mapTo != nil }
+
+func (w wakes) mapped() bool { return false }
 
 // Wake makes sources enqueue one empty request for every change, for a controller that reconciles the whole cluster
 // at once, such as a rebalancer: the controller runs when something changed, and the workqueue folds the changes made
@@ -118,8 +147,8 @@ func Wake(count func(), sources ...source.SyncingSource) source.SyncingSource {
 	w := wakes{count: count}
 	for _, src := range sources {
 		s, ok := src.(waker)
-		if !ok {
-			panic(fmt.Sprintf("Wake of a %T, which isn't a store's Source or a Wake", src))
+		if !ok || s.mapped() {
+			panic(fmt.Sprintf("Wake of a %T, which isn't a store's unmapped Source or a Wake", src))
 		}
 		w.sources = append(w.sources, s)
 	}
@@ -154,49 +183,6 @@ func (w wakes) WaitForSync(ctx context.Context) error {
 		}
 	}
 	return nil
-}
-
-// Mapped starts src, such as a store's Source, on a queue that enqueues the requests to returns for each request src
-// enqueues, and is synced once src is, for a controller that wakes on another kind's store, such as a Pod controller
-// woken by a PVC's change, mapped to the pods that mount it. to runs on the goroutine that made the change, once the
-// store's lock is released, so it reads the stores as they are then, or later: a request for a key that's gone maps
-// only to what to finds without its entry. It's cheap and never blocks, and an empty result enqueues nothing. A Wake
-// can't fold it.
-func Mapped(src source.SyncingSource, to func(reconcile.Request) []reconcile.Request) source.SyncingSource {
-	return mapped{SyncingSource: src, to: to}
-}
-
-type mapped struct {
-	source.SyncingSource
-	to func(reconcile.Request) []reconcile.Request
-}
-
-func (m mapped) Start(ctx context.Context, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
-	return m.SyncingSource.Start(ctx, mappedQueue{TypedRateLimitingInterface: queue, to: m.to})
-}
-
-// mappedQueue is the controller's queue src enqueues on: each request src adds is added as the requests to maps it to.
-type mappedQueue struct {
-	workqueue.TypedRateLimitingInterface[reconcile.Request]
-	to func(reconcile.Request) []reconcile.Request
-}
-
-func (q mappedQueue) Add(r reconcile.Request) {
-	for _, req := range q.to(r) {
-		q.TypedRateLimitingInterface.Add(req)
-	}
-}
-
-func (q mappedQueue) AddAfter(r reconcile.Request, after time.Duration) {
-	for _, req := range q.to(r) {
-		q.TypedRateLimitingInterface.AddAfter(req, after)
-	}
-}
-
-func (q mappedQueue) AddRateLimited(r reconcile.Request) {
-	for _, req := range q.to(r) {
-		q.TypedRateLimitingInterface.AddRateLimited(req)
-	}
 }
 
 // waitForSync returns once synced does, polling it each 10ms, or ctx's error once it's done.

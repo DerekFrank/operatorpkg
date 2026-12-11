@@ -25,10 +25,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/util/workqueue"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
-	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	"github.com/awslabs/operatorpkg/state/internal/statetest"
 )
@@ -129,19 +127,7 @@ func requestNamed(name string) reconcile.Request {
 	return reconcile.Request{NamespacedName: types.NamespacedName{Namespace: "default", Name: name}}
 }
 
-// addsAfter is a source whose Start enqueues its requests with AddAfter and AddRateLimited, as no store's Source does.
-type addsAfter struct {
-	source.SyncingSource
-	after, rateLimited reconcile.Request
-}
-
-func (a addsAfter) Start(_ context.Context, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
-	queue.AddAfter(a.after, time.Millisecond)
-	queue.AddRateLimited(a.rateLimited)
-	return nil
-}
-
-var _ = ginkgo.Describe("Mapped", func() {
+var _ = ginkgo.Describe("Source with mapTo", func() {
 	// mountedBy maps a PVC's request to the pods that mount it, here a pod named after the claim, or none for "unused".
 	mountedBy := func(r reconcile.Request) []reconcile.Request {
 		if r.Name == "unused" {
@@ -156,7 +142,7 @@ var _ = ginkgo.Describe("Mapped", func() {
 		pvcs.Feed(types.NamespacedName{Namespace: "default", Name: "data"}, "ebs")
 		pvcs.Feed(types.NamespacedName{Namespace: "default", Name: "unused"}, "ebs")
 		queue := newQueue()
-		src := Mapped(pvcs.Source(nil), mountedBy)
+		src := pvcs.Source(nil, mountedBy)
 		Expect(src.WaitForSync(ctx)).To(Succeed())
 		Expect(src.Start(ctx, queue)).To(Succeed())
 		Expect(drain(queue)).To(ConsistOf("data-pod-0", "data-pod-1"), "want the pods of each PVC held at Start, and none for one no pod mounts")
@@ -165,20 +151,17 @@ var _ = ginkgo.Describe("Mapped", func() {
 		pvcs.Feed(types.NamespacedName{Namespace: "default", Name: "unused"}, "efs")
 		Expect(drain(queue)).To(BeEmpty(), "want nothing for a request that maps to none")
 	})
-	ginkgo.It("should map AddAfter and AddRateLimited too", func() {
-		ctx, cancel := context.WithCancel(ctx)
-		defer cancel()
-		queue := newQueue()
-		Expect(Mapped(addsAfter{after: requestNamed("a"), rateLimited: requestNamed("b")}, mountedBy).Start(ctx, queue)).To(Succeed())
-		Eventually(queue.Len).Should(Equal(4))
-		Expect(drain(queue)).To(ConsistOf("a-pod-0", "a-pod-1", "b-pod-0", "b-pod-1"))
+	ginkgo.It("should refuse to fold into a Wake, and take at most one mapTo", func() {
+		pvcs := NewStore[types.NamespacedName, string, struct{}]()
+		Expect(func() { Wake(nil, pvcs.Source(nil, mountedBy)) }).To(PanicWith(ContainSubstring("isn't a store's unmapped Source")))
+		Expect(func() { pvcs.Source(nil, mountedBy, mountedBy) }).To(PanicWith(ContainSubstring("want at most one")))
 	})
 	ginkgo.It("should wait for its source to sync", func() {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		from := statetest.NewUnsyncedObjects()
 		pvcs := NewObjectStore[types.NamespacedName, *corev1.PersistentVolumeClaim, struct{}](from.Source(&corev1.PersistentVolumeClaim{}), NewGate())
-		src := Mapped(pvcs.Source(nil), mountedBy)
+		src := pvcs.Source(nil, mountedBy)
 		waitCtx, waitCancel := context.WithTimeout(ctx, 100*time.Millisecond)
 		defer waitCancel()
 		Expect(src.WaitForSync(waitCtx)).ToNot(Succeed(), "WaitForSync returned before its source synced")

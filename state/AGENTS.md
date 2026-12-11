@@ -40,10 +40,9 @@ only.
   handles and versions (`Field`, `VersionOf`,
   `Versioned`), the shared contributions `Sum`, `Value`, `Resources` and `Keyed`
   (of a persistent `Map`), the index descriptors (`IndexOn`, `LabelIndexOn`),
-  the selectors (`GenericSelector`), the
-  holds (`HoldableField`, `Holds`, `Hold`), the sources `Reader.Source`,
-  `Wake` and `Mapped`, the startup gate (`Gate`, `WithGate`), and
-  the helpers over a `List`: `Objects` and `Where`.
+  the selectors (`GenericSelector`), the holds (`HoldableField`, `Holds`,
+  `Hold`), the sources `Reader.Source` and `Wake`, the startup gate (`Gate`,
+  `WithGate`), and the helpers over a `List`: `Objects` and `Where`.
 - **`state/statetest`** checks a `Contribution`'s laws
   (`ExpectContribution`, `ExpectContributionWith`), holds `Objects`, fake
   informers a test fills in place of the API server's watches, under a real
@@ -871,9 +870,10 @@ controllerruntime.NewControllerManagedBy(m).
   holds marks it `//statelint:poll <what it polls>`.
 - **A controller never subscribes**, since `Source` is the only way to follow
   a store. Work a change triggers runs in a controller that watches a source,
-  and a `Source` that must enqueue other keys than the store's is
-  `state.Mapped(src, to)`, which starts the store's `Source` on a queue that
-  maps each request to the requests `to` returns, which a `Wake` can't fold.
+  and a `Source` that must enqueue other keys than the store's takes a
+  `mapTo`, `store.Source(subset, mapTo)`, which enqueues the requests `mapTo`
+  returns for each request, once the store's lock is released; a `Wake` can't
+  fold it.
   A controller woken by several stores watches each one's source; the
   workqueue folds a request more than one enqueues.
 
