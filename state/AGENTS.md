@@ -38,8 +38,8 @@ only.
   (`SubsetOf`, `ObjectSubset`, `EntrySubset`), the field
   handles and versions (`Field`, `VersionOf`,
   `Versioned`), the shared contributions `Sum`, `Value`, `Resources` and `Keyed`
-  (of a persistent `Map`), the index descriptors (`IndexOn`, `IndexOnSubset`,
-  `OrderedIndexOn`, `LabelIndexOn`), the selectors (`GenericSelector`), the
+  (of a persistent `Map`), the index descriptors (`IndexOn`, `LabelIndexOn`),
+  the selectors (`GenericSelector`), the
   holds (`HoldableField`, `Holds`, `Hold`), the sources `Reader.Source`,
   `Wake`, `Merge` and `Mapped`, the startup gate (`Gate`, `WithGate`), and
   the helpers over a `List`: `Objects`, `ObjectsWhere`, `ObjectsOf` and
@@ -168,35 +168,28 @@ There are two kinds of store. They differ only in where the object comes from:
   `var ByNode = state.IndexOn(values)` describes an `*Index` of a store's
   entries by the values `values(k, entry)` returns, of any comparable type,
   such as the pods by the Node they're bound to, which
-  `state.WithIndex(ByNode)` builds into a store, as it does `IndexOnSubset`,
-  `OrderedIndexOn` and `LabelIndexOn` (for `MatchingLabels`). `values` runs
+  `state.WithIndex(ByNode)` builds into a store, as it does `LabelIndexOn`
+  (for `MatchingLabels`). `values` runs
   under the store's lock on every change of an entry, so it's pure and cheap,
   like a contribution; a value it returns twice indexes the key once.
 - **Only entries that exist are indexed.** An entry that stops existing leaves
   every value, and `Derived` waiting for its object is not indexed. A `List` of
   an index the store wasn't built with panics.
 - **Matching a field is the index's `List`.** `idx.List(store, v, opts...)`
-  returns the entries of `store`, a `Reader`, indexed under `v`, in no
-  particular order, where the client would take `client.MatchingFields`:
+  returns the entries of `store`, a `Reader`, indexed under `v`, in the order
+  they came to it, where the client would take `client.MatchingFields`:
   `ByNode.List(pods, name)` is the pods bound to the Node `name`. It reads
   `v`'s keys without a lock, as each value's keys are replaced, never changed,
   on a write, then `Get`s each, so it skips a key whose entry has since gone.
   It takes the options a Reader's `List` takes, and copies each object as it
   does. An entry that changed since the keys were read may no longer return
   `v`, so a reader re-checks it.
-- **An ordered index lists in key order.** `OrderedIndexOn(values, cmp)` keeps
-  each value's keys ordered by `cmp` as they're written, at the cost of an
-  unordered index's write, so a reader that wants an order on every pass
-  doesn't sort on each read.
-- **An index of a Subset maps only a changed subset.** `IndexOnSubset(fn,
-  values)` is `IndexOn` whose `values(k, t)` sees only the subset `fn(k,
-  entry)` picks out, and runs only when that subset isn't `Equal` to the one
-  its values were last computed from, as a `DerivedField` recomputes: a write
-  that leaves it, such as a `DerivedField`'s write of the entry's `Derived` or
-  a status patch, compares the subset and computes nothing. It keeps each
-  entry's subset until the entry stops existing. An entry that many
-  contributions write, each a write of the entry, maps its values once per
-  change of what decides them, not once per write.
+- **A reader that wants an order sorts.** An index keeps no order of its
+  own, so a reader that wants one, such as instance types by name, sorts what
+  `List` returns.
+- **A write that moves no value moves nothing.** Values equal to the ones an
+  entry is indexed under, as from a write of its `Derived` that its values
+  don't read, are compared and dropped, so the index's keys stay as they were.
 - **An index relates many objects to one key.** Export one as
   `<Store>By<Thing>`, such as `PodsByNode`, and keep an index only the
   consumer's own state package reads unexported.

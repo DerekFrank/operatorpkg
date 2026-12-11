@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -55,11 +54,6 @@ func mountsPVC(k types.NamespacedName, e testPodEntry) []types.NamespacedName {
 	}
 	return values
 }
-
-// bigSubset is the subset of a NodePool's fields an index reads: whether it uses 3 cpu or more.
-type bigSubset struct{ big bool }
-
-func (t bigSubset) Equal(o bigSubset) bool { return t == o }
 
 func pod(name string) types.NamespacedName { return types.NamespacedName{Namespace: "ns", Name: name} }
 
@@ -203,20 +197,6 @@ var _ = ginkgo.Describe("Index", func() {
 			Expect(keysOf(pods.Reader, mounts, pvc(name))).To(BeEmpty(), name+" once a is removed")
 		}
 	})
-	ginkgo.It("should List an ordered index's entries in key order as keys come, move and go", func() {
-		mounts := OrderedIndexOn(mountsPVC, func(a, b types.NamespacedName) int { return strings.Compare(a.Name, b.Name) })
-		pods := NewStore[types.NamespacedName, testPod, struct{}](WithIndex(mounts))
-		for _, name := range []string{"d", "b", "e", "a", "c"} {
-			pods.Feed(pod(name), testPod{PVCs: []string{"x"}})
-		}
-		Expect(keysOf(pods.Reader, mounts, pvc("x"))).To(Equal([]types.NamespacedName{pod("a"), pod("b"), pod("c"), pod("d"), pod("e")}))
-		pods.Feed(pod("c"), testPod{PVCs: []string{"y"}})
-		pods.Feed(pod("a"), testPod{})
-		Expect(keysOf(pods.Reader, mounts, pvc("x"))).To(Equal([]types.NamespacedName{pod("b"), pod("d"), pod("e")}), "x once a went and c moved off it")
-		pods.Feed(pod("a"), testPod{PVCs: []string{"x"}})
-		pods.Feed(pod("c"), testPod{PVCs: []string{"x"}})
-		Expect(keysOf(pods.Reader, mounts, pvc("x"))).To(Equal([]types.NamespacedName{pod("a"), pod("b"), pod("c"), pod("d"), pod("e")}), "x once a came back and c moved back")
-	})
 	ginkgo.It("should follow an object store's objects and their removal", func() {
 		pool := IndexOn(func(_ types.NamespacedName, e nodeClaimEntry) []string {
 			return []string{e.Object.Labels[poolLabel]}
@@ -243,34 +223,6 @@ var _ = ginkgo.Describe("Index", func() {
 		remove(nodeClaims, types.NamespacedName{Name: "a"})
 		Expect(keysOf(pools.Reader, cpu, 0)).To(BeEmpty(), "an entry that stopped existing, want it in no value")
 		Expect(keysOf(pools.Reader, cpu, 3)).To(BeEmpty())
-	})
-	ginkgo.It("should map an index of a Subset's values only when the subset changes, and follow it as IndexOn does", func() {
-		var mapped atomic.Int64
-		big := IndexOnSubset(func(_ string, e Entry[string, poolFields]) bigSubset {
-			return bigSubset{big: e.Derived.CPU >= 3}
-		}, func(_ string, t bigSubset) []bool {
-			mapped.Add(1)
-			return []bool{t.big}
-		})
-		nodeClaims, pools, _ := newStores(WithIndex(big))
-		put(nodeClaims, nodeClaim("a", "x", 1, "1"))
-		Expect(keysOf(pools.Reader, big, false)).To(ConsistOf("x"))
-		Expect(mapped.Load()).To(BeEquivalentTo(1))
-		put(nodeClaims, nodeClaim("a", "x", 2, "2"))
-		Expect(keysOf(pools.Reader, big, false)).To(ConsistOf("x"))
-		Expect(mapped.Load()).To(BeEquivalentTo(1), "a Derived change that leaves the subset, want nothing mapped")
-		put(nodeClaims, nodeClaim("a", "x", 3, "3"))
-		Expect(keysOf(pools.Reader, big, false)).To(BeEmpty(), "false once x's subset changed")
-		Expect(keysOf(pools.Reader, big, true)).To(ConsistOf("x"))
-		Expect(mapped.Load()).To(BeEquivalentTo(2))
-		remove(nodeClaims, types.NamespacedName{Name: "a"})
-		Expect(keysOf(pools.Reader, big, true)).To(BeEmpty(), "an entry that stopped existing, want it in no value")
-		put(nodeClaims, nodeClaim("a", "x", 4, "4"))
-		Expect(keysOf(pools.Reader, big, true)).To(ConsistOf("x"), "an entry back with the subset it left with, want it mapped again")
-		Expect(mapped.Load()).To(BeEquivalentTo(3))
-		other := newPools(WithIndex(big))
-		Expect(keysOf(other.Reader, big, true)).To(BeEmpty(), "a second store's index, want its own entries alone")
-		Expect(func() { newPools(WithIndex(big), WithIndex(big)) }).To(PanicWith(ContainSubstring("twice into a store")))
 	})
 	ginkgo.It("should not index Derived waiting for an object", func() {
 		nodeClaims := newNodeClaims()

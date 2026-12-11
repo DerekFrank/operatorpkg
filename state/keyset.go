@@ -143,13 +143,9 @@ func (s keySet[K]) has(key K) bool {
 	return slices.Contains(s.few, key)
 }
 
-// with returns s with key, which it doesn't hold, inserted in order by cmp, or, for a nil cmp, after every key s holds.
-// seq is the index's sequence, which it advances for each key it puts in a Map.
-func (s keySet[K]) with(key K, cmp func(a, b K) int, seq *uint64) keySet[K] {
-	if cmp != nil {
-		i, _ := slices.BinarySearchFunc(s.few, key, cmp)
-		return keySet[K]{few: slices.Insert(slices.Clip(s.few), i, key)}
-	}
+// with returns s with key, which it doesn't hold, after every key s holds. seq is the index's sequence, which it
+// advances for each key it puts in a Map.
+func (s keySet[K]) with(key K, seq *uint64) keySet[K] {
 	if s.many.Len() > 0 {
 		*seq++
 		return keySet[K]{many: s.many.Set(key, *seq)}

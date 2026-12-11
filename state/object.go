@@ -46,7 +46,7 @@ type indexOption[K comparable, O, D any] struct{ index storeIndex[K, O, D] }
 
 func (indexOption[K, O, D]) storeOption() {}
 
-// WithIndex builds idx, an IndexOn, IndexOnSubset, OrderedIndexOn or LabelIndexOn, into the store, which keeps it from
+// WithIndex builds idx, an IndexOn or a LabelIndexOn, into the store, which keeps it from
 // its first entry: an index is bound only as its store is built, so nothing backfills it. One index may be built into
 // any number of stores, into each once; a second WithIndex of it into one store panics.
 func WithIndex[K comparable, O, D any](idx storeIndex[K, O, D]) StoreOption {

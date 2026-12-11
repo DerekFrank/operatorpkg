@@ -18,7 +18,6 @@ package state
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	ginkgo "github.com/onsi/ginkgo/v2"
@@ -72,10 +71,10 @@ func podNames(pods []*corev1.Pod) []string {
 }
 
 var _ = ginkgo.Describe("Entry helpers", func() {
-	// podsByNode lists pods in the order they were written, by name, so the helpers' order is checked.
-	podsByNode := OrderedIndexOn(func(_ types.NamespacedName, e Entry[*corev1.Pod, struct{}]) []string {
+	// podsByNode lists pods in the order they came to its value, so the helpers' order is checked.
+	podsByNode := IndexOn(func(_ types.NamespacedName, e Entry[*corev1.Pod, struct{}]) []string {
 		return []string{e.Object.Spec.NodeName}
-	}, func(a, b types.NamespacedName) int { return strings.Compare(a.Name, b.Name) })
+	})
 	running := func(e Entry[*corev1.Pod, struct{}]) bool { return e.Object.Status.Phase == corev1.PodRunning }
 	var pods *Store[types.NamespacedName, *corev1.Pod, struct{}]
 	ginkgo.BeforeEach(func() {
@@ -92,13 +91,13 @@ var _ = ginkgo.Describe("Entry helpers", func() {
 		Expect(Where(pods.List(), running)).To(HaveLen(3))
 	})
 	ginkgo.It("should collect an Index's List in its order", func() {
-		Expect(podNames(Objects(podsByNode.List(pods.Reader, "n1")))).To(Equal([]string{"a", "b", "c"}))
-		Expect(podNames(ObjectsWhere(podsByNode.List(pods.Reader, "n1"), running))).To(Equal([]string{"b", "c"}))
-		Expect(podNames(ObjectsOf(podsByNode, pods.Reader, "n1"))).To(Equal([]string{"a", "b", "c"}))
+		Expect(podNames(Objects(podsByNode.List(pods.Reader, "n1")))).To(Equal([]string{"c", "a", "b"}))
+		Expect(podNames(ObjectsWhere(podsByNode.List(pods.Reader, "n1"), running))).To(Equal([]string{"c", "b"}))
+		Expect(podNames(ObjectsOf(podsByNode, pods.Reader, "n1"))).To(Equal([]string{"c", "a", "b"}))
 		kept := Where(podsByNode.List(pods.Reader, "n1"), running)
 		Expect(kept).To(HaveLen(2))
-		Expect(kept[0].Object.Name).To(Equal("b"))
-		Expect(kept[1].Object.Name).To(Equal("c"))
+		Expect(kept[0].Object.Name).To(Equal("c"))
+		Expect(kept[1].Object.Name).To(Equal("b"))
 	})
 	ginkgo.It("should return nothing for an empty List", func() {
 		Expect(Objects(podsByNode.List(pods.Reader, "none"))).To(BeEmpty())

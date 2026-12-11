@@ -28,25 +28,20 @@ import (
 )
 
 // Index relates each value of type V that an entry of a store returns to the keys of the entries that return it, such
-// as the pods that mount each PVC. It's a description, which holds no entries: make one with IndexOn, IndexOnSubset or
-// OrderedIndexOn, as a package-level value, build it into any number of stores with WithIndex, and read it with the
-// store, as in ByNode.List(store, v).
+// as the pods that mount each PVC. It's a description, which holds no entries: make one with IndexOn, as a
+// package-level value, build it into any number of stores with WithIndex, and read it with the store, as in
+// ByNode.List(store, v).
 type Index[K comparable, O, D any, V comparable] struct {
-	// newValues returns the values of an index built into one store, and what it forgets of a key that stops existing.
-	newValues func() (values func(K, Entry[O, D]) ([]V, bool), forget func(K))
-	// cmp orders each value's keys, for an index from OrderedIndexOn, and is nil for one whose keys are unordered.
-	cmp func(a, b K) int
+	// values returns an entry's values.
+	values func(K, Entry[O, D]) []V
 }
 
 // indexState is an Index built into one store.
 type indexState[K comparable, O, D any, V comparable] struct {
 	index *Index[K, O, D, V]
 	s     *core[K, O, D]
-	// values returns an entry's values, and false, with no values, for one whose values can't have moved since they were
-	// last computed: an index from IndexOnSubset's, whose subset is equal to the one they were computed from.
-	values func(K, Entry[O, D]) ([]V, bool)
-	// forget drops what values keeps of key, once its entry stops existing, and is nil for an index that keeps nothing.
-	forget func(K)
+	// values returns an entry's values.
+	values func(K, Entry[O, D]) []V
 	// of are each indexed key's values, unique, under the store's lock.
 	of map[K][]V
 	// keys are each value's keys, an *indexKeys replaced, never changed, on each change, so that List reads without a
@@ -54,8 +49,6 @@ type indexState[K comparable, O, D any, V comparable] struct {
 	keys cmap[V, indexKeys[K]]
 	// seq orders the keys a value's persistent Map holds by when they were added, under the store's lock.
 	seq uint64
-	// cmp orders each value's keys, for an index from OrderedIndexOn, and is nil for one whose keys are unordered.
-	cmp func(a, b K) int
 }
 
 // indexer is an index built into a store, whatever its value type, which the store keeps under its lock.
@@ -74,38 +67,7 @@ type indexer[K comparable, O, D any] interface {
 // under each of its values, and one that stops existing leaves every value. values runs under the store's lock, so
 // it's pure, cheap and never blocks; it may return a value more than once.
 func IndexOn[K comparable, O, D any, V comparable](values func(K, Entry[O, D]) []V) *Index[K, O, D, V] {
-	return &Index[K, O, D, V]{newValues: func() (func(K, Entry[O, D]) ([]V, bool), func(K)) { return entryValues(values), nil }}
-}
-
-// IndexOnSubset is IndexOn of the subset fn picks out of each entry: values sees only the subset, and runs only when an
-// entry's subset isn't Equal to the one its values were last computed from, so that a write that leaves the subset,
-// such as a DerivedField's write of the entry's Derived or a status patch, computes and allocates nothing for the
-// index, as a DerivedField recomputes nothing. The index keeps each entry's subset, under the store's lock, until the
-// entry stops existing.
-func IndexOnSubset[K comparable, O, D any, T Equaler[T], V comparable](fn func(K, Entry[O, D]) T, values func(K, T) []V) *Index[K, O, D, V] {
-	return &Index[K, O, D, V]{newValues: func() (func(K, Entry[O, D]) ([]V, bool), func(K)) {
-		subsets := map[K]T{} // under the store's lock
-		return func(k K, e Entry[O, D]) ([]V, bool) {
-			t := fn(k, e)
-			if prev, ok := subsets[k]; ok && prev.Equal(t) {
-				return nil, false
-			}
-			subsets[k] = t
-			return values(k, t), true
-		}, func(k K) { delete(subsets, k) }
-	}}
-}
-
-// OrderedIndexOn is IndexOn whose List returns each value's entries ordered by their keys, by cmp, such as a
-// Node's pods by name: each write that moves a key into a value inserts it in order, which costs what
-// IndexOn's append does, so a reader that wants the order doesn't sort on every read.
-func OrderedIndexOn[K comparable, O, D any, V comparable](values func(K, Entry[O, D]) []V, cmp func(a, b K) int) *Index[K, O, D, V] {
-	return &Index[K, O, D, V]{newValues: func() (func(K, Entry[O, D]) ([]V, bool), func(K)) { return entryValues(values), nil }, cmp: cmp}
-}
-
-// entryValues is the values of an index of whole entries, which runs on every change of one.
-func entryValues[K comparable, O, D any, V comparable](values func(K, Entry[O, D]) []V) func(K, Entry[O, D]) ([]V, bool) {
-	return func(k K, e Entry[O, D]) ([]V, bool) { return values(k, e), true }
+	return &Index[K, O, D, V]{values: values}
 }
 
 // bindLocked builds the index into c, a store being built, which holds no entry yet.
@@ -113,8 +75,7 @@ func (x *Index[K, O, D, V]) bindLocked(c *core[K, O, D]) {
 	if _, ok := c.indexStates[x]; ok {
 		panic(fmt.Sprintf("WithIndex of one Index of %s twice into a store", reflect.TypeFor[O]()))
 	}
-	values, forget := x.newValues()
-	st := &indexState[K, O, D, V]{index: x, s: c, values: values, forget: forget, of: map[K][]V{}, cmp: x.cmp}
+	st := &indexState[K, O, D, V]{index: x, s: c, values: x.values, of: map[K][]V{}}
 	c.indexStates[x] = st
 	c.indexes = append(slices.Clip(c.indexes), st)
 }
@@ -132,9 +93,9 @@ func (x *Index[K, O, D, V]) in(c *core[K, O, D]) *indexState[K, O, D, V] {
 func (x *indexState[K, O, D, V]) descriptor() any { return x.index }
 
 // List returns the entries of store that exist and that return v, such as the pods bound to a Node: matching a field is
-// the index's List, where the client's would take client.MatchingFields. An index from OrderedIndexOn lists them
-// ordered by key, by its cmp; any other lists them in the order their keys came to return v, the earliest first, a key
-// that stops returning v and returns it again coming last, however many keys v has.
+// the index's List, where the client's would take client.MatchingFields. It lists them in the order their keys came to
+// return v, the earliest first, a key that stops returning v and returns it again coming last, however many keys v
+// has; a reader that wants another order sorts them.
 //
 // List reads v's keys once, without a lock, when it's called: they're a version of the index that no later write
 // changes, so ranging the sequence, now, later or again, yields from the same keys, whatever was written since. It Gets
@@ -241,6 +202,10 @@ func (x *indexState[K, O, D, V]) lookup(v V) keySet[K] {
 // appends to c.touched the terms the move touched, for the store's selector DerivedFields: none while it has none, and
 // none of an index none of them registers on.
 func (c *core[K, O, D]) indexLocked(key K, cur, next *slot[O, D]) {
+	// An entry at the version it was indexed at has the values it was indexed under, as values is pure.
+	if cur.exists && next.exists && cur.entry.Equal(next.entry) {
+		return
+	}
 	if len(c.listeners) == 0 || len(c.watched) == 0 {
 		for _, x := range c.indexes {
 			x.updateLocked(key, next, nil)
@@ -259,14 +224,8 @@ func (c *core[K, O, D]) indexLocked(key K, cur, next *slot[O, D]) {
 // updateLocked moves key from the values it's indexed under to next's: none if next's entry doesn't exist.
 func (x *indexState[K, O, D, V]) updateLocked(key K, next *slot[O, D], touched *[]term) {
 	var values []V
-	switch {
-	case next.exists:
-		var moved bool
-		if values, moved = x.values(key, next.entry); !moved {
-			return
-		}
-	case x.forget != nil:
-		x.forget(key)
+	if next.exists {
+		values = x.values(key, next.entry)
 	}
 	prev := x.of[key]
 	// prev holds each value once, so values that equal it do too, and a write that moves none, such as a status patch
@@ -304,7 +263,7 @@ func (x *indexState[K, O, D, V]) updateLocked(key K, next *slot[O, D], touched *
 }
 
 func (x *indexState[K, O, D, V]) addLocked(v V, key K) {
-	x.keys.Store(v, &indexKeys[K]{set: x.lookup(v).with(key, x.cmp, &x.seq)})
+	x.keys.Store(v, &indexKeys[K]{set: x.lookup(v).with(key, &x.seq)})
 }
 
 func (x *indexState[K, O, D, V]) removeLocked(v V, key K) {
