@@ -109,7 +109,7 @@ type core[K comparable, O, D any] struct {
 	// it once notified and puts it back, so that a commit's changes reuse a slice an earlier commit notified from.
 	pendingBuf  *[]entryChange[K, O, D]
 	pendingBufs sync.Pool // of *[]entryChange[K, O, D]
-	// writing is one more than the index in pending of the change of the write whose Terms the selector DerivedFields
+	// writing is one more than the index in pending of the change of the write whose terms the selector DerivedFields
 	// re-resolve (touchedLocked), or 0: what they contribute to the written key in the same commit merges into it.
 	writing int
 	// objects follows an object store's source, the overlay's Source of its kind; it's nil in a store from NewStore.
@@ -127,15 +127,15 @@ type core[K comparable, O, D any] struct {
 	unhelds []func(K, *D)
 	// indexes are the store's Indexes, kept under mu.
 	indexes []indexer[K, O, D]
-	// listeners are the DerivedFields keyed by selectors onto the store, told under mu of the Terms each write touches.
+	// listeners are the DerivedFields keyed by selectors onto the store, told under mu of the terms each write touches.
 	listeners []termListener[K]
-	// watched counts the Terms the listeners register on, by each Term's Index, under mu: a write builds the Terms of
+	// watched counts the terms the listeners register on, by each term's Index, under mu: a write builds the terms of
 	// only the indexes some selector registers on, so that one that moves an entry under an index no selector reads, such
 	// as a pod binding to a Node, touches nothing.
 	watched map[any]int
-	// touched holds the Terms of each write being stored, under mu: a write nested in another's stores its own after
-	// the outer write's, and drops them once it's stored, so that a write's Terms take no allocation of their own.
-	touched []Term
+	// touched holds the terms of each write being stored, under mu: a write nested in another's stores its own after
+	// the outer write's, and drops them once it's stored, so that a write's terms take no allocation of their own.
+	touched []term
 	// equal is whether Feed's object equals the one held, which Feed then doesn't set: WithEqual's, or
 	// reflect.DeepEqual.
 	equal func(a, b O) bool
@@ -486,15 +486,15 @@ func (c *core[K, O, D]) objectLocked(key K, obj O, ok bool) {
 // and records the change of an entry that existed before or after. It indexes next before storing it, so a reader that
 // reads the new slot finds it in the indexes.
 func (c *core[K, O, D]) storeLocked(key K, cur, next *slot[O, D]) {
-	var touched []Term
+	var touched []term
 	if cur.exists || next.exists {
-		// The Terms go on c.touched, past those of the writes this one is nested in, which it leaves as they were.
+		// The terms go on c.touched, past those of the writes this one is nested in, which it leaves as they were.
 		base := len(c.touched)
 		c.indexLocked(key, cur, next)
 		touched = c.touched[base:len(c.touched):len(c.touched)]
 		defer func() { clear(c.touched[base:]); c.touched = c.touched[:base] }()
 	}
-	// The selector DerivedFields re-resolve the sources on the Terms the write touched once it's stored, in the same
+	// The selector DerivedFields re-resolve the sources on the terms the write touched once it's stored, in the same
 	// commit, so that what they contribute to key lands on the slot stored, and is notified after the write: a write
 	// that stores no entry touches nothing.
 	if next.exists || c.refs[key] != 0 || len(next.gone) != 0 {
@@ -573,8 +573,8 @@ func (c *core[K, O, D]) keepPending(changed []entryChange[K, O, D], buf *[]entry
 	c.pendingBufs.Put(buf)
 }
 
-// touchedLocked tells each selector DerivedField onto the store of the Terms a write of key touched.
-func (c *core[K, O, D]) touchedLocked(key K, touched []Term) {
+// touchedLocked tells each selector DerivedField onto the store of the terms a write of key touched.
+func (c *core[K, O, D]) touchedLocked(key K, touched []term) {
 	if len(touched) == 0 {
 		return
 	}

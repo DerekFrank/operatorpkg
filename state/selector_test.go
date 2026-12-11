@@ -77,7 +77,7 @@ func parsed(texts []string) []labels.Selector {
 // labelSelected returns a source's label selector over idx's store.
 func labelSelected(idx *LabelIndex[string, *corev1.Node, poolFields]) func(string, Entry[selecting, struct{}]) GenericSelector[string] {
 	return func(_ string, e Entry[selecting, struct{}]) GenericSelector[string] {
-		return MatchingLabels(idx, Unfiltered[string, *corev1.Node, poolFields]{}, parsed(e.Object.Selectors)...)
+		return MatchingLabels(idx, everyNode{}, parsed(e.Object.Selectors)...)
 	}
 }
 
@@ -113,7 +113,33 @@ type builtFrom struct{ built *selecting }
 
 func (builtFrom) Equal(builtFrom) bool             { return true }
 func (builtFrom) Matches(string, targetEntry) bool { return true }
-func (builtFrom) Terms() []Term                    { return nil }
+func (builtFrom) Reads() []any                     { return nil }
+
+// everyNode is the LabelFilter that keeps every target.
+type everyNode struct{}
+
+func (everyNode) Equal(everyNode) bool             { return true }
+func (everyNode) Matches(string, targetEntry) bool { return true }
+func (everyNode) Reads() []any                     { return nil }
+
+// unblocked is a LabelFilter that keeps the targets not annotated blocked, which it reads through blocked, an index of
+// the annotation's value, as a DaemonSet's filter reads a Node's taints.
+type unblocked struct {
+	blocked *Index[string, *corev1.Node, poolFields, string]
+}
+
+func (f unblocked) Equal(o unblocked) bool { return f.blocked == o.blocked }
+func (unblocked) Matches(_ string, e targetEntry) bool {
+	return e.Object.Annotations["blocked"] != "true"
+}
+func (f unblocked) Reads() []any { return []any{f.blocked} }
+
+// readsOther is a LabelFilter whose Reads names something other than an *Index.
+type readsOther struct{}
+
+func (readsOther) Equal(readsOther) bool            { return true }
+func (readsOther) Matches(string, targetEntry) bool { return true }
+func (readsOther) Reads() []any                     { return []any{"not an index"} }
 
 // usageAt returns the usage target holds, or the zero usage for none.
 func usageAt(s *targetStore, name string) poolUsage { return fields(s, name).poolUsage }
@@ -215,13 +241,35 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 	ginkgo.It("should not equal a label selector that selects nothing to one that selects everything", func() {
 		idx := LabelIndexOn[string, *corev1.Node, poolFields]()
 		matching := func(s labels.Selector) GenericSelector[string] {
-			return MatchingLabels(idx, Unfiltered[string, *corev1.Node, poolFields]{}, s)
+			return MatchingLabels(idx, everyNode{}, s)
 		}
 		nothing, everything := matching(labels.Nothing()), matching(labels.Everything())
-		Expect(nothing.Equal(everything)).To(BeFalse())
-		Expect(everything.Equal(nothing)).To(BeFalse())
-		Expect(nothing.Equal(matching(labels.Nothing()))).To(BeTrue())
-		Expect(everything.Equal(matching(labels.Everything()))).To(BeTrue())
+		Expect(nothing.equal(everything)).To(BeFalse())
+		Expect(everything.equal(nothing)).To(BeFalse())
+		Expect(nothing.equal(matching(labels.Nothing()))).To(BeTrue())
+		Expect(everything.equal(matching(labels.Everything()))).To(BeTrue())
+	})
+	ginkgo.It("should re-check a target whose value moves in an index its filter Reads, though its labels don't", func() {
+		sources, idx := NewStore[string, selecting, struct{}](), LabelIndexOn[string, *corev1.Node, poolFields]()
+		blocked := IndexOn(func(_ string, e targetEntry) []string { return []string{e.Object.Annotations["blocked"]} })
+		targets := objectStore[string, *corev1.Node, poolFields](WithIndex(idx), WithIndex(blocked),
+			WithDerived(DerivedFieldOf[string, *corev1.Node](EntrySubset(sources.Reader),
+				func(_ string, e Entry[selecting, struct{}]) GenericSelector[string] {
+					return MatchingLabels(idx, unblocked{blocked: blocked}, parsed(e.Object.Selectors)...)
+				}, selectingUsage, usageField)))
+		put(targets, target("a", 1, "zone=a"))
+		sources.Feed("ds", selecting{Selectors: []string{"zone=a"}, CPU: 1})
+		Expect(usageAt(targets, "a").CPU).To(Equal(int64(1)))
+		annotated := target("a", 2, "zone=a")
+		annotated.Annotations = map[string]string{"blocked": "true"}
+		put(targets, annotated)
+		Expect(usageAt(targets, "a").CPU).To(BeZero(), "a target the filter stopped keeping, its labels unchanged")
+		put(targets, target("a", 3, "zone=a"))
+		Expect(usageAt(targets, "a").CPU).To(Equal(int64(1)), "a target the filter keeps again")
+	})
+	ginkgo.It("should panic on a filter that Reads something other than an *Index", func() {
+		idx := LabelIndexOn[string, *corev1.Node, poolFields]()
+		Expect(func() { MatchingLabels(idx, readsOther{}, labels.Everything()).terms() }).To(PanicWith(ContainSubstring("isn't an *Index")))
 	})
 	ginkgo.It("should resolve a reverse lookup through the target's index, and follow its entries' values", func() {
 		sources := NewStore[string, selecting, struct{}]()
@@ -345,7 +393,7 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 				derived = func(sources *selectingStore, idx *LabelIndex[string, *corev1.Node, poolFields]) *DerivedField[string, string, *corev1.Node, poolFields, launchUsage] {
 					return DerivedFieldOf[string, *corev1.Node](SubsetOf(sources.Reader, func(_ string, e Entry[selecting, struct{}]) selectingValue { return selectingValue{e.Object} }),
 						func(_ string, t selectingValue) GenericSelector[string] {
-							return MatchingLabels(idx, Unfiltered[string, *corev1.Node, poolFields]{}, parsed(t.Selectors)...)
+							return MatchingLabels(idx, everyNode{}, parsed(t.Selectors)...)
 						},
 						func(_ string, t selectingValue) launchUsage {
 							return launchUsage{usage: usage{CPU: t.CPU, Count: 1}}
@@ -400,15 +448,15 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 		put(targets, target("n", 1, "zone=a,arch=amd64"))
 		sources.Feed("ds", selecting{Selectors: []string{"zone=a"}, CPU: 1})
 		targets.s.lock()
-		Expect(idx.in(Lookup[string]{targets.s}).watched).To(Equal(map[string]int{"zone": 1}))
-		Expect(idx.in(Lookup[string]{targets.s}).byPair).To(HaveKey(labelPair{Key: "zone", Value: "a"}))
-		Expect(idx.in(Lookup[string]{targets.s}).byPair).NotTo(HaveKey(labelPair{Key: "arch", Value: "amd64"}))
+		Expect(idx.in(lookup[string]{targets.s}).watched).To(Equal(map[string]int{"zone": 1}))
+		Expect(idx.in(lookup[string]{targets.s}).byPair).To(HaveKey(labelPair{Key: "zone", Value: "a"}))
+		Expect(idx.in(lookup[string]{targets.s}).byPair).NotTo(HaveKey(labelPair{Key: "arch", Value: "amd64"}))
 		targets.s.unlock()
 		d.in(targets).Remove()
 		targets.s.lock()
-		Expect(idx.in(Lookup[string]{targets.s}).watched).To(BeEmpty())
-		Expect(idx.in(Lookup[string]{targets.s}).byPair).To(BeEmpty())
-		Expect(idx.in(Lookup[string]{targets.s}).byKey).To(BeEmpty())
+		Expect(idx.in(lookup[string]{targets.s}).watched).To(BeEmpty())
+		Expect(idx.in(lookup[string]{targets.s}).byPair).To(BeEmpty())
+		Expect(idx.in(lookup[string]{targets.s}).byKey).To(BeEmpty())
 		targets.s.unlock()
 		Expect(usageAt(targets, "n")).To(Equal(poolUsage{}), "a removed DerivedField leaves nothing")
 	})

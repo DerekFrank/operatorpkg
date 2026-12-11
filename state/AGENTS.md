@@ -453,27 +453,26 @@ store, so the version is exact.
 
 A **GenericSelector** is a source's reference to target entries resolved
 through the target store's indexes, for a relation decided by a predicate
-rather than by a key, such as a DaemonSet's Nodes: `Resolve(Lookup[K])
-iter.Seq[K]`, `Terms() []Term` and `Equal`. A `DerivedField`'s key may return
-one, `func(K1, T) GenericSelector[K2]`; a nil selector contributes nothing. A
-key or a key set stays the fast path, with no registry.
+rather than by a key, such as a DaemonSet's Nodes. `Containing` and
+`MatchingLabels` make one, and there is no other kind: its methods are the
+package's own. A `DerivedField`'s key may return one,
+`func(K1, T) GenericSelector[K2]`; a nil selector contributes nothing. A key or
+a key set stays the fast path, with no registry.
 
-- **A `Term{Index, Value}`** is one value of one index of the target store:
-  `IndexTerm(idx, v)` and `AnyTerm(idx)` of an `Index` descriptor, and a
-  `LabelIndex`'s `LabelKeyTerm`, `LabelTerm` and `EveryTerm`.
+- **A selector registers on terms**, each one value of one index of the
+  target store: a `Containing` on its value, a `MatchingLabels` on its labels'
+  keys and values and on every value of each index its filter `Reads`.
 - **The selector resolves at commit**, under the target's lock, and the
-  `DerivedField` registers the source on its Terms. A source whose selector
-  stays `Equal` keeps its keys; one that changes resolves anew, and its old and
+  `DerivedField` registers the source on its terms. A source whose selector
+  stays equal keeps its keys; one that changes resolves anew, and its old and
   new keys are dispatched as a set key's are.
-- **A target write that moves an entry into or out of a Term** re-resolves the
-  sources registered on it, in the same commit as the write, so a new target
-  is counted the moment it's stored. A `KeyMatcher` (`Matches(l, key)`)
-  re-checks the written key alone, O(1) per source; any other selector
-  resolves anew.
-- **A write builds the Terms of only the indexes a selector registers on.** The
-  store counts the Terms its selector `DerivedField`s register, by index, so a
+- **A target write that moves an entry into or out of a term** re-checks the
+  written key alone for each source registered on it, O(1) per source, in the
+  same commit as the write, so a new target is counted the moment it's stored.
+- **A write builds the terms of only the indexes a selector registers on.** The
+  store counts the terms its selector `DerivedField`s register, by index, so a
   write that moves an entry under an index no selector reads touches nothing
-  and allocates no Terms.
+  and allocates no terms.
 - **A `Containing` source's record shares its index's keys.** Its keys are
   the index's own set under its value, never changed once stored, and a touch
   takes the index's set as of the write, moving the contribution at the written
@@ -481,11 +480,10 @@ key or a key set stays the fast path, with no registry.
   again in each source's record.
 - **Constructors:** `Containing(idx, v)` (the reverse lookup: entries
   whose values in idx include v) and `MatchingLabels(labelIndex, filter,
-  selectors...)` (ORed `labels.Selector`s through a `LabelIndex`'s postings, an
-  In value's key=value Term, any other requirement's key Term, `EveryTerm` for
-  one an entry without its keys may match, and a `LabelFilter`'s own Terms and
-  post-filter, such as tolerations against taints; `Unfiltered` filters
-  nothing).
+  selectors...)` (ORed `labels.Selector`s through a `LabelIndex`'s postings,
+  post-filtered by a `LabelFilter`: `Matches(key, entry)`, such as tolerations
+  against taints, `Reads() []any`, the `*Index`es of the store whose values
+  `Matches` reads, and `Equal`).
 - **A `LabelIndexOn` index** keeps postings only for the label keys a
   registered selector references, built on the first reference and dropped with
   the last.
@@ -605,7 +603,7 @@ with no request behind them.
   more: the other store's change reaches it as a change of its entry.
 - **A key that depends on another store's entries** is a `GenericSelector`,
   which the commit resolves under the target's lock, and a target write that
-  moves a `Term` it registered re-resolves, in the same commit.
+  moves a term it registered re-checks, in the same commit.
 
 ## state-gen
 

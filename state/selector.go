@@ -22,56 +22,56 @@ import (
 	"slices"
 )
 
-// Term is one value of one index of a target store: Index is the index, an *Index or a *LabelIndex, and Value a value it indexes entries under. A GenericSelector's Terms are those whose change can change
-// what it resolves to.
-type Term struct {
+// term is one value of one index of a target store: Index is the index, an *Index or a *LabelIndex, and Value a value
+// it indexes entries under. A GenericSelector's terms are those whose change can change what it resolves to.
+type term struct {
 	Index any
 	Value any
 }
 
-// anyValue is the Value of the Term of every value of an index: AnyTerm.
+// anyValue is the Value of the term of every value of an index: anyTerm.
 type anyValue struct{}
 
 // GenericSelector is a source's reference to the entries of a target store: the keys it names now, resolved through
 // the target store's indexes. A DerivedField whose key returns one contributes to each key it resolves to, and keeps
 // that set current as the source changes its selector and as the target's entries change the index values it reads.
-//
-// Resolve, Terms and Equal are pure and cheap, never block and do no I/O: Resolve runs under the target store's lock.
+// Containing and MatchingLabels make one; there is no other kind.
 type GenericSelector[K comparable] interface {
-	// Resolve returns the keys of the target entries the selector names now, each once or more, read through l.
-	Resolve(l Lookup[K]) iter.Seq[K]
-	// Terms are the index terms a change of which, for some entry, can change what Resolve returns: a target write that
+	// resolve returns the keys of the target entries the selector names now, each once or more, read through l. It's
+	// pure and cheap, never blocks and does no I/O: it runs under the target store's lock, as terms and equal may.
+	resolve(l lookup[K]) iter.Seq[K]
+	// terms are the index terms a change of which, for some entry, can change what resolve returns: a target write that
 	// moves an entry into or out of one of them re-resolves the selector.
-	Terms() []Term
-	// Equal reports whether the other selector resolves as this one does, from any target state, so that a source change
+	terms() []term
+	// equal reports whether the other selector resolves as this one does, from any target state, so that a source change
 	// that leaves it equal resolves nothing. A false equal loses a change; a false unequal costs a resolve.
-	Equal(other GenericSelector[K]) bool
+	equal(other GenericSelector[K]) bool
 }
 
-// KeyMatcher is a GenericSelector whose answer for one key reads only that key's entry and its index values, such as a
-// label selector: Matches returns whether Resolve would return key. A target write re-checks only the key it wrote, in
-// place of a whole Resolve, which a selector without it runs on every touch of one of its Terms. The re-check moves the
-// key into or out of the source's keys by a set lookup of the key, O(1) however many keys the selector resolves to, so
-// a write costs one Matches per source the key's Terms register; a source that holds a hold also moves the hold's keys,
-// in time linear in them. Matches agrees with Resolve, or the DerivedField's keys drift from Resolve's.
-type KeyMatcher[K comparable] interface {
-	Matches(l Lookup[K], key K) bool
+// keyMatcher is a GenericSelector whose answer for one key reads only that key's entry and its index values, such as a
+// label selector: matchesKey returns whether resolve would return key. A target write re-checks only the key it wrote,
+// in place of a whole resolve, which a selector without it runs on every touch of one of its terms. The re-check moves
+// the key into or out of the source's keys by a set lookup of the key, O(1) however many keys the selector resolves to,
+// so a write costs one matchesKey per source the key's terms register; a source that holds a hold also moves the
+// hold's keys, in time linear in them. matchesKey agrees with resolve, or the DerivedField's keys drift from resolve's.
+type keyMatcher[K comparable] interface {
+	matchesKey(l lookup[K], key K) bool
 }
 
-// Lookup is a target store as a GenericSelector reads it, under the store's lock: the keys each index Term holds, and
-// whether an entry exists. Keys, Count and Holds of a Term whose index isn't built into the store panic.
-type Lookup[K comparable] struct {
+// lookup is a target store as a GenericSelector reads it, under the store's lock: the keys each index term holds, and
+// whether an entry exists. keys, count and holds of a term whose index isn't built into the store panic.
+type lookup[K comparable] struct {
 	c lookupCore[K]
 }
 
-// lookupCore is a store's core, of whatever object and fields, as a Lookup reads it.
+// lookupCore is a store's core, of whatever object and fields, as a lookup reads it.
 type lookupCore[K comparable] interface {
 	existsLocked(key K) bool
-	// stateLocked returns the state in the store of index, a Term's Index, or nil for an index not built into the store.
+	// stateLocked returns the state in the store of index, a term's Index, or nil for an index not built into the store.
 	stateLocked(index any) any
 }
 
-// postings is an index of a store, whatever its type, as a Lookup reads it under the store's lock.
+// postings is an index of a store, whatever its type, as a lookup reads it under the store's lock.
 type postings[K comparable] interface {
 	// postingsLocked returns the keys indexed under value.
 	postingsLocked(value any) iter.Seq[K]
@@ -88,22 +88,22 @@ type watcher interface {
 }
 
 // postingsOf returns t's index, checking that it indexes l's store.
-func (l Lookup[K]) postingsOf(t Term) postings[K] {
+func (l lookup[K]) postingsOf(t term) postings[K] {
 	p, ok := l.c.stateLocked(t.Index).(postings[K])
 	if !ok {
-		panic(fmt.Sprintf("a Term of %T, which isn't an index of the store a selector resolves through", t.Index))
+		panic(fmt.Sprintf("a term of %T, which isn't an index of the store a selector resolves through", t.Index))
 	}
 	return p
 }
 
-// Keys returns the keys of the entries t's index holds under t's value, in no particular order.
-func (l Lookup[K]) Keys(t Term) iter.Seq[K] { return l.postingsOf(t).postingsLocked(t.Value) }
+// keys returns the keys of the entries t's index holds under t's value, in no particular order.
+func (l lookup[K]) keys(t term) iter.Seq[K] { return l.postingsOf(t).postingsLocked(t.Value) }
 
-// Count returns how many keys Keys returns.
-func (l Lookup[K]) Count(t Term) int { return l.postingsOf(t).countLocked(t.Value) }
+// count returns how many keys keys returns.
+func (l lookup[K]) count(t term) int { return l.postingsOf(t).countLocked(t.Value) }
 
-// Holds returns whether t's index holds key under t's value.
-func (l Lookup[K]) Holds(t Term, key K) bool { return l.postingsOf(t).holdsLocked(t.Value, key) }
+// holds returns whether t's index holds key under t's value.
+func (l lookup[K]) holds(t term, key K) bool { return l.postingsOf(t).holdsLocked(t.Value, key) }
 
 func (c *core[K, O, D]) existsLocked(key K) bool {
 	sl, _ := c.load(key)
@@ -112,17 +112,18 @@ func (c *core[K, O, D]) existsLocked(key K) bool {
 
 func (c *core[K, O, D]) stateLocked(index any) any { return c.indexStates[index] }
 
-// IndexTerm is the Term of v in idx.
-func IndexTerm[K comparable, O, D any, V comparable](idx *Index[K, O, D, V], v V) Term {
-	return Term{Index: idx, Value: v}
+// termOf is the term of v in idx.
+func termOf[K comparable, O, D any, V comparable](idx *Index[K, O, D, V], v V) term {
+	return term{Index: idx, Value: v}
 }
 
-// AnyTerm is the Term of every value of idx: a write that moves an entry into or out of any of idx's values touches it,
+// anyTerm is the term of every value of x: a write that moves an entry into or out of any of x's values touches it,
 // for a selector whose post-filter reads values it can't name, such as a Node's taints, any of which a DaemonSet may
 // not tolerate.
-func AnyTerm[K comparable, O, D any, V comparable](idx *Index[K, O, D, V]) Term {
-	return Term{Index: idx, Value: anyValue{}}
-}
+func (x *Index[K, O, D, V]) anyTerm() term { return term{Index: x, Value: anyValue{}} }
+
+// anyTermer is an *Index, of whatever key, object, fields and value, as a LabelFilter's Reads name it.
+type anyTermer interface{ anyTerm() term }
 
 func (x *indexState[K, O, D, V]) postingsLocked(value any) iter.Seq[K] {
 	return x.lookup(value.(V)).all()
@@ -143,24 +144,24 @@ type containing[K comparable, O, D any, V comparable] struct {
 }
 
 // Containing is the reverse lookup: the selector of the entries of idx's store whose values in idx include v, such as
-// the pods whose mounted claims include a PVC, from the PVC's side. It registers v's Term, so a target entry that
+// the pods whose mounted claims include a PVC, from the PVC's side. It registers v's term, so a target entry that
 // starts or stops returning v is re-checked alone. Resolving it through a store WithIndex didn't build idx into panics.
 func Containing[K comparable, O, D any, V comparable](idx *Index[K, O, D, V], v V) GenericSelector[K] {
 	return containing[K, O, D, V]{idx: idx, v: v}
 }
 
-func (c containing[K, O, D, V]) Resolve(l Lookup[K]) iter.Seq[K] {
-	return l.Keys(IndexTerm(c.idx, c.v))
+func (c containing[K, O, D, V]) resolve(l lookup[K]) iter.Seq[K] {
+	return l.keys(termOf(c.idx, c.v))
 }
 
-func (c containing[K, O, D, V]) Matches(l Lookup[K], key K) bool {
-	return l.Holds(IndexTerm(c.idx, c.v), key)
+func (c containing[K, O, D, V]) matchesKey(l lookup[K], key K) bool {
+	return l.holds(termOf(c.idx, c.v), key)
 }
 
-func (c containing[K, O, D, V]) Terms() []Term { return []Term{IndexTerm(c.idx, c.v)} }
+func (c containing[K, O, D, V]) terms() []term { return []term{termOf(c.idx, c.v)} }
 
 // indexKeysLocked returns the keys idx holds under v, the keySet the index holds itself, which a record shares.
-func (c containing[K, O, D, V]) indexKeysLocked(l Lookup[K]) keySet[K] {
+func (c containing[K, O, D, V]) indexKeysLocked(l lookup[K]) keySet[K] {
 	st, ok := l.c.stateLocked(c.idx).(*indexState[K, O, D, V])
 	if !ok {
 		panic(fmt.Sprintf("a Containing of %T, which isn't an index of the store a selector resolves through", c.idx))
@@ -173,10 +174,10 @@ func (c containing[K, O, D, V]) indexKeysLocked(l Lookup[K]) keySet[K] {
 // takes the index's keySet as of the write, rather than moving the key in a copy of its own, so that a value many
 // entries return, such as a Node every pending pod could schedule to, is held once, by its index.
 type indexedSelector[K comparable] interface {
-	indexKeysLocked(l Lookup[K]) keySet[K]
+	indexKeysLocked(l lookup[K]) keySet[K]
 }
 
-func (c containing[K, O, D, V]) Equal(o GenericSelector[K]) bool {
+func (c containing[K, O, D, V]) equal(o GenericSelector[K]) bool {
 	other, ok := o.(containing[K, O, D, V])
 	return ok && other.idx == c.idx && other.v == c.v
 }
@@ -184,11 +185,11 @@ func (c containing[K, O, D, V]) Equal(o GenericSelector[K]) bool {
 // termListener is a DerivedField keyed by selectors onto a store, which a write that moves an entry's index values
 // tells, under the store's lock, once the entry is stored.
 type termListener[K comparable] interface {
-	touchedLocked(key K, terms []Term)
+	touchedLocked(key K, terms []term)
 }
 
-// watchTermLocked adds delta to the Terms of t's index some listener registers on.
-func (c *core[K, O, D]) watchTermLocked(t Term, delta int) {
+// watchTermLocked adds delta to the terms of t's index some listener registers on.
+func (c *core[K, O, D]) watchTermLocked(t term, delta int) {
 	if c.watched == nil {
 		c.watched = map[any]int{}
 	}
@@ -197,7 +198,7 @@ func (c *core[K, O, D]) watchTermLocked(t Term, delta int) {
 	}
 }
 
-// addListenerLocked has the store tell l of each write's touched Terms.
+// addListenerLocked has the store tell l of each write's touched terms.
 func (c *core[K, O, D]) addListenerLocked(l termListener[K]) {
 	c.listeners = append(slices.Clip(c.listeners), l)
 }
@@ -207,10 +208,10 @@ func (c *core[K, O, D]) removeListenerLocked(l termListener[K]) {
 }
 
 // selections is a selector DerivedField's state, under the target's lock: each contributing source's selector, and the
-// sources registered on each Term.
+// sources registered on each term.
 type selections[K1, K2 comparable] struct {
 	of     map[K1]GenericSelector[K2]
-	byTerm map[Term]map[K1]struct{}
+	byTerm map[term]map[K1]struct{}
 	// pos are each source's keys by their position in its real record's keys, which a touch of one key moves in place:
 	// a record's keys are read only under the target's lock, so a selector of many entries, such as a DaemonSet's Nodes,
 	// moves one key in O(1). A source of an indexedSelector has none: its record shares its index's keys.
@@ -218,7 +219,7 @@ type selections[K1, K2 comparable] struct {
 }
 
 func newSelection[K1, K2 comparable]() *selections[K1, K2] {
-	return &selections[K1, K2]{of: map[K1]GenericSelector[K2]{}, byTerm: map[Term]map[K1]struct{}{}, pos: map[K1]map[K2]int{}}
+	return &selections[K1, K2]{of: map[K1]GenericSelector[K2]{}, byTerm: map[term]map[K1]struct{}{}, pos: map[K1]map[K2]int{}}
 }
 
 // placeLocked records the positions of source's keys, a record's keys as a commit set them, or drops them once source
@@ -235,20 +236,20 @@ func (s *selections[K1, K2]) placeLocked(source K1, keys keySet[K2], contributes
 	s.pos[source] = pos
 }
 
-func (d *builtField[K1, K2, O2, D2, C]) lookup() Lookup[K2] { return Lookup[K2]{c: d.to} }
+func (d *builtField[K1, K2, O2, D2, C]) lookup() lookup[K2] { return lookup[K2]{c: d.to} }
 
-// resolveLocked returns the keys source's selector sel resolves to, registering source on sel's Terms in place of its
+// resolveLocked returns the keys source's selector sel resolves to, registering source on sel's terms in place of its
 // old selector's. A selector Equal to the one source holds keeps the keys its record holds, which touches keep current,
 // and its registrations, and takes the old one's place, so that what the old one was built from, such as a superseded
 // version of the source's object, isn't kept for as long as the selector stays Equal.
 func (d *builtField[K1, K2, O2, D2, C]) resolveLocked(source K1, sel GenericSelector[K2], s sourceSlot[K2, C]) keySet[K2] {
-	if old, ok := d.selected.of[source]; ok && s.hasReal && old.Equal(sel) {
+	if old, ok := d.selected.of[source]; ok && s.hasReal && old.equal(sel) {
 		d.selected.of[source] = sel
 		return s.real.keys
 	}
 	d.unregisterLocked(source)
 	d.selected.of[source] = sel
-	for _, t := range sel.Terms() {
+	for _, t := range sel.terms() {
 		sources, ok := d.selected.byTerm[t]
 		if !ok {
 			sources = map[K1]struct{}{}
@@ -272,7 +273,7 @@ func (d *builtField[K1, K2, O2, D2, C]) resolveAllLocked(sel GenericSelector[K2]
 			return keys
 		}
 	}
-	keys := slices.DeleteFunc(slices.Collect(sel.Resolve(d.lookup())), func(k K2) bool { return k == zero })
+	keys := slices.DeleteFunc(slices.Collect(sel.resolve(d.lookup())), func(k K2) bool { return k == zero })
 	return sliceKeys(unique(keys))
 }
 
@@ -283,7 +284,7 @@ func (d *builtField[K1, K2, O2, D2, C]) unregisterLocked(source K1) {
 		return
 	}
 	delete(d.selected.of, source)
-	for _, t := range old.Terms() {
+	for _, t := range old.terms() {
 		sources := d.selected.byTerm[t]
 		delete(sources, source)
 		if len(sources) == 0 {
@@ -297,9 +298,9 @@ func (d *builtField[K1, K2, O2, D2, C]) unregisterLocked(source K1) {
 }
 
 // touchedLocked re-resolves each source registered on one of terms, which a write of key's entry touched, under the
-// target's lock and in the same commit as the write: a KeyMatcher re-checks key alone, and any other selector resolves
+// target's lock and in the same commit as the write: a keyMatcher re-checks key alone, and any other selector resolves
 // anew.
-func (d *builtField[K1, K2, O2, D2, C]) touchedLocked(key K2, terms []Term) {
+func (d *builtField[K1, K2, O2, D2, C]) touchedLocked(key K2, terms []term) {
 	if d.removed {
 		return
 	}
@@ -333,8 +334,8 @@ func (d *builtField[K1, K2, O2, D2, C]) reresolveLocked(source K1, key K2) {
 	if !ok || !s.hasReal {
 		return
 	}
-	if m, ok := sel.(KeyMatcher[K2]); ok {
-		in := m.Matches(d.lookup(), key)
+	if m, ok := sel.(keyMatcher[K2]); ok {
+		in := m.matchesKey(d.lookup(), key)
 		if s.held != nil {
 			d.moveHoldLocked(&s, sliceKeys(withKey(s.held.record.keys.few, key, in)))
 		}

@@ -241,7 +241,7 @@ func recordOf[K1, K2 comparable, A, C any](k K1, a A, keyOf func(K1, A) record[K
 	return next, nil, next.len() != 0
 }
 
-// addToTargetLocked registers d as a source of its target, and, keyed by selectors, as a listener of the Terms each
+// addToTargetLocked registers d as a source of its target, and, keyed by selectors, as a listener of the terms each
 // target write touches.
 func (d *builtField[K1, K2, O2, D2, C]) addToTargetLocked() {
 	d.to.addSourceLocked(d, d.synced, d.stop, d.targetGoneLocked)
@@ -313,7 +313,7 @@ func (d *builtField[K1, K2, O2, D2, C]) apply(k K1) { d.applyFrom(k) }
 // equal one moves nothing.
 //
 // A DerivedField keyed by selectors resolves sel, the source's selector, here, under the lock, so the keys are the
-// target's as of this commit, and registers it on sel's Terms; a hold moves with the keys it resolves to.
+// target's as of this commit, and registers it on sel's terms; a hold moves with the keys it resolves to.
 func (d *builtField[K1, K2, O2, D2, C]) commitLocked(k K1, read any, next record[K2, C], sel GenericSelector[K2], contributes bool) {
 	s := d.slots[k]
 	if d.selected != nil {

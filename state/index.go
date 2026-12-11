@@ -60,11 +60,11 @@ type indexState[K comparable, O, D any, V comparable] struct {
 
 // indexer is an index built into a store, whatever its value type, which the store keeps under its lock.
 type indexer[K comparable, O, D any] interface {
-	// descriptor is the Index or LabelIndex the index is of, the Index of its Terms.
+	// descriptor is the Index or LabelIndex the index is of, the Index of its terms.
 	descriptor() any
-	// updateLocked moves key to next's values, and appends to touched, unless it's nil, the Term of each value key moved
+	// updateLocked moves key to next's values, and appends to touched, unless it's nil, the term of each value key moved
 	// into or out of.
-	updateLocked(key K, next *slot[O, D], touched *[]Term)
+	updateLocked(key K, next *slot[O, D], touched *[]term)
 }
 
 // IndexOn is an index of a store's entries by the values values returns of each, such as the pods by each Node they're
@@ -238,7 +238,7 @@ func (x *indexState[K, O, D, V]) lookup(v V) keySet[K] {
 }
 
 // indexLocked moves key in each index to the values of next, the slot about to be stored under it from cur, and
-// appends to c.touched the Terms the move touched, for the store's selector DerivedFields: none while it has none, and
+// appends to c.touched the terms the move touched, for the store's selector DerivedFields: none while it has none, and
 // none of an index none of them registers on.
 func (c *core[K, O, D]) indexLocked(key K, cur, next *slot[O, D]) {
 	if len(c.listeners) == 0 || len(c.watched) == 0 {
@@ -257,7 +257,7 @@ func (c *core[K, O, D]) indexLocked(key K, cur, next *slot[O, D]) {
 }
 
 // updateLocked moves key from the values it's indexed under to next's: none if next's entry doesn't exist.
-func (x *indexState[K, O, D, V]) updateLocked(key K, next *slot[O, D], touched *[]Term) {
+func (x *indexState[K, O, D, V]) updateLocked(key K, next *slot[O, D], touched *[]term) {
 	var values []V
 	switch {
 	case next.exists:
@@ -288,12 +288,12 @@ func (x *indexState[K, O, D, V]) updateLocked(key K, next *slot[O, D], touched *
 		x.addLocked(v, key)
 	}
 	if touched != nil && len(removed)+len(added) != 0 {
-		*touched = append(*touched, Term{Index: x.index, Value: anyValue{}})
+		*touched = append(*touched, term{Index: x.index, Value: anyValue{}})
 		for _, v := range removed {
-			*touched = append(*touched, Term{Index: x.index, Value: v})
+			*touched = append(*touched, term{Index: x.index, Value: v})
 		}
 		for _, v := range added {
-			*touched = append(*touched, Term{Index: x.index, Value: v})
+			*touched = append(*touched, term{Index: x.index, Value: v})
 		}
 	}
 	if len(values) == 0 {

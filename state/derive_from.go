@@ -64,7 +64,7 @@ type KeysOf[K1 comparable, T any, K2 comparable] interface {
 // refused at commit and redone from the newer entry. Blocking delays that change's commit, and in the sweep delays
 // WithDerived and the store's sync, until they return. The subset and its Equal run there too, and also under the
 // target's lock, when a commit compares the subset with the one its committed record was computed from, so they're pure
-// and cheap and never block, as Subset says. A GenericSelector's Resolve, Terms and Equal, and field, run under the
+// and cheap and never block, as Subset says. A GenericSelector's resolve, terms and Equal, and field, run under the
 // target's lock too. What key and contribution read of a store other than through the subset isn't followed: a change
 // of it recomputes nothing.
 //

@@ -33,7 +33,7 @@ type viewFilter struct {
 
 func (f viewFilter) Equal(o viewFilter) bool        { return f.view == o.view }
 func (viewFilter) Matches(string, targetEntry) bool { return true }
-func (viewFilter) Terms() []Term                    { return nil }
+func (viewFilter) Reads() []any                     { return nil }
 
 var benchSelector GenericSelector[string]
 
@@ -53,7 +53,7 @@ func BenchmarkMatchingLabels(b *testing.B) {
 	b.Run("unfiltered", func(b *testing.B) {
 		b.ReportAllocs()
 		for range b.N {
-			benchSelector = matchingOne(idx, Unfiltered[string, *corev1.Node, poolFields]{})
+			benchSelector = matchingOne(idx, everyNode{})
 		}
 	})
 	b.Run("filtered", func(b *testing.B) {
@@ -70,7 +70,7 @@ func TestMatchingLabelsAllocatesOnce(t *testing.T) {
 	idx := LabelIndexOn[string, *corev1.Node, poolFields]()
 	filter := viewFilter{view: target("n", 1, "a=b")}
 	if n := testing.AllocsPerRun(100, func() {
-		benchSelector = matchingOne(idx, Unfiltered[string, *corev1.Node, poolFields]{})
+		benchSelector = matchingOne(idx, everyNode{})
 	}); n > 1 {
 		t.Fatalf("an unfiltered selector of one labels.Selector allocates %v times", n)
 	}
