@@ -16,21 +16,15 @@ limitations under the License.
 
 package controllers
 
-import (
-	"testing"
-
-	"sigs.k8s.io/controller-runtime/pkg/client"
-)
+import "testing"
 
 // A test that changes the store's object changes what every other spec reads.
 func TestWritesHeldObjects(t *testing.T) {
 	var pools Pools
-	shared, _ := pools.Get("a", client.UnsafeDisableDeepCopy)
+	shared, _ := pools.Get("a")
 	shared.Object.Labels["a"] = "b"                   // want `shared.Object.Labels\["a"\] writes through an object a store holds`
 	shared.Object.StatusConditions().SetTrue("Ready") // want `shared.Object writes through an object a store holds`
-	plain, _ := pools.Get("a")
-	plain.Object.Labels["a"] = "b" // want `plain.Object.Labels\["a"\] writes through an object a store holds`
-	copied := plain.Object.DeepCopy()
+	copied := shared.Object.DeepCopy()
 	copied.Labels["a"] = "b"
 	copied.StatusConditions().SetTrue("Ready")
 }
@@ -38,6 +32,6 @@ func TestWritesHeldObjects(t *testing.T) {
 // A write of an entry's Derived is the Derived rule's, and only its.
 func TestWritesDerived(t *testing.T) {
 	var fleets *Fleets
-	shared, _ := fleets.Get("a", client.UnsafeDisableDeepCopy)
+	shared, _ := fleets.Get("a")
 	shared.Derived.Usage.Resources["a"] = 1 // want `shared.Derived.Usage.Resources\["a"\] writes an entry's Derived`
 }

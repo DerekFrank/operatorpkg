@@ -226,32 +226,35 @@ func NewStore[K comparable, O, D any](opts ...StoreOption) *Store[K, O, D] {
 }
 
 // Get returns key's entry, and whether it exists. An entry that doesn't exist can hold Derived contributions waiting
-// for its object, which Get returns. The object is a deep copy, which the caller may change: it writes the object
-// through the client. With client.UnsafeDisableDeepCopy in opts, Get returns the store's own object instead, for a
-// read that only reads. Derived is never copied:
-// it's shared and never changes. With WithoutHolds, its fields leave out what's held. Get takes no other option, and
-// panics naming one.
-func (r Reader[K, O, D]) Get(key K, opts ...client.GetOption) (Entry[O, D], bool) {
-	unsafe, unheld := getOptionsOf(opts)
-	e, ok := r.get(key)
-	if unheld {
-		e, ok = r.unheld(key)
+// for its object, which Get returns. The object is the store's own, which every reader shares: a caller never changes
+// it, and changes a DeepCopy instead, such as one it writes through the client. Derived is shared too, and never
+// changes. With WithoutHolds, its fields leave out what's held.
+func (r Reader[K, O, D]) Get(key K, opts ...ReadOption) (Entry[O, D], bool) {
+	if withoutHoldsIn(opts) {
+		return r.unheld(key)
 	}
-	if !unsafe {
-		e.Object = deepCopy(e.Object)
-	}
-	return e, ok
+	return r.get(key)
+}
+
+// ReadOption is an option of a read: a Reader's Get or List, or an Index's List. WithoutHolds is the one there is.
+type ReadOption struct {
+	withoutHolds bool
 }
 
 // WithoutHolds is the option of a read, a Reader's Get or List or an Index's List, that returns each entry's Derived
 // fields without what's held on them: each as its sources' real records alone make it, as though no hold were. Such a
 // read takes the store's lock, once per entry.
-var WithoutHolds = withoutHolds{}
+func WithoutHolds() ReadOption { return ReadOption{withoutHolds: true} }
 
-type withoutHolds struct{}
-
-func (withoutHolds) ApplyToGet(*client.GetOptions)   {}
-func (withoutHolds) ApplyToList(*client.ListOptions) {}
+// withoutHoldsIn returns whether opts has WithoutHolds.
+func withoutHoldsIn(opts []ReadOption) bool {
+	for _, o := range opts {
+		if o.withoutHolds {
+			return true
+		}
+	}
+	return false
+}
 
 // unheld returns key's entry, under the store's lock, with its Derived fields without the holds on them.
 func (r Reader[K, O, D]) unheld(key K) (Entry[O, D], bool) {
@@ -273,29 +276,17 @@ func (r Reader[K, O, D]) get(key K) (Entry[O, D], bool) {
 	return sl.entry, sl.exists
 }
 
-// List returns every entry that exists and that opts select. Each entry is from one moment, but different entries may
-// be from different moments. Each object is a deep copy unless opts has client.UnsafeDisableDeepCopy, as Get's are. It
-// takes a label selector, client.MatchingLabels or client.MatchingLabelsSelector, client.UnsafeDisableDeepCopy, and
-// WithoutHolds.
-// Matching a field is an Index's List: client.MatchingFields panics, as does any other option, and a label selector
-// of a store whose O isn't a metav1.Object.
-func (r Reader[K, O, D]) List(opts ...client.ListOption) iter.Seq2[K, Entry[O, D]] {
-	o := listOptionsOf[O](opts)
+// List returns every entry that exists. Each entry is from one moment, but different entries may be from different
+// moments. Each object is the store's own, as Get's is, and its fields leave out what's held WithoutHolds. Listing the
+// entries that return a value, such as the pods bound to a Node, is an Index's List.
+func (r Reader[K, O, D]) List(opts ...ReadOption) iter.Seq2[K, Entry[O, D]] {
+	if !withoutHoldsIn(opts) {
+		return r.list()
+	}
 	return func(yield func(K, Entry[O, D]) bool) {
-		for k, e := range r.list() {
-			if !o.matches(e.Object) {
-				continue
-			}
-			if o.withoutHolds {
-				var exists bool
-				if e, exists = r.unheld(k); !exists {
-					continue
-				}
-			}
-			if !o.unsafeDisableDeepCopy {
-				e.Object = deepCopy(e.Object)
-			}
-			if !yield(k, e) {
+		for k := range r.list() {
+			e, exists := r.unheld(k)
+			if exists && !yield(k, e) {
 				return
 			}
 		}
@@ -309,16 +300,6 @@ func (r Reader[K, O, D]) list() iter.Seq2[K, Entry[O, D]] {
 			return !sl.exists || yield(k, sl.entry)
 		})
 	}
-}
-
-// deepCopy returns a copy of obj that a reader may change: obj.DeepCopy() for an O with that method, as every API
-// object has, and obj itself otherwise. An O without DeepCopy is a Go type a feed reports: a value, which assignment
-// copies, or one whose readers never change what it references.
-func deepCopy[O any](obj O) O {
-	if c, ok := any(obj).(interface{ DeepCopy() O }); ok {
-		return c.DeepCopy()
-	}
-	return obj
 }
 
 // subscribe calls fn with each change of an entry that exists before or after it, and returns a func that stops it. fn

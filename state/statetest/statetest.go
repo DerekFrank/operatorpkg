@@ -21,7 +21,6 @@ package statetest
 import (
 	"iter"
 
-	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
@@ -85,12 +84,11 @@ func Keys[K comparable, O, D any](seq iter.Seq2[K, state.Entry[O, D]]) []K {
 	return keys
 }
 
-// DerivedOf returns the fields derived about key in r, read from its entry without a copy: they're shared and never
-// change. They count what counts toward key whether or not the store holds its object yet, as Get returns them with
+// DerivedOf returns the fields derived about key in r, read from its entry: they're shared and never change. They count what counts toward key whether or not the store holds its object yet, as Get returns them with
 // false, such as the pods bound to a Node the store hasn't seen yet. A spec asserts on them with it:
 //
 //	Eventually(func() int { return statetest.DerivedOf(nodes, name).Pods }).Should(Equal(2))
 func DerivedOf[K comparable, O, D any](r state.Reader[K, O, D], key K) D {
-	e, _ := r.Get(key, client.UnsafeDisableDeepCopy)
+	e, _ := r.Get(key)
 	return e.Derived
 }

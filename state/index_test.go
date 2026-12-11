@@ -27,10 +27,8 @@ import (
 
 	ginkgo "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // testPod is a pod the tests feed: the node it's bound to and the PVCs it mounts, in its namespace.
@@ -67,7 +65,7 @@ func newTestPods() (*testPods, *podIndex) {
 // keysOf returns the keys of the entries idx lists under v in store.
 func keysOf[K comparable, O, D any, V comparable](store Reader[K, O, D], idx *Index[K, O, D, V], v V) []K {
 	var keys []K
-	for k := range idx.List(store, v, client.UnsafeDisableDeepCopy) {
+	for k := range idx.List(store, v) {
 		keys = append(keys, k)
 	}
 	return keys
@@ -252,7 +250,7 @@ var _ = ginkgo.Describe("Index", func() {
 		Expect(func() { NewStore[string, testPod, struct{}](WithIndex(mounts)) }).
 			To(PanicWith(ContainSubstring("doesn't configure a store")))
 	})
-	ginkgo.It("should List the entries that return a value, filtered by a label selector", func() {
+	ginkgo.It("should List the entries that return a value", func() {
 		cpu := IndexOn(func(_ types.NamespacedName, e nodeClaimEntry) []int64 {
 			return []int64{e.Object.Status.Capacity.Cpu().Value()}
 		})
@@ -260,7 +258,7 @@ var _ = ginkgo.Describe("Index", func() {
 		put(nodeClaims, nodeClaim("a", "x", 1, "1"))
 		put(nodeClaims, nodeClaim("b", "y", 1, "1"))
 		put(nodeClaims, nodeClaim("c", "x", 1, "2"))
-		list := func(opts ...client.ListOption) []string {
+		list := func(opts ...ReadOption) []string {
 			var names []string
 			for k, e := range cpu.List(nodeClaims.Reader, 1, opts...) {
 				Expect(e.Object.Name).To(Equal(k.Name))
@@ -269,25 +267,9 @@ var _ = ginkgo.Describe("Index", func() {
 			return names
 		}
 		Expect(list()).To(ConsistOf("a", "b"))
-		Expect(list(client.UnsafeDisableDeepCopy)).To(ConsistOf("a", "b"))
-		Expect(list(client.MatchingLabels{poolLabel: "x"})).To(ConsistOf("a"))
-		Expect(list(client.MatchingLabelsSelector{Selector: labels.SelectorFromSet(labels.Set{poolLabel: "y"})},
-			client.UnsafeDisableDeepCopy)).To(ConsistOf("b"))
+		Expect(list(WithoutHolds())).To(ConsistOf("a", "b"))
 		remove(nodeClaims, types.NamespacedName{Name: "a"})
 		Expect(list()).To(ConsistOf("b"), "once a is gone")
-	})
-	ginkgo.It("should panic on a List option it doesn't take", func() {
-		byPool := IndexOn(func(_ types.NamespacedName, e nodeClaimEntry) []string {
-			return []string{poolOf(types.NamespacedName{}, e)}
-		})
-		byCPU := IndexOn(func(_ string, e Entry[string, poolFields]) []int64 { return []int64{e.Derived.CPU} })
-		claims := objectStore[types.NamespacedName, *corev1.Node, struct{}](WithIndex(byPool))
-		pools := newPools(WithIndex(byCPU))
-		Expect(func() { byPool.List(claims.Reader, "x", client.MatchingFields{"pool": "x"}) }).
-			To(PanicWith(ContainSubstring("doesn't take a client.MatchingFields")))
-		Expect(func() { byPool.List(claims.Reader, "x", client.InNamespace("ns")) }).To(PanicWith(ContainSubstring("doesn't take a client.InNamespace")))
-		Expect(func() { byCPU.List(pools.Reader, 1, client.MatchingLabels{"a": "b"}) }).
-			To(PanicWith(ContainSubstring("a label selector on a store of string")))
 	})
 	ginkgo.It("should match a recount under concurrent writers and readers", func() {
 		pods, mounts := newTestPods()

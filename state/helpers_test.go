@@ -25,7 +25,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/awslabs/operatorpkg/state/internal/statetest"
@@ -102,14 +101,13 @@ var _ = ginkgo.Describe("Entry helpers", func() {
 		Expect(Objects(Where(podsByNode.List(pods.Reader, "n2"), func(Entry[*corev1.Pod, struct{}]) bool { return false }))).To(BeEmpty())
 		Expect(Objects(Where(podsByNode.List(pods.Reader, "none"), running))).To(BeEmpty())
 	})
-	ginkgo.It("should keep the List's copy semantics", func() {
+	ginkgo.It("should return the store's own objects", func() {
 		key := types.NamespacedName{Namespace: "default", Name: "d"}
-		held, _ := pods.Get(key, client.UnsafeDisableDeepCopy)
-		Expect(Objects(podsByNode.List(pods.Reader, "n2"))[0]).ToNot(BeIdenticalTo(held.Object), "Objects of a List, want a copy")
-		Expect(Objects(podsByNode.List(pods.Reader, "n2", client.UnsafeDisableDeepCopy))[0]).To(BeIdenticalTo(held.Object),
-			"Objects of a List with UnsafeDisableDeepCopy, want the store's own object")
-		Expect(Objects(Where(pods.List(client.UnsafeDisableDeepCopy), func(e Entry[*corev1.Pod, struct{}]) bool { return e.Object.Name == "d" }))[0]).
-			To(BeIdenticalTo(held.Object), "Where of a List with UnsafeDisableDeepCopy, want the store's own object")
+		held, _ := pods.Get(key)
+		Expect(Objects(podsByNode.List(pods.Reader, "n2"))[0]).To(BeIdenticalTo(held.Object),
+			"Objects of a List, want the store's own object")
+		Expect(Objects(Where(pods.List(), func(e Entry[*corev1.Pod, struct{}]) bool { return e.Object.Name == "d" }))[0]).
+			To(BeIdenticalTo(held.Object), "Where of a List, want the store's own object")
 	})
 })
 

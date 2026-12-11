@@ -204,7 +204,7 @@ var _ = ginkgo.Describe("ObjectStore", func() {
 		}
 		wg.Wait()
 		newest, _ := objects.Get(namedNodeClaim("a"))
-		e, _ := nodeClaims.Get(key, client.UnsafeDisableDeepCopy)
+		e, _ := nodeClaims.Get(key)
 		Expect(e.Object).To(BeIdenticalTo(newest))
 		Expect(pooled(s)).To(Equal(recount(nodeClaims)))
 	})
@@ -243,7 +243,7 @@ var _ = ginkgo.Describe("ObjectStore", func() {
 		held := objects.List(&corev1.Node{})
 		for _, o := range held {
 			k := client.ObjectKeyFromObject(o)
-			e, ok := nodeClaims.Get(k, client.UnsafeDisableDeepCopy)
+			e, ok := nodeClaims.Get(k)
 			Expect(ok).To(BeTrue(), "%s, want the store to hold it", k)
 			Expect(e.Object).To(BeIdenticalTo(o), "%s, want the newest version", k)
 		}
@@ -316,7 +316,7 @@ var _ = ginkgo.Describe("ObjectStore over the overlay", func() {
 		objects.Put(nc.DeepCopy())
 	})
 	held := func() (*corev1.Node, bool) {
-		e, ok := nodeClaims.Get(client.ObjectKeyFromObject(nc), client.UnsafeDisableDeepCopy)
+		e, ok := nodeClaims.Get(client.ObjectKeyFromObject(nc))
 		return e.Object, ok
 	}
 

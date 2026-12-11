@@ -47,7 +47,7 @@ only.
   informers a test fills in place of the API server's watches, under a real
   overlay client, `Notified`, which follows a store's `Source` for a spec,
   and what a spec asserts with: `Keys`, the keys of a `List`, and
-  `DerivedOf(reader, key)`, a key's `Derived` fields, read without a copy,
+  `DerivedOf(reader, key)`, a key's `Derived` fields,
   whether or not its object has arrived. Its implementation, but for `Keys`
   and `DerivedOf`, is in `state/internal/statetest`, which the state package's
   own tests import, since they can't import a package that imports state.
@@ -179,8 +179,8 @@ There are two kinds of store. They differ only in where the object comes from:
   `ByNode.List(pods, name)` is the pods bound to the Node `name`. It reads
   `v`'s keys without a lock, as each value's keys are replaced, never changed,
   on a write, then `Get`s each, so it skips a key whose entry has since gone.
-  It takes the options a Reader's `List` takes, and copies each object as it
-  does. An entry that changed since the keys were read may no longer return
+  It takes `state.WithoutHolds()`, as a Reader's `List` does, and returns the
+  store's own objects, as it does. An entry that changed since the keys were read may no longer return
   `v`, so a reader re-checks it.
 - **A reader that wants an order sorts.** An index keeps no order of its
   own, so a reader that wants one, such as instance types by name, sorts what
@@ -752,35 +752,29 @@ handoff happen under the target store's one lock.
 ## Reading
 
 ```go
-e, ok := nodes.Get(name)                                // an Entry; the object is a deep copy
-e.Derived.Usage                                         // fields derived about it, shared
-for _, p := range pods.List(client.UnsafeDisableDeepCopy) { // the store's own objects, read-only
+e, ok := nodes.Get(name)        // an Entry; the object is the store's own, read-only
+e.Derived.Usage                 // fields derived about it, shared
+for _, p := range pods.List() { // the store's own objects, read-only
     ...
 }
+node := e.Object.DeepCopy()     // a copy to change and write
 ```
 
 - **A `Reader` returns entries.** `Get(key, opts...)` returns the `Entry` and
   whether it exists; `List(opts...)` returns every entry that exists, as an
   `iter.Seq2` of key and entry.
-- **`Get` and `List` deep-copy the object**, so a caller can change and write
-  it: with its `DeepCopy`, as every API object has; a synthetic object without
-  one is a value or never changed by its readers, and is returned as is.
-  `client.UnsafeDisableDeepCopy` returns the store's own object instead, for a
-  hot read that only reads, such as a metrics scrape or a snapshot. `Derived`
-  is never copied: it's shared and never changes.
-- **`state.WithoutHolds` reads the fields without what's held**: each held
-  field as its sources' real records alone make it, as though no hold were,
-  such as a published usage that counts only what exists. It's the one read
-  of a field without its holds, so no field duplicates a held one without
-  holds. Such a read takes the store's lock, once per entry.
-- **The other options are controller-runtime's.** A `List` takes exactly
-  `client.UnsafeDisableDeepCopy`, a label selector (`client.MatchingLabels`,
-  `client.MatchingLabelsSelector`), a scan, on a store of `metav1.Object`s, and
-  `state.WithoutHolds`; a `Get` takes only `client.UnsafeDisableDeepCopy` and
-  `state.WithoutHolds`. Any other option panics, naming it, including
-  `client.MatchingFields`: matching a field is an [Index](#index)'s `List`.
+- **Every read returns the store's own object**, which every reader shares,
+  `Derived` included: a caller never changes it, and changes a `DeepCopy`
+  instead, such as one it writes through the client. A read never copies.
+- **`state.WithoutHolds()` is the one read option**: it reads the fields
+  without what's held, each held field as its sources' real records alone make
+  it, as though no hold were, such as a published usage that counts only what
+  exists. It's the one read of a field without its holds, so no field
+  duplicates a held one without holds. Such a read takes the store's lock, once
+  per entry. A `Get`, a `List` and an Index's `List` take it, and nothing else:
+  matching a field is an [Index](#index)'s `List`.
 - **A `List` is collected with the helpers**, a Reader's or an Index's alike,
-  keeping its order and copy semantics: `Objects(seq)`, its objects, and
+  keeping its order: `Objects(seq)`, its objects, and
   `Where(seq, keep)`, the lazy sequence of the entries `keep` keeps, so the
   objects of the running pods bound to a Node are
   `Objects(Where(ByNode.List(pods, name), running))`. A spec reads keys and
@@ -789,7 +783,7 @@ for _, p := range pods.List(client.UnsafeDisableDeepCopy) { // the store's own o
   objects is a derived field.
 - **Readers tolerate lag between stores.** An object and the fields derived
   from other stores may be from different moments, and converge.
-- **An object read without a copy is read-only.** It's the informer's own
+- **An object a read returns is read-only.** It's the informer's own
   object, as is an object a `Value` join carries onto another entry. Writing
   one, even through the client, writes the cache: `Create`, `Update`, `Patch`,
   `Status().Patch` and a `Delete` that leaves the object in storage decode the
@@ -849,8 +843,8 @@ controllerruntime.NewControllerManagedBy(m).
   skips work while nothing it wakes on changed. A `Wake` waits for every
   source it folds to sync.
 - **Metrics are built at scrape time, not reconciled.** A metrics controller
-  registers a collector whose collect reads its stores with
-  `client.UnsafeDisableDeepCopy` on each scrape, and never polls; a duration
+  registers a collector whose collect reads its stores on each scrape, and
+  never polls; a duration
   is observed once by the first reconcile that sees it end, woken by a
   `Source` narrowed to what ends it, and measured from the object's own
   timestamps, so a reconcile that coalesces changes observes what one per
@@ -1078,8 +1072,8 @@ Tests are Ginkgo specs, one `RunSpecs` suite per package.
 - Test a held-only field as the "Hold Set" specs do, such as "Hold Set should
   expire at its TTL, notifying the target's subscribers", and a `NewStore`
   store as "Store should hold an entry while it's fed or contributed to" does.
-- Test reads as "Reader should deep-copy the object unless
-  UnsafeDisableDeepCopy" does.
+- Test reads as "Reader should return the store's own object from every
+  read" does.
 - Start a source on a workqueue and assert on what it queues, as "Store Source
   should enqueue only keys that appear, disappear, or whose narrowed fields
   change" does, or follow it with `statetest.Notified`.

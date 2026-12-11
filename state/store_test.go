@@ -576,7 +576,7 @@ var _ = ginkgo.Describe("ObjectStore relist", func() {
 })
 
 var _ = ginkgo.Describe("Reader", func() {
-	ginkgo.It("should deep-copy the object unless UnsafeDisableDeepCopy", func() {
+	ginkgo.It("should return the store's own object from every read", func() {
 		pool := IndexOn(func(_ types.NamespacedName, e nodeClaimEntry) []string {
 			return []string{e.Object.Labels[poolLabel]}
 		})
@@ -584,36 +584,29 @@ var _ = ginkgo.Describe("Reader", func() {
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		put(nodeClaims, nodeClaim("b", "y", 2, "2"))
 		key := types.NamespacedName{Name: "a"}
-		held, _ := nodeClaims.Get(key, client.UnsafeDisableDeepCopy)
-		got, ok := nodeClaims.Get(key)
+		held, ok := nodeClaims.Get(key)
 		Expect(ok).To(BeTrue())
-		Expect(got.Object).ToNot(BeIdenticalTo(held.Object), "Get, want a copy of a")
-		Expect(got.Object).To(Equal(held.Object), "Get, want a copy equal to a")
-		got.Object.Labels[poolLabel] = "changed"
-		again, _ := nodeClaims.Get(key, client.UnsafeDisableDeepCopy)
-		Expect(again.Object).To(BeIdenticalTo(held.Object), "Get with UnsafeDisableDeepCopy, want the store's own object")
-		Expect(again.Object.Labels[poolLabel]).To(Equal("x"), "changing a copy changed the store's object")
-
+		again, _ := nodeClaims.Get(key)
+		Expect(again.Object).To(BeIdenticalTo(held.Object), "Get, want the store's own object")
+		unheld, _ := nodeClaims.Get(key, WithoutHolds())
+		Expect(unheld.Object).To(BeIdenticalTo(held.Object), "Get WithoutHolds, want the store's own object")
 		for k, e := range nodeClaims.List() {
-			shared, _ := nodeClaims.Get(k, client.UnsafeDisableDeepCopy)
-			Expect(e.Object).ToNot(BeIdenticalTo(shared.Object), "List, want a copy of %s", k)
+			shared, _ := nodeClaims.Get(k)
+			Expect(e.Object).To(BeIdenticalTo(shared.Object), "List copied %s", k)
 		}
-		for k, e := range nodeClaims.List(client.UnsafeDisableDeepCopy) {
-			shared, _ := nodeClaims.Get(k, client.UnsafeDisableDeepCopy)
-			Expect(e.Object).To(BeIdenticalTo(shared.Object), "List with UnsafeDisableDeepCopy copied %s", k)
+		for k, e := range nodeClaims.List(WithoutHolds()) {
+			shared, _ := nodeClaims.Get(k)
+			Expect(e.Object).To(BeIdenticalTo(shared.Object), "List WithoutHolds copied %s", k)
 		}
 		var names []string
-		for k := range nodeClaims.List(client.MatchingLabels{poolLabel: "y"}) {
-			names = append(names, k.Name)
-		}
-		Expect(names).To(Equal([]string{"b"}), "List with a label selector, want only b")
-
 		for _, e := range pool.List(nodeClaims.Reader, "x") {
-			Expect(e.Object).ToNot(BeIdenticalTo(held.Object), "an Index's List, want a copy")
+			Expect(e.Object).To(BeIdenticalTo(held.Object), "an Index's List copied")
+			names = append(names, e.Object.Name)
 		}
-		for _, e := range pool.List(nodeClaims.Reader, "x", client.UnsafeDisableDeepCopy) {
-			Expect(e.Object).To(BeIdenticalTo(held.Object), "an Index's List with UnsafeDisableDeepCopy copied")
+		for _, e := range pool.List(nodeClaims.Reader, "x", WithoutHolds()) {
+			Expect(e.Object).To(BeIdenticalTo(held.Object), "an Index's List WithoutHolds copied")
 		}
+		Expect(names).To(Equal([]string{"a"}))
 	})
 	ginkgo.It("should return a synthetic object without DeepCopy as it is", func() {
 		names := NewStore[string, string, struct{}]()
@@ -621,25 +614,6 @@ var _ = ginkgo.Describe("Reader", func() {
 		e, ok := names.Get("x")
 		Expect(ok).To(BeTrue())
 		Expect(e.Object).To(Equal("x"))
-	})
-	ginkgo.It("should panic on an option it doesn't take", func() {
-		nodeClaims := newNodeClaims()
-		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
-		list := func(opts ...client.ListOption) func() {
-			return func() {
-				for range nodeClaims.List(opts...) {
-				}
-			}
-		}
-		Expect(list(client.MatchingFields{"status.providerID": "a"})).To(PanicWith(ContainSubstring("MatchingFields")))
-		Expect(list(client.InNamespace("default"))).To(PanicWith(ContainSubstring("InNamespace")))
-		Expect(list(client.Limit(1))).To(PanicWith(ContainSubstring("Limit")))
-		Expect(func() { nodeClaims.Get(types.NamespacedName{Name: "a"}, &client.GetOptions{}) }).To(PanicWith(ContainSubstring("GetOptions")))
-		pools := newPools()
-		Expect(func() {
-			for range pools.List(client.MatchingLabels{"a": "b"}) {
-			}
-		}).To(PanicWith(ContainSubstring("isn't a metav1.Object")), "a label selector on a store of strings")
 	})
 })
 
@@ -669,7 +643,7 @@ var _ = ginkgo.Describe("NewStore WithEqual", func() {
 		Expect(changes.Load()).To(BeEquivalentTo(1))
 		s.Feed("x", lazy{v: "a", cached: &atomic.Pointer[string]{}})
 		Expect(changes.Load()).To(BeEquivalentTo(1), "an equal object with another cache, which reflection calls unequal")
-		e, _ := s.Get("x", client.UnsafeDisableDeepCopy)
+		e, _ := s.Get("x")
 		Expect(e.Object.cached).To(BeIdenticalTo(held.cached), "the held object, kept")
 		s.Feed("x", lazy{v: "b", cached: &atomic.Pointer[string]{}})
 		Expect(changes.Load()).To(BeEquivalentTo(2))

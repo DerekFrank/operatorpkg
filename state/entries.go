@@ -21,8 +21,8 @@ import (
 )
 
 // Objects returns the object of each entry seq yields, in its order. seq is a Reader's List, an Index's or a Where of
-// one, and the objects are as it returns them: copies, or, with client.UnsafeDisableDeepCopy, the store's own,
-// read-only. Such as the pods bound to a Node: Objects(PodsByNode.List(pods, name)).
+// one, and the objects are the store's own, which a caller never changes. Such as the pods bound to a Node:
+// Objects(PodsByNode.List(pods, name)).
 func Objects[K comparable, O, D any](seq iter.Seq2[K, Entry[O, D]]) []O {
 	var objects []O
 	for _, e := range seq {

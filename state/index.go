@@ -21,10 +21,6 @@ import (
 	"iter"
 	"reflect"
 	"slices"
-
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/labels"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // Index relates each value of type V that an entry of a store returns to the keys of the entries that return it, such
@@ -102,92 +98,23 @@ func (x *indexState[K, O, D, V]) descriptor() any { return x.index }
 // each key's entry as it yields, so it skips a key whose entry has since gone, and each entry is from one moment, as
 // Reader.List's are; an entry that changed since the keys were read may no longer return v, so a reader re-checks it.
 //
-// It takes the options Reader.List does, and copies each entry as Reader.List does. It panics if WithIndex didn't
-// build the index into store, on client.MatchingFields or any other option Reader.List doesn't take, and on a label
-// selector of a store whose O isn't a metav1.Object.
-func (x *Index[K, O, D, V]) List(store Reader[K, O, D], v V, opts ...client.ListOption) iter.Seq2[K, Entry[O, D]] {
-	o := listOptionsOf[O](opts)
+// Each object is the store's own, as Reader.List's are, and its fields leave out what's held WithoutHolds. It panics
+// if WithIndex didn't build the index into store.
+func (x *Index[K, O, D, V]) List(store Reader[K, O, D], v V, opts ...ReadOption) iter.Seq2[K, Entry[O, D]] {
+	unheld := withoutHoldsIn(opts)
 	r := Reader[K, O, D]{store.s}
 	ks, _ := x.in(store.s).keys.Load(v)
 	return func(yield func(K, Entry[O, D]) bool) {
 		for k := range ks.list() {
 			e, ok := r.get(k)
-			if !ok || !o.matches(e.Object) {
-				continue
+			if ok && unheld {
+				e, ok = r.unheld(k)
 			}
-			if o.withoutHolds {
-				var exists bool
-				if e, exists = r.unheld(k); !exists {
-					continue
-				}
-			}
-			if !o.unsafeDisableDeepCopy {
-				e.Object = deepCopy(e.Object)
-			}
-			if !yield(k, e) {
+			if ok && !yield(k, e) {
 				return
 			}
 		}
 	}
-}
-
-// listOptions are the options a store's List takes.
-type listOptions struct {
-	// selector filters by the object's labels, nil for every object.
-	selector labels.Selector
-	// unsafeDisableDeepCopy is client.UnsafeDisableDeepCopy: the read returns the store's own objects.
-	unsafeDisableDeepCopy bool
-	// withoutHolds is WithoutHolds: the read leaves out what's held.
-	withoutHolds bool
-}
-
-// listOptionsOf parses the options a Reader's List and an Index's List take: client.UnsafeDisableDeepCopy, WithoutHolds,
-// and a label
-// selector, client.MatchingLabels or client.MatchingLabelsSelector, which needs O to be a metav1.Object. Any other
-// option panics, naming it, such as client.MatchingFields, which an Index's List serves, and client.InNamespace.
-func listOptionsOf[O any](opts []client.ListOption) listOptions {
-	var parsed client.ListOptions
-	var unheld bool
-	for _, opt := range opts {
-		switch opt.(type) {
-		case withoutHolds:
-			unheld = true
-		case client.MatchingLabels, client.MatchingLabelsSelector, client.UnsafeDisableDeepCopyOption:
-			opt.ApplyToList(&parsed)
-		case client.MatchingFields, client.MatchingFieldsSelector:
-			panic(fmt.Sprintf("a store's List doesn't take a %T: match a field with an Index's List", opt))
-		default:
-			panic(fmt.Sprintf("a store's List doesn't take a %T", opt))
-		}
-	}
-	o := listOptions{selector: parsed.LabelSelector, unsafeDisableDeepCopy: parsed.UnsafeDisableDeepCopy != nil && *parsed.UnsafeDisableDeepCopy,
-		withoutHolds: unheld}
-	if o.selector != nil && !reflect.TypeFor[O]().Implements(reflect.TypeFor[metav1.Object]()) {
-		panic(fmt.Sprintf("a label selector on a store of %s, which isn't a metav1.Object", reflect.TypeFor[O]()))
-	}
-	return o
-}
-
-// getOptionsOf parses the options a Reader's Get takes, client.UnsafeDisableDeepCopy and WithoutHolds, and returns
-// whether each is set. Any other option panics, naming it. It reads the option's value rather than applying it to a client.GetOptions, which
-// allocates, since a hot read such as a scrape's per-pod Node lookup takes it.
-func getOptionsOf(opts []client.GetOption) (unsafeDisableDeepCopy, unheld bool) {
-	for _, opt := range opts {
-		switch o := opt.(type) {
-		case client.UnsafeDisableDeepCopyOption:
-			unsafeDisableDeepCopy = bool(o)
-		case withoutHolds:
-			unheld = true
-		default:
-			panic(fmt.Sprintf("a store's Get doesn't take a %T", opt))
-		}
-	}
-	return unsafeDisableDeepCopy, unheld
-}
-
-// matches returns whether obj is one the options select.
-func (o listOptions) matches(obj any) bool {
-	return o.selector == nil || o.selector.Matches(labels.Set(obj.(metav1.Object).GetLabels()))
 }
 
 // lookup returns v's keys.

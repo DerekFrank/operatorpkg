@@ -23,7 +23,6 @@ import (
 	"time"
 
 	"github.com/awslabs/operatorpkg/controller"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 )
 
@@ -55,17 +54,22 @@ type Reader[K comparable, O, D any] struct{}
 
 func (Reader[K, O, D]) Source(any) any { return nil }
 func (Reader[K, O, D]) Synced() bool   { return true }
-func (Reader[K, O, D]) Get(K, ...client.GetOption) (Entry[O, D], bool) {
+func (Reader[K, O, D]) Get(K, ...ReadOption) (Entry[O, D], bool) {
 	return Entry[O, D]{}, false
 }
-func (Reader[K, O, D]) List(...client.ListOption) iter.Seq2[K, Entry[O, D]] {
+func (Reader[K, O, D]) List(...ReadOption) iter.Seq2[K, Entry[O, D]] {
 	return func(func(K, Entry[O, D]) bool) {}
 }
+
+// ReadOption is an option of a read.
+type ReadOption struct{}
+
+func WithoutHolds() ReadOption { return ReadOption{} }
 
 // Index is a package-level description of an index, which a store's reads take.
 type Index[K comparable, O, D any, V comparable] struct{}
 
-func (*Index[K, O, D, V]) List(Reader[K, O, D], V, ...client.ListOption) iter.Seq2[K, Entry[O, D]] {
+func (*Index[K, O, D, V]) List(Reader[K, O, D], V, ...ReadOption) iter.Seq2[K, Entry[O, D]] {
 	return func(func(K, Entry[O, D]) bool) {}
 }
 

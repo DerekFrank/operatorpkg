@@ -164,11 +164,9 @@ func (notContribution) Update(f int, prev int) int { return f }
 // writeEntries writes the objects of entries a read returned, with or without an option, which are the store's, and
 // DeepCopies of them, which are the caller's.
 func writeEntries(ctx context.Context, kubeClient client.Writer, fleets *Fleets, idx *state.Index[string, *objects.Fleet, Fields, string]) {
-	plain, _ := fleets.Get("a")
-	_ = kubeClient.Patch(ctx, plain.Object, nil) // want `plain.Object is the informer cache's object, which a client write overwrites`
-	copied := plain.Object.DeepCopy()
+	shared, _ := fleets.Get("a")
+	copied := shared.Object.DeepCopy()
 	_ = kubeClient.Patch(ctx, copied, nil)
-	shared, _ := fleets.Get("a", client.UnsafeDisableDeepCopy)
 	_ = kubeClient.Patch(ctx, shared.Object, nil) // want `shared.Object is the informer cache's object, which a client write overwrites`
 	_ = kubeClient.Update(ctx, (shared.Object))   // want `shared.Object is the informer cache's object, which a client write overwrites`
 	_ = kubeClient.Create(ctx, shared.Object)     // want `shared.Object is the informer cache's object, which a client write overwrites`
@@ -180,13 +178,13 @@ func writeEntries(ctx context.Context, kubeClient client.Writer, fleets *Fleets,
 	_ = fleet.StatusConditions(true)
 	_ = fleet.DeepCopy().StatusConditions()
 	_ = copied.StatusConditions()
-	for _, e := range fleets.List(client.UnsafeDisableDeepCopy) {
+	for _, e := range fleets.List(state.WithoutHolds()) {
 		_ = kubeClient.Patch(ctx, e.Object, nil) // want `e.Object is the informer cache's object, which a client write overwrites`
 	}
 	for _, e := range fleets.List() {
 		_ = kubeClient.Patch(ctx, e.Object, nil) // want `e.Object is the informer cache's object, which a client write overwrites`
 	}
-	for _, e := range idx.List(fleets.Reader, "x", client.UnsafeDisableDeepCopy) {
+	for _, e := range idx.List(fleets.Reader, "x", state.WithoutHolds()) {
 		_ = e.Object.StatusConditions() // want `e.Object is the informer cache's object, which StatusConditions\(\) writes`
 	}
 	for _, e := range idx.List(fleets.Reader, "x") {
@@ -200,12 +198,4 @@ func fromParameter(ctx context.Context, kubeClient client.Writer, e FleetEntry, 
 	_ = kubeClient.Delete(ctx, e.Object) // want `e.Object is the informer cache's object, which a client write overwrites`
 	_ = kubeClient.Delete(ctx, e.Object.DeepCopy())
 	_ = kubeClient.Delete(ctx, entries[0].Object) // want `entries\[0\].Object is the informer cache's object, which a client write overwrites`
-}
-
-// listByField matches labels with a store's List.
-func listByField(fleets *Fleets, idx *state.Index[string, *objects.Fleet, Fields, string]) {
-	for range idx.List(fleets.Reader, "a", client.MatchingLabels{"x": "y"}) {
-	}
-	for range fleets.List(client.MatchingLabels{"a": "b"}, client.UnsafeDisableDeepCopy) {
-	}
 }

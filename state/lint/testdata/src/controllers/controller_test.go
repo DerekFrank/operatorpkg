@@ -46,7 +46,7 @@ func TestDerivesFromStores(t *testing.T) {
 func TestUnreported(t *testing.T) {
 	var fleets *Fleets
 	var kubeClient client.Writer
-	shared, _ := fleets.Get("a", client.UnsafeDisableDeepCopy)
+	shared, _ := fleets.Get("a")
 	_ = kubeClient.Delete(context.Background(), shared.Object)
 	_ = shared.Object.StatusConditions()
 	_ = Result{RequeueAfter: time.Second}

@@ -155,7 +155,7 @@ var _ = ginkgo.Describe("Hold", func() {
 		Expect(fields(s, "x")).To(cpuAndCount(2, 1))
 		Expect(fields(s, "y")).To(cpuAndCount(40, 2))
 		for k, want := range map[string]poolUsage{"x": {}, "y": {CPU: 38, Count: 1}} {
-			e, _ := s.Get(k, WithoutHolds)
+			e, _ := s.Get(k, WithoutHolds())
 			Expect(e.Derived.poolUsage).To(Equal(want), "%s without the hold on a set of keys", k)
 		}
 		// The NodeClaim launches counted at y alone: the field moves off x and onto y's real contribution at once.
@@ -165,9 +165,9 @@ var _ = ginkgo.Describe("Hold", func() {
 	})
 	ginkgo.It("should read the fields without what's held WithoutHolds, each held source by its real record", func() {
 		unheld := func(key string) poolUsage {
-			e, _ := s.Get(key, WithoutHolds)
+			e, _ := s.Get(key, WithoutHolds())
 			listed := map[string]poolUsage{}
-			for k, e := range s.List(WithoutHolds) {
+			for k, e := range s.List(WithoutHolds()) {
 				listed[k] = e.Derived.poolUsage
 			}
 			Expect(listed[key]).To(Equal(e.Derived.poolUsage), "List and Get disagree")
