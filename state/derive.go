@@ -19,7 +19,6 @@ package state
 import (
 	"fmt"
 	"reflect"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -80,6 +79,8 @@ type builtField[K1, K2 comparable, O2, D2, C any] struct {
 	set bool
 	// selected is the state of a DerivedField keyed by GenericSelectors, nil for one keyed by keys.
 	selected *selections[K1, K2]
+	// resolved is the buffer resolveAllLocked collects a selector's keys into, under to's lock.
+	resolved []K2
 	// covers is C's Covers.
 	covers func(real, held C) bool
 	// onExpire, if set, is called under to's lock for each hold that expires.
@@ -90,13 +91,6 @@ type builtField[K1, K2 comparable, O2, D2, C any] struct {
 	removed bool
 	// unheld is whether Holds.Remove ended its holds, after which it grants none, under to's lock.
 	unheld bool
-	// mayHold are the sources Reserve held for, stored under to's lock before the hold binds to the source's slot, so that
-	// a DerivedField that reads it without the lock skips no change of a source that holds. A hold that ends drops its
-	// source, as a Remove or a refused Reserve may not, until a DerivedField's commit finds it without one. mayHolds
-	// counts them, added to before a source is stored, so that a DerivedField that reads none skips the map: the common
-	// case, no holds.
-	mayHold  sync.Map // K1 -> struct{}
-	mayHolds atomic.Int64
 
 	swept       atomic.Bool
 	unsubscribe func()
@@ -270,6 +264,11 @@ func (d *builtField[K1, K2, O2, D2, C]) stop() {
 	d.stopped = true
 	if d.selected != nil {
 		d.to.removeListenerLocked(d)
+	}
+	// Only a hold in the store's expiry heap has a deadline to drop, so a store that expires none skips its sources: a
+	// Close costs O(holds), not O(sources), however many entries the DerivedField counts.
+	if len(d.to.expiry.heap) == 0 {
+		return
 	}
 	for _, s := range d.slots {
 		if s.held != nil {

@@ -32,6 +32,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	toolscache "k8s.io/client-go/tools/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/awslabs/operatorpkg/state/internal/objkey"
 )
 
 var _ = Describe("overlay", func() {
@@ -150,8 +152,8 @@ var _ = Describe("overlay", func() {
 		// deleted when it started.
 		a := versionOf("a", 10)
 		store := map[types.NamespacedName]client.Object{{Name: "a"}: a}
-		o.lookup = func(key types.NamespacedName) (client.Object, bool) {
-			obj, ok := store[key]
+		o.lookup = func(key objkey.Name) (client.Object, bool) {
+			obj, ok := store[key.NamespacedName]
 			return obj, ok
 		}
 		o.bury(a)
@@ -169,15 +171,15 @@ var _ = Describe("overlay", func() {
 		a := versionOf("a", 10)
 		b := &metav1.PartialObjectMetadata{ObjectMeta: metav1.ObjectMeta{Name: "a", UID: "b", ResourceVersion: "12"}}
 		store := map[types.NamespacedName]client.Object{{Name: "a"}: a}
-		o.lookup = func(key types.NamespacedName) (client.Object, bool) {
-			obj, ok := store[key]
+		o.lookup = func(key objkey.Name) (client.Object, bool) {
+			obj, ok := store[key.NamespacedName]
 			return obj, ok
 		}
 		o.remove(a)
 		o.record(b, nil, true)
 		o.remove(b)
 		Expect(o.hidden(a)).To(BeTrue(), "a is hidden while the informer still holds it")
-		_, ok := o.newestOf(types.NamespacedName{Name: "a"})
+		_, ok := o.newestOf(objkey.Of(types.NamespacedName{Name: "a"}))
 		Expect(ok).To(BeFalse(), "served an object the client deleted")
 		delete(store, types.NamespacedName{Name: "a"})
 		o.prune(types.NamespacedName{Name: "a"})

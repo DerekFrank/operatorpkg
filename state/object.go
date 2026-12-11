@@ -28,6 +28,7 @@ import (
 	"k8s.io/utils/clock"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/awslabs/operatorpkg/state/internal/objkey"
 	"github.com/awslabs/operatorpkg/state/overlay"
 )
 
@@ -200,6 +201,7 @@ func NewObjectStore[K comparable, S client.Object, D any](from *overlay.Source, 
 		n.swept.Store(true)
 		return s
 	}
+	n.keyed = objkey.SourceOf(from)
 	n.unsubscribe = from.Subscribe(n.apply)
 	if from.HasSynced() {
 		n.sweep()
@@ -230,7 +232,9 @@ type feed interface {
 type objects[K comparable, S client.Object, D any] struct {
 	core *core[K, S, D]
 	// from is the Source the store follows, or nil for a kind the client doesn't overlay.
-	from  *overlay.Source
+	from *overlay.Source
+	// keyed is from's reads by an objkey.Name, whose informer key apply builds once for its several reads of an object.
+	keyed objkey.Source
 	key   func(types.NamespacedName) K
 	in    func(S) bool
 	swept atomic.Bool
@@ -274,10 +278,11 @@ func (n *objects[K, S, D]) sweep() {
 // while what it reads isn't what it committed, so the last commit is from a read after every earlier one.
 func (n *objects[K, S, D]) apply(name types.NamespacedName) {
 	k := n.key(name)
-	obj, ok := n.read(name)
+	nk := objkey.Of(name)
+	obj, ok := n.read(nk)
 	for {
-		n.commit(name, k, obj, ok)
-		again, held := n.read(name)
+		n.commit(nk, k, obj, ok)
+		again, held := n.read(nk)
 		if held == ok && (!ok || any(again) == any(obj)) {
 			return
 		}
@@ -286,9 +291,9 @@ func (n *objects[K, S, D]) apply(name types.NamespacedName) {
 }
 
 // read returns the newest version of the object named name that the store holds, if from holds one it accepts.
-func (n *objects[K, S, D]) read(name types.NamespacedName) (S, bool) {
+func (n *objects[K, S, D]) read(name objkey.Name) (S, bool) {
 	var obj S
-	o, ok := n.from.Get(name)
+	o, ok := n.keyed.Get(name)
 	if ok {
 		obj, ok = o.(S)
 		ok = ok && n.in(obj)
@@ -301,7 +306,7 @@ func (n *objects[K, S, D]) read(name types.NamespacedName) (S, bool) {
 // version, such as the cache's copy of an overlay write. A removed object, and one another UID replaced, joins the
 // slot's gone set while from still holds its UID, so a stale read of it loses, and the next object under the name is a
 // new object, which ends the holds on the entry.
-func (n *objects[K, S, D]) commit(name types.NamespacedName, k K, obj S, ok bool) {
+func (n *objects[K, S, D]) commit(name objkey.Name, k K, obj S, ok bool) {
 	c := n.core
 	c.mu.Lock()
 	defer c.unlock()
@@ -328,7 +333,7 @@ func (n *objects[K, S, D]) commit(name types.NamespacedName, k K, obj S, ok bool
 }
 
 // serves returns whether from serves obj, by its UID, under name now, as an object the store accepts.
-func (n *objects[K, S, D]) serves(name types.NamespacedName, obj S) bool {
+func (n *objects[K, S, D]) serves(name objkey.Name, obj S) bool {
 	o, ok := n.read(name)
 	return ok && o.GetUID() == obj.GetUID()
 }
@@ -336,12 +341,12 @@ func (n *objects[K, S, D]) serves(name types.NamespacedName, obj S) bool {
 // buryLocked removes k's object, and records its UID as gone while from still holds it, so that a stale read of it is
 // dropped. Once from doesn't hold the UID no event of it can arrive, which is what pruneLocked drops a record on, so
 // recording one then would only be undone.
-func (n *objects[K, S, D]) buryLocked(name types.NamespacedName, k K, cur *slot[S, D]) {
+func (n *objects[K, S, D]) buryLocked(name objkey.Name, k K, cur *slot[S, D]) {
 	next := *cur
 	next.exists = false
 	var none S
 	next.entry.Object = none
-	if uid := cur.entry.Object.GetUID(); n.from.Holds(name, uid) {
+	if uid := cur.entry.Object.GetUID(); n.keyed.Holds(name, uid) {
 		next.gone = append(slices.Clip(cur.gone), uid)
 	}
 	n.core.storeLocked(k, cur, &next)
@@ -350,12 +355,12 @@ func (n *objects[K, S, D]) buryLocked(name types.NamespacedName, k K, cur *slot[
 
 // pruneLocked drops the UIDs gone under k that from no longer holds: from has dropped them, so no read can return them
 // again.
-func (n *objects[K, S, D]) pruneLocked(name types.NamespacedName, k K) {
+func (n *objects[K, S, D]) pruneLocked(name objkey.Name, k K) {
 	cur, ok := n.core.load(k)
 	if !ok || len(cur.gone) == 0 {
 		return
 	}
-	gone := slices.DeleteFunc(slices.Clone(cur.gone), func(uid types.UID) bool { return !n.from.Holds(name, uid) })
+	gone := slices.DeleteFunc(slices.Clone(cur.gone), func(uid types.UID) bool { return !n.keyed.Holds(name, uid) })
 	if len(gone) == len(cur.gone) {
 		return
 	}

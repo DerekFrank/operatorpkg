@@ -48,6 +48,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
+
+	"github.com/awslabs/operatorpkg/state/internal/objkey"
 )
 
 // Client is a cache-backed client whose reads of the configured kinds include the objects its own writes returned,
@@ -121,8 +123,8 @@ func (c *Client) Overlay(ctx context.Context, kinds ...client.Object) error {
 		if s, ok := informer.(interface{ GetStore() toolscache.Store }); ok {
 			store := s.GetStore()
 			ov.store = store
-			ov.lookup = func(key types.NamespacedName) (client.Object, bool) {
-				obj, exists, err := store.GetByKey(toolscache.NewObjectName(key.Namespace, key.Name).String())
+			ov.lookup = func(key objkey.Name) (client.Object, bool) {
+				obj, exists, err := store.GetByKey(key.Key)
 				if err != nil || !exists {
 					return nil, false
 				}
@@ -130,7 +132,7 @@ func (c *Client) Overlay(ctx context.Context, kinds ...client.Object) error {
 				return o, ok
 			}
 			ov.cached = func(key types.NamespacedName) bool {
-				_, ok := ov.cachedVisible(key)
+				_, ok := ov.cachedVisible(objkey.Of(key))
 				return ok
 			}
 		}
@@ -269,7 +271,7 @@ func (c *Client) Delete(ctx context.Context, obj client.Object, opts ...client.D
 	}
 	uid := obj.GetUID()
 	if o != nil && uid == "" {
-		if newest, ok := o.newestOf(client.ObjectKeyFromObject(obj)); ok {
+		if newest, ok := o.newestOf(objkey.Of(client.ObjectKeyFromObject(obj))); ok {
 			uid = newest.GetUID()
 		}
 	}
@@ -517,7 +519,9 @@ func (c *Client) Source(obj client.Object) (*Source, error) {
 // store's object, GetByKey, unless the client deleted it, or the client's own write when the overlay holds one newer
 // than it, or of an object the client created that the store doesn't hold yet. The object is the informer's or the
 // overlay's own, so it's read-only.
-func (s *Source) Get(key types.NamespacedName) (client.Object, bool) { return s.o.newestOf(key) }
+func (s *Source) Get(key types.NamespacedName) (client.Object, bool) {
+	return s.o.newestOf(objkey.Of(key))
+}
 
 // Keys returns, read when it's called, the keys the informer's store holds, ListKeys, then the keys of the writes the
 // overlay holds that the store doesn't, such as the objects the client created since. A key may be one Get finds
@@ -564,6 +568,17 @@ func (s *Source) HasSynced() bool { return s.o.informer.HasSynced() }
 // Holds returns whether the informer's store, read when it's called, GetByKey, still holds the object with the UID
 // under key, even one the client deleted: until it drops it, the informer can still deliver it.
 func (s *Source) Holds(key types.NamespacedName, uid types.UID) bool {
-	obj, ok := s.o.lookupCache(key)
+	return keyed{s}.Holds(objkey.Of(key), uid)
+}
+
+// keyed is a Source's reads by an objkey.Name, whose key a store's apply builds once for its several reads.
+type keyed struct{ s *Source }
+
+func init() { objkey.SourceOf = func(source any) objkey.Source { return keyed{source.(*Source)} } }
+
+func (k keyed) Get(key objkey.Name) (client.Object, bool) { return k.s.o.newestOf(key) }
+
+func (k keyed) Holds(key objkey.Name, uid types.UID) bool {
+	obj, ok := k.s.o.lookupCache(key)
 	return ok && obj.GetUID() == uid
 }

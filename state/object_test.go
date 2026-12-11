@@ -32,6 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/awslabs/operatorpkg/state/internal/objkey"
 	"github.com/awslabs/operatorpkg/state/overlay"
 	"github.com/awslabs/operatorpkg/state/statetest"
 )
@@ -48,7 +49,7 @@ func newObjectNodeClaims(from *statetest.Objects) *objectNodeClaims {
 func commitLate(nodeClaims *objectNodeClaims, stale *corev1.Node) {
 	n := nodeClaims.s.objects.(*objects[types.NamespacedName, *corev1.Node, struct{}])
 	name := client.ObjectKeyFromObject(stale)
-	n.commit(name, name, stale, true)
+	n.commit(objkey.Of(name), name, stale, true)
 	n.apply(name)
 }
 

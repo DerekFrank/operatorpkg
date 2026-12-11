@@ -21,6 +21,7 @@ import (
 	"reflect"
 	"slices"
 	"sync"
+	"unsafe"
 )
 
 // A field's slot is its index among the Derived fields of its type: what its version is kept at. Only a top-level field
@@ -150,7 +151,14 @@ type Field[D, F any] struct {
 	slot int
 	name string
 	ptr  func(*D) *F
+	// offset is the field's offset in a D, which ptr returns: a read through it (at) takes the Derived fields' address
+	// without calling ptr, which escape analysis can't see through, so that reading a field of an entry, as a Subset's
+	// VersionedOf does on every change, copies no entry to the heap.
+	offset uintptr
 }
+
+// at returns the field in d.
+func (f Field[D, F]) at(d *D) *F { return (*F)(unsafe.Add(unsafe.Pointer(d), f.offset)) }
 
 // FieldAt returns the Field of the field ptr picks out of a D, named name, at slot, which a commit compares with equal
 // to tell whether a write changed it, and so moves its version: equal is pure and cheap, and a false unequal costs only
@@ -173,8 +181,10 @@ func FieldAt[D, F any](slot int, name string, ptr func(*D) *F, equal func(a, b F
 	if slot >= len(t.changed) {
 		t.changed = append(t.changed, make([]any, slot+1-len(t.changed))...)
 	}
-	t.changed[slot] = func(a, b *D) bool { return !equal(*ptr(a), *ptr(b)) }
-	return Field[D, F]{slot: slot, name: name, ptr: ptr}
+	probe := t.probe.(*D)
+	f := Field[D, F]{slot: slot, name: name, ptr: ptr, offset: uintptr(unsafe.Pointer(ptr(probe))) - uintptr(unsafe.Pointer(probe))}
+	t.changed[slot] = func(a, b *D) bool { return !equal(*f.at(a), *f.at(b)) }
+	return f
 }
 
 // FieldHandle is a field's handle, a Field or a HoldableField, the generated one in its Fields: what DerivedFieldOf and
@@ -201,14 +211,14 @@ func (f Field[D, F]) Slot() int { return f.slot }
 func (f Field[D, F]) Name() string { return f.name }
 
 // Get returns the field's value in d.
-func (f Field[D, F]) Get(d *D) F { return *f.ptr(d) }
+func (f Field[D, F]) Get(d *D) F { return *f.at(d) }
 
 // Get returns the field f of e's Derived fields: Field.Get of an entry, a function since a method can't take Entry's O.
-func Get[O, D, F any](f Field[D, F], e Entry[O, D]) F { return *f.ptr(&e.Derived) }
+func Get[O, D, F any](f Field[D, F], e Entry[O, D]) F { return *f.at(&e.Derived) }
 
 // VersionedOf returns f in e with its version.
 func VersionedOf[O, D, F any](f Field[D, F], e Entry[O, D]) Versioned[F] {
-	return Versioned[F]{Version: e.versions.of(f.slot), Value: *f.ptr(&e.Derived)}
+	return Versioned[F]{Version: e.versions.of(f.slot), Value: *f.at(&e.Derived)}
 }
 
 // VersionOf returns the version of f in e: it moves on every commit that writes f to a value the equal its FieldAt

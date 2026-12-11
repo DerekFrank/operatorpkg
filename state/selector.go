@@ -366,8 +366,21 @@ func (d *builtField[K1, K2, O2, D2, C]) resolveAllLocked(sel GenericSelector[K2]
 			return keys
 		}
 	}
-	keys := slices.DeleteFunc(slices.Collect(sel.Resolve(d.lookup())), func(k K2) bool { return k == zero })
-	return sliceKeys(unique(keys))
+	// The keys collect into a buffer the DerivedField reuses, and the record holds a copy of their own length, rather
+	// than a slice grown key by key.
+	buf := d.resolved[:0]
+	for k := range sel.Resolve(d.lookup()) {
+		if k != zero {
+			buf = append(buf, k)
+		}
+	}
+	var keys []K2
+	if len(buf) > 0 {
+		keys = slices.Clone(unique(buf))
+	}
+	clear(buf)
+	d.resolved = buf[:0]
+	return sliceKeys(keys)
 }
 
 // unregisterLocked drops source's selector and its registrations.

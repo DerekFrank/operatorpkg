@@ -78,10 +78,6 @@ type Change[K comparable, O, D any] struct {
 	// touched is whether a sweep's touch made the change, which changes nothing, so that a DerivedField compares the
 	// entry with the one its record was computed from rather than skip it from the change alone.
 	touched bool
-	// oldSlot and newSlot are the slots the change replaced and stored, of an entry that existed before and after it, so
-	// that a DerivedField that skips the change moves what it compares with onto the slot stored, rather than keep the
-	// one replaced, and with it a version of the entry the store no longer holds.
-	oldSlot, newSlot *slot[O, D]
 }
 
 // slot is what a store keeps under a key: the entry, and whether it exists. A key's Derived can wait in a slot for the
@@ -99,7 +95,9 @@ type slot[O, D any] struct {
 
 // core is a store's state, shared by its Reader and its Store.
 type core[K comparable, O, D any] struct {
-	slots sync.Map // K -> *slot[O, D]
+	slots cmap[K, slot[O, D]] // written under mu, read without it
+	// none is the slot load returns for a key without one, which every caller only reads.
+	none slot[O, D]
 
 	mu sync.Mutex
 	// refs counts each key's contributions, holds among them, under mu.
@@ -107,6 +105,10 @@ type core[K comparable, O, D any] struct {
 	subscribers []*func(Change[K, O, D])
 	// pending are the changes made under mu, notified once it's released.
 	pending []Change[K, O, D]
+	// pendingBuf is the slice pending appends to, taken from pendingBufs, or nil for one allocated: the unlock clears
+	// it once notified and puts it back, so that a commit's changes reuse a slice an earlier commit notified from.
+	pendingBuf  *[]Change[K, O, D]
+	pendingBufs sync.Pool // of *[]Change[K, O, D]
 	// writing is one more than the index in pending of the change of the write whose Terms the selector DerivedFields
 	// re-resolve (touchedLocked), or 0: what they contribute to the written key in the same commit merges into it.
 	writing int
@@ -129,6 +131,9 @@ type core[K comparable, O, D any] struct {
 	// only the indexes some selector registers on, so that one that moves an entry under an index no selector reads, such
 	// as a pod binding to a Node, touches nothing.
 	watched map[any]int
+	// touched holds the Terms of each write being stored, under mu: a write nested in another's stores its own after
+	// the outer write's, and drops them once it's stored, so that a write's Terms take no allocation of their own.
+	touched []Term
 	// equal is whether Feed's object equals the one held, which Feed then doesn't set: WithEqual's, or
 	// reflect.DeepEqual.
 	equal func(a, b O) bool
@@ -233,11 +238,10 @@ func (r Reader[K, O, D]) Get(key K, opts ...client.GetOption) (Entry[O, D], bool
 
 // get returns key's entry as Get does, without copying it.
 func (r Reader[K, O, D]) get(key K) (Entry[O, D], bool) {
-	v, ok := r.s.slots.Load(key)
+	sl, ok := r.s.slots.Load(key)
 	if !ok {
 		return Entry[O, D]{}, false
 	}
-	sl := v.(*slot[O, D])
 	return sl.entry, sl.exists
 }
 
@@ -266,9 +270,8 @@ func (r Reader[K, O, D]) List(opts ...client.ListOption) iter.Seq2[K, Entry[O, D
 // list returns every entry that exists, as List does, without copying it.
 func (r Reader[K, O, D]) list() iter.Seq2[K, Entry[O, D]] {
 	return func(yield func(K, Entry[O, D]) bool) {
-		r.s.slots.Range(func(k, v any) bool {
-			sl := v.(*slot[O, D])
-			return !sl.exists || yield(k.(K), sl.entry)
+		r.s.slots.Range(func(k K, sl *slot[O, D]) bool {
+			return !sl.exists || yield(k, sl.entry)
 		})
 	}
 }
@@ -337,8 +340,7 @@ func (c *core[K, O, D]) touch(key K) {
 	}
 	next := *cur
 	c.slots.Store(key, &next)
-	c.pending = append(c.pending, Change[K, O, D]{Key: key, Old: cur.entry, New: next.entry, Existed: true, Exists: true, touched: true,
-		oldSlot: cur, newSlot: &next})
+	c.appendChangeLocked(Change[K, O, D]{Key: key, Old: cur.entry, New: next.entry, Existed: true, Exists: true, touched: true})
 	c.unlock()
 }
 
@@ -386,21 +388,22 @@ func (s *Store[K, O, D]) Feed(key K, obj O) {
 // unlock releases the lock, notifies the changes made under it, and then arms the expiry timer if a write under it
 // moved the timer's deadline, so that nothing calls the clock under the lock.
 func (c *core[K, O, D]) unlock() {
-	changed, subscribers, arm := c.pending, c.subscribers, c.expiry.rearm
-	c.pending, c.expiry.rearm = nil, false
+	changed, buf, subscribers, arm := c.pending, c.pendingBuf, c.subscribers, c.expiry.rearm
+	c.pending, c.pendingBuf, c.expiry.rearm = nil, nil, false
 	c.mu.Unlock()
 	notify(subscribers, changed)
+	c.keepPending(changed, buf)
 	if arm {
 		c.arm()
 	}
 }
 
 func (c *core[K, O, D]) load(key K) (*slot[O, D], bool) {
-	v, ok := c.slots.Load(key)
+	sl, ok := c.slots.Load(key)
 	if !ok {
-		return &slot[O, D]{}, false
+		return &c.none, false
 	}
-	return v.(*slot[O, D]), true
+	return sl, true
 }
 
 // derivedLocked updates key's Derived field f in the copy of its slot it stores, and adds refs to the key's
@@ -450,7 +453,11 @@ func (c *core[K, O, D]) objectLocked(key K, obj O, ok bool) {
 func (c *core[K, O, D]) storeLocked(key K, cur, next *slot[O, D]) {
 	var touched []Term
 	if cur.exists || next.exists {
-		touched = c.indexLocked(key, cur, next)
+		// The Terms go on c.touched, past those of the writes this one is nested in, which it leaves as they were.
+		base := len(c.touched)
+		c.indexLocked(key, cur, next)
+		touched = c.touched[base:len(c.touched):len(c.touched)]
+		defer func() { clear(c.touched[base:]); c.touched = c.touched[:base] }()
 	}
 	// The selector DerivedFields re-resolve the sources on the Terms the write touched once it's stored, in the same
 	// commit, so that what they contribute to key lands on the slot stored, and is notified after the write: a write
@@ -465,10 +472,10 @@ func (c *core[K, O, D]) storeLocked(key K, cur, next *slot[O, D]) {
 	}
 	change := Change[K, O, D]{Key: key, Existed: cur.exists, Exists: next.exists}
 	if cur.exists {
-		change.Old, change.oldSlot = cur.entry, cur
+		change.Old = cur.entry
 	}
 	if next.exists {
-		change.New, change.newSlot = next.entry, next
+		change.New = next.entry
 	}
 	written := c.appendPendingLocked(change)
 	outer := c.writing
@@ -489,7 +496,7 @@ func (c *core[K, O, D]) appendPendingLocked(change Change[K, O, D]) int {
 		if prev.Key != change.Key || !prev.Exists || !change.Existed || !change.Exists {
 			return false
 		}
-		prev.New, prev.newSlot = change.New, change.newSlot
+		prev.New = change.New
 		return true
 	}
 	// The written key's change takes change only while it's the key's newest: the changes after it are the commit's
@@ -500,8 +507,35 @@ func (c *core[K, O, D]) appendPendingLocked(change Change[K, O, D]) int {
 	if n := len(c.pending); n > 0 && merges(n-1) {
 		return n - 1
 	}
-	c.pending = append(c.pending, change)
+	c.appendChangeLocked(change)
 	return len(c.pending) - 1
+}
+
+// pendingBufMax is the largest slice of changes an unlock keeps for the next commit: a sweep's commit of many is dropped.
+const pendingBufMax = 64
+
+// appendChangeLocked appends change to pending, starting it on a slice an earlier commit notified from if one is kept.
+func (c *core[K, O, D]) appendChangeLocked(change Change[K, O, D]) {
+	if c.pending == nil {
+		if buf, ok := c.pendingBufs.Get().(*[]Change[K, O, D]); ok {
+			c.pendingBuf, c.pending = buf, (*buf)[:0]
+		}
+	}
+	c.pending = append(c.pending, change)
+}
+
+// keepPending clears changed, the slice an unlock notified, and keeps it in pendingBufs for a later commit, in buf, the
+// pointer it was taken in, or a new one.
+func (c *core[K, O, D]) keepPending(changed []Change[K, O, D], buf *[]Change[K, O, D]) {
+	if cap(changed) == 0 || cap(changed) > pendingBufMax {
+		return
+	}
+	clear(changed)
+	if buf == nil {
+		buf = new([]Change[K, O, D])
+	}
+	*buf = changed[:0]
+	c.pendingBufs.Put(buf)
 }
 
 // touchedLocked tells each selector DerivedField onto the store of the Terms a write of key touched.

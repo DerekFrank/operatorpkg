@@ -21,7 +21,6 @@ import (
 	"iter"
 	"reflect"
 	"slices"
-	"sync"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -52,7 +51,7 @@ type indexState[K comparable, O, D any, V comparable] struct {
 	of map[K][]V
 	// keys are each value's keys, an *indexKeys replaced, never changed, on each change, so that List reads without a
 	// lock.
-	keys sync.Map // V -> *indexKeys[K]
+	keys cmap[V, indexKeys[K]]
 	// seq orders the keys a value's persistent Map holds by when they were added, under the store's lock.
 	seq uint64
 	// cmp orders each value's keys, for an index from OrderedIndexOn, and is nil for one whose keys are unordered.
@@ -148,8 +147,7 @@ func (x *indexState[K, O, D, V]) descriptor() any { return x.index }
 func (x *Index[K, O, D, V]) List(store Reader[K, O, D], v V, opts ...client.ListOption) iter.Seq2[K, Entry[O, D]] {
 	o := listOptionsOf[O](opts)
 	r := Reader[K, O, D]{store.s}
-	keys, _ := x.in(store.s).keys.Load(v)
-	ks, _ := keys.(*indexKeys[K])
+	ks, _ := x.in(store.s).keys.Load(v)
 	return func(yield func(K, Entry[O, D]) bool) {
 		for k := range ks.list() {
 			e, ok := r.get(k)
@@ -217,35 +215,32 @@ func (o listOptions) matches(obj any) bool {
 
 // lookup returns v's keys.
 func (x *indexState[K, O, D, V]) lookup(v V) keySet[K] {
-	keys, _ := x.keys.Load(v)
-	if ks, ok := keys.(*indexKeys[K]); ok {
+	if ks, ok := x.keys.Load(v); ok {
 		return ks.set
 	}
 	return keySet[K]{}
 }
 
-// indexLocked moves key in each index to the values of next, the slot about to be stored under it from cur, and returns
-// the Terms the move touched, for the store's selector DerivedFields: none while it has none, and none of an index none
-// of them registers on.
-func (c *core[K, O, D]) indexLocked(key K, cur, next *slot[O, D]) []Term {
+// indexLocked moves key in each index to the values of next, the slot about to be stored under it from cur, and
+// appends to c.touched the Terms the move touched, for the store's selector DerivedFields: none while it has none, and
+// none of an index none of them registers on.
+func (c *core[K, O, D]) indexLocked(key K, cur, next *slot[O, D]) {
 	if len(c.listeners) == 0 || len(c.watched) == 0 {
 		for _, x := range c.indexes {
 			x.updateLocked(key, next, nil)
 		}
-		return nil
+		return
 	}
-	var touched []Term
 	if cur.exists != next.exists && c.watched[c] > 0 {
-		touched = append(touched, Term{Index: c, Value: key})
+		c.touched = append(c.touched, Term{Index: c, Value: key})
 	}
 	for _, x := range c.indexes {
 		if c.watched[x.descriptor()] > 0 {
-			x.updateLocked(key, next, &touched)
+			x.updateLocked(key, next, &c.touched)
 		} else {
 			x.updateLocked(key, next, nil)
 		}
 	}
-	return touched
 }
 
 // updateLocked moves key from the values it's indexed under to next's: none if next's entry doesn't exist.
@@ -270,7 +265,9 @@ func (x *indexState[K, O, D, V]) updateLocked(key K, next *slot[O, D], touched *
 	if slices.Equal(prev, values) {
 		return
 	}
-	removed, added := diff(prev, values)
+	// An entry moves few values, such as a pod's Node and namespace, so the diff fills buffers on the stack.
+	var removedBuf, addedBuf [4]V
+	removed, added := diffInto(prev, values, removedBuf[:0], addedBuf[:0])
 	for _, v := range removed {
 		x.removeLocked(v, key)
 	}
@@ -348,7 +345,10 @@ func unique[V comparable](values []V) []V {
 }
 
 // diff returns the values of prev not in next, and those of next not in prev, each unique.
-func diff[V comparable](prev, next []V) (removed, added []V) {
+func diff[V comparable](prev, next []V) (removed, added []V) { return diffInto(prev, next, nil, nil) }
+
+// diffInto is diff appending to removed and added.
+func diffInto[V comparable](prev, next, removed, added []V) ([]V, []V) {
 	if len(prev) <= linearMax && len(next) <= linearMax {
 		for _, v := range prev {
 			if !slices.Contains(next, v) {
