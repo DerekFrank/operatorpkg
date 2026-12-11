@@ -22,21 +22,21 @@ type Store = state.Store[string, *corev1.Node, NodeDerived]
 // Fields are NodeDerived's fields, by slot, in declaration order: a state.HoldableField for one
 // marked +state:holds, which holds are made on, and a state.Field for any other.
 var Fields = struct {
-	Linked   state.Field[NodeDerived, Linked]
-	Pods     state.Field[NodeDerived, int]
-	Deleting state.Field[NodeDerived, bool]
-	Capacity state.Field[NodeDerived, corev1.ResourceList]
-	Usage    state.Field[NodeDerived, *Usage]
-	Requests state.Field[NodeDerived, map[string]int]
+	Linked   state.Field[string, *corev1.Node, NodeDerived, Linked]
+	Pods     state.Field[string, *corev1.Node, NodeDerived, int]
+	Deleting state.Field[string, *corev1.Node, NodeDerived, bool]
+	Capacity state.Field[string, *corev1.Node, NodeDerived, corev1.ResourceList]
+	Usage    state.Field[string, *corev1.Node, NodeDerived, *Usage]
+	Requests state.Field[string, *corev1.Node, NodeDerived, map[string]int]
 }{
-	Linked:   state.FieldAt(0, "single.NodeDerived.Linked", func(d *NodeDerived) *Linked { return &d.Linked }, func(a, b Linked) bool { return a == b }),
-	Pods:     state.FieldAt(1, "single.NodeDerived.Pods", func(d *NodeDerived) *int { return &d.Pods }, func(a, b int) bool { return a == b }),
-	Deleting: state.FieldAt(2, "single.NodeDerived.Deleting", func(d *NodeDerived) *bool { return &d.Deleting }, func(a, b bool) bool { return a == b }),
-	Capacity: state.FieldAt(3, "single.NodeDerived.Capacity", func(d *NodeDerived) *corev1.ResourceList { return &d.Capacity }, func(a, b corev1.ResourceList) bool {
+	Linked:   state.FieldAt[string, *corev1.Node](0, "single.NodeDerived.Linked", func(d *NodeDerived) *Linked { return &d.Linked }, func(a, b Linked) bool { return a == b }),
+	Pods:     state.FieldAt[string, *corev1.Node](1, "single.NodeDerived.Pods", func(d *NodeDerived) *int { return &d.Pods }, func(a, b int) bool { return a == b }),
+	Deleting: state.FieldAt[string, *corev1.Node](2, "single.NodeDerived.Deleting", func(d *NodeDerived) *bool { return &d.Deleting }, func(a, b bool) bool { return a == b }),
+	Capacity: state.FieldAt[string, *corev1.Node](3, "single.NodeDerived.Capacity", func(d *NodeDerived) *corev1.ResourceList { return &d.Capacity }, func(a, b corev1.ResourceList) bool {
 		return maps.EqualFunc(a, b, func(x, y resource.Quantity) bool { return x.Cmp(y) == 0 })
 	}),
-	Usage:    state.FieldAt(4, "single.NodeDerived.Usage", func(d *NodeDerived) **Usage { return &d.Usage }, func(a, b *Usage) bool { return a == b }),
-	Requests: state.FieldAt(5, "single.NodeDerived.Requests", func(d *NodeDerived) *map[string]int { return &d.Requests }, func(a, b map[string]int) bool { return maps.Equal(a, b) }),
+	Usage:    state.FieldAt[string, *corev1.Node](4, "single.NodeDerived.Usage", func(d *NodeDerived) **Usage { return &d.Usage }, func(a, b *Usage) bool { return a == b }),
+	Requests: state.FieldAt[string, *corev1.Node](5, "single.NodeDerived.Requests", func(d *NodeDerived) *map[string]int { return &d.Requests }, func(a, b map[string]int) bool { return maps.Equal(a, b) }),
 }
 
 // Equal reports whether a and b are equal, field by field.

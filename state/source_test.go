@@ -117,7 +117,7 @@ var _ = ginkgo.Describe("Store Source", func() {
 			return lo.Ternary(e.Object.Pods > 0, key, "")
 		},
 			func(_ string, e Entry[usage, struct{}]) Value[int] { return Value[int]{V: e.Object.Pods} },
-			FieldAt(0, "podCount.Pods", func(f *podCount) *int { return &f.Pods }, func(a, b int) bool { return a == b }))))
+			FieldAt[string, string](0, "podCount.Pods", func(f *podCount) *int { return &f.Pods }, func(a, b int) bool { return a == b }))))
 		queue := newQueue()
 		Expect(pods.Source(nil).Start(ctx, queue)).To(Succeed())
 		set(nodes, "a", usage{Pods: 1, CPU: 1})

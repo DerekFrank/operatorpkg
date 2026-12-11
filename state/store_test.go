@@ -54,14 +54,14 @@ func (b backoff) Covers(backoff) bool             { return false }
 // poolHandles are poolFields' handles, by slot in declaration order, as state-gen generates them: each field compared
 // with its equal, so a write that leaves it equal moves no version.
 var poolHandles = struct {
-	Usage    Field[poolFields, poolUsage]
-	Reserved Field[poolFields, int]
-	Claims   Field[poolFields, int]
+	Usage    Field[string, string, poolFields, poolUsage]
+	Reserved Field[string, string, poolFields, int]
+	Claims   Field[string, string, poolFields, int]
 	Backoff  HoldableField[string, string, string, poolFields, backoff]
 }{
-	Usage:    FieldAt(0, "poolFields.poolUsage", func(f *poolFields) *poolUsage { return &f.poolUsage }, func(a, b poolUsage) bool { return a == b }),
-	Reserved: FieldAt(1, "poolFields.Reserved", func(f *poolFields) *int { return &f.Reserved }, func(a, b int) bool { return a == b }),
-	Claims:   FieldAt(2, "poolFields.Claims", func(f *poolFields) *int { return &f.Claims }, func(a, b int) bool { return a == b }),
+	Usage:    FieldAt[string, string](0, "poolFields.poolUsage", func(f *poolFields) *poolUsage { return &f.poolUsage }, func(a, b poolUsage) bool { return a == b }),
+	Reserved: FieldAt[string, string](1, "poolFields.Reserved", func(f *poolFields) *int { return &f.Reserved }, func(a, b int) bool { return a == b }),
+	Claims:   FieldAt[string, string](2, "poolFields.Claims", func(f *poolFields) *int { return &f.Claims }, func(a, b int) bool { return a == b }),
 	Backoff:  HoldableFieldAt[string, string, string](3, "poolFields.Backoff", func(f *poolFields) *backoff { return &f.Backoff }),
 }
 
@@ -93,6 +93,12 @@ func (u usage) Equal(o usage) bool { return u == o }
 // usageField is the field of a NodePool's fields its NodeClaims' usage contributes to.
 // usageField is the handle of each NodePool's usage.
 var usageField = poolHandles.Usage
+
+// usageOn is usageField of a store of Node objects keyed by K: a Field names its store's key and object, so each kind
+// of store whose Derived fields are a poolFields has its own handle on them.
+func usageOn[K comparable]() Field[K, *corev1.Node, poolFields, poolUsage] {
+	return FieldAt[K, *corev1.Node](0, "poolFields.poolUsage", func(f *poolFields) *poolUsage { return &f.poolUsage }, func(a, b poolUsage) bool { return a == b })
+}
 
 type (
 	nodeClaimEntry = Entry[*corev1.Node, struct{}]
@@ -179,7 +185,7 @@ func (poolCPU) Covers(poolCPU) bool { return false }
 
 func (c poolCPU) Equal(o poolCPU) bool { return c == o }
 
-var cpuField = FieldAt(0, "clusterFields.CPU", func(f *clusterFields) *int64 { return &f.CPU }, func(a, b int64) bool { return a == b })
+var cpuField = FieldAt[string, string](0, "clusterFields.CPU", func(f *clusterFields) *int64 { return &f.CPU }, func(a, b int64) bool { return a == b })
 
 // counted counts its Update calls, those on the zero counted that remove a source apart, to check how a DerivedField
 // dispatches.
@@ -193,7 +199,7 @@ type dispatches struct{ Updates, Removes, CPU int64 }
 // dispatchFields holds the dispatches a DerivedField counts, the one field its counted contributions write.
 type dispatchFields struct{ dispatches }
 
-var dispatchesField = FieldAt(0, "dispatchFields.dispatches", func(f *dispatchFields) *dispatches { return &f.dispatches },
+var dispatchesField = FieldAt[string, string](0, "dispatchFields.dispatches", func(f *dispatchFields) *dispatches { return &f.dispatches },
 	func(a, b dispatches) bool { return a == b })
 
 func (c counted) Update(f dispatches, prev counted) dispatches {
@@ -220,7 +226,7 @@ var _ = ginkgo.Describe("Join", func() {
 			return e.Object.OwnerReferences[0].Name
 		}, func(name string, _ Entry[*corev1.Node, struct{}]) Value[string] {
 			return Value[string]{V: name}
-		}, linkedField)))
+		}, FieldAt[string, *corev1.Node](0, "linked.Node", func(f *linked) *string { return &f.Node }, func(a, b string) bool { return a == b }))))
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node-a", UID: "node-a", ResourceVersion: "3"}}
 		put(nodes, node)
@@ -238,7 +244,7 @@ var _ = ginkgo.Describe("Join", func() {
 type linked struct{ Node string }
 
 // linkedField is the field a Node contributes its name to.
-var linkedField = FieldAt(0, "linked.Node", func(f *linked) *string { return &f.Node }, func(a, b string) bool { return a == b })
+var linkedField = FieldAt[string, string](0, "linked.Node", func(f *linked) *string { return &f.Node }, func(a, b string) bool { return a == b })
 
 var _ = ginkgo.Describe("Store", func() {
 	ginkgo.It("should drop a key once nothing contributes", func() {

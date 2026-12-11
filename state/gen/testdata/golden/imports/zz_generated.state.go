@@ -23,13 +23,13 @@ type Store = st.Store[string, *v1.Node, Derived]
 // Fields are Derived's fields, by slot, in declaration order: a state.HoldableField for one
 // marked +state:holds, which holds are made on, and a state.Field for any other.
 var Fields = struct {
-	Capacity st.Field[Derived, v1.ResourceList]
-	Taints   st.Field[Derived, []v1.Taint]
+	Capacity st.Field[string, *v1.Node, Derived, v1.ResourceList]
+	Taints   st.Field[string, *v1.Node, Derived, []v1.Taint]
 }{
-	Capacity: st.FieldAt(0, "imports.Derived.Capacity", func(d *Derived) *v1.ResourceList { return &d.Capacity }, func(a, b v1.ResourceList) bool {
+	Capacity: st.FieldAt[string, *v1.Node](0, "imports.Derived.Capacity", func(d *Derived) *v1.ResourceList { return &d.Capacity }, func(a, b v1.ResourceList) bool {
 		return maps2.EqualFunc(a, b, func(x, y resource2.Quantity) bool { return x.Cmp(y) == 0 })
 	}),
-	Taints: st.FieldAt(1, "imports.Derived.Taints", func(d *Derived) *[]v1.Taint { return &d.Taints }, func(a, b []v1.Taint) bool { return slices.Equal(a, b) }),
+	Taints: st.FieldAt[string, *v1.Node](1, "imports.Derived.Taints", func(d *Derived) *[]v1.Taint { return &d.Taints }, func(a, b []v1.Taint) bool { return slices.Equal(a, b) }),
 }
 
 // Equal reports whether a and b are equal, field by field.

@@ -21,7 +21,7 @@ func TestHolds(t *testing.T) {
 	if Fields.Nominations.Holds(store) == nil || Fields.Usage.Holds(store) == nil {
 		t.Fatal("no holds")
 	}
-	var _ state.Field[NodeClaimDerived, bool] = Fields.Deleting
+	var _ state.Field[string, *corev1.Node, NodeClaimDerived, bool] = Fields.Deleting
 	if got := state.VersionOf(state.NewEntry(&corev1.Node{}, NodeClaimDerived{}, 0, 0, 0, 7), Fields.Usage.Field); got != 7 {
 		t.Errorf("got Usage's version %d, want it at slot 3", got)
 	}

@@ -55,20 +55,26 @@ const (
 //
 // The gate opens once, and stays open: a store or hook joining after it's open doesn't hold it.
 //
+// The gate also records each store that joins it: RegisterHydrators adds each object store among them to the manager,
+// and Close closes them all, so a consumer keeps no list of its stores.
+//
 //	g := state.NewGate()
 //	pods := state.NewObjectStore[types.NamespacedName, *corev1.Pod, PodFields](podSource, g)
 //	nodes := state.NewObjectStore[string, *corev1.Node, NodeFields](nodeSource, g,
 //		state.WithDerived(nodeUsage))
 //	// The PVC driver feed fills a NewStore of each PVC's driver, which joins the gate through its first List.
 //	g.Await("PVC drivers", pvcFeed.Pending)
-//	_ = m.Add(pods)
-//	_ = m.Add(nodes)
-//	_ = g.RegisterHydrators(ctx, m, pvcFeed)
+//	_ = g.RegisterHydrators(ctx, m, pvcFeed) // adds pods and nodes to m
 //	_ = g.Register(ctx, m, controllers...)
+//	defer g.Close()
 type Gate struct {
 	mu sync.Mutex
 	// checks are what the gate waits on, in the order they joined, under mu.
 	checks []gateCheck
+	// stores are the stores that joined, in the order they joined, under mu, and added how many of them
+	// RegisterHydrators has added to a manager.
+	stores []joinedStore
+	added  int
 	// done closes once the gate opens.
 	done chan struct{}
 	open sync.Once
@@ -86,6 +92,13 @@ type gateCheck struct {
 	store bool
 	// pending returns what the check still waits on, or "" once it's hydrated.
 	pending func() string
+}
+
+// joinedStore is a store that joined the gate.
+type joinedStore struct {
+	close func()
+	// runnable is an object store, which follows its source once a manager starts it, or nil for a store from NewStore.
+	runnable manager.Runnable
 }
 
 // NewGate returns a gate that waits on nothing yet: build the stores WithGate, and add hooks with Await.
@@ -125,14 +138,29 @@ func (g *Gate) Await(name string, pending func() string) {
 	g.join(gateCheck{name: name, pending: pending})
 }
 
-// joinStore makes g wait until synced returns true, for a store named name.
-func (g *Gate) joinStore(name string, synced func() bool) {
+// joinStore makes g wait until synced returns true, for a store named name, and records the store, its close and its
+// runnable, if it's an object store.
+func (g *Gate) joinStore(name string, synced func() bool, store joinedStore) {
 	g.join(gateCheck{name: name, store: true, pending: func() string {
 		if synced() {
 			return ""
 		}
 		return name
 	}})
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.stores = append(g.stores, store)
+}
+
+// Close closes every store that joined the gate, as Store.Close does: each stops following its source and everything
+// it follows, and keeps its entries. It's idempotent.
+func (g *Gate) Close() {
+	g.mu.Lock()
+	stores := g.stores
+	g.mu.Unlock()
+	for _, s := range stores {
+		s.close()
+	}
 }
 
 func (g *Gate) join(c gateCheck) {
@@ -216,11 +244,24 @@ func (g *Gate) Register(ctx context.Context, m manager.Manager, controllers ...c
 	return register(ctx, gatedManager{Manager: m, done: g.done}, controllers)
 }
 
-// RegisterHydrators registers hydrators with m: what fills the state from outside the stores' sources, such as a feed
-// into a NewStore store, whose hooks the gate waits on. A hydrator isn't held by the gate, which it would hold in turn,
-// and waits only on the stores it reads, through its sources; it loses its warmup, as Register's controllers do, since
-// its sources are stores too.
+// RegisterHydrators adds each object store that joined the gate to m, as a runnable that applies what its source holds
+// once m's caches sync, each once however many times it's called, and registers hydrators with m: what fills the state
+// from outside the stores' sources, such as a feed into a NewStore store, whose hooks the gate waits on. Neither is
+// held by the gate, which it would hold in turn; a hydrator waits only on the stores it reads, through its sources, and
+// loses its warmup, as Register's controllers do, since its sources are stores too.
 func (g *Gate) RegisterHydrators(ctx context.Context, m manager.Manager, hydrators ...controller.Controller) error {
+	g.mu.Lock()
+	stores := g.stores[g.added:]
+	g.added = len(g.stores)
+	g.mu.Unlock()
+	for _, s := range stores {
+		if s.runnable == nil {
+			continue
+		}
+		if err := m.Add(s.runnable); err != nil {
+			return fmt.Errorf("adding a store, %w", err)
+		}
+	}
 	return register(ctx, gatedManager{Manager: m, done: opened}, hydrators)
 }
 
@@ -338,7 +379,11 @@ func joinGate[K comparable, O, D any](s *Store[K, O, D], explicit *Gate, name st
 	if name == "" {
 		name = storeName[K, O, D]()
 	}
-	g.joinStore(name, s.Synced)
+	store := joinedStore{close: s.Close}
+	if c.objects != nil {
+		store.runnable = s
+	}
+	g.joinStore(name, s.Synced, store)
 }
 
 // storeName names a store of K, O and D for the gate's log: its object's type, without a pointer, or, for a store of

@@ -38,11 +38,11 @@ type nodePods struct {
 }
 
 var nodePodsFields = struct {
-	Pods    Field[nodePods, int]
-	Pending Field[nodePods, int]
+	Pods    Field[string, *corev1.Node, nodePods, int]
+	Pending Field[string, *corev1.Node, nodePods, int]
 }{
-	Pods:    FieldAt(0, "nodePods.Pods", func(f *nodePods) *int { return &f.Pods }, func(a, b int) bool { return a == b }),
-	Pending: FieldAt(1, "nodePods.Pending", func(f *nodePods) *int { return &f.Pending }, func(a, b int) bool { return a == b }),
+	Pods:    FieldAt[string, *corev1.Node](0, "nodePods.Pods", func(f *nodePods) *int { return &f.Pods }, func(a, b int) bool { return a == b }),
+	Pending: FieldAt[string, *corev1.Node](1, "nodePods.Pending", func(f *nodePods) *int { return &f.Pending }, func(a, b int) bool { return a == b }),
 }
 
 // boundPod returns a pod in the default namespace bound to node, pending unless running.

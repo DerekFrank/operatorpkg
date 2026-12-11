@@ -39,7 +39,7 @@ type nestedFields struct {
 }
 
 // versionOf returns the version of f in key's entry of s.
-func versionOf[F any](s *pools, key string, f Field[poolFields, F]) uint64 {
+func versionOf[F any](s *pools, key string, f Field[string, string, poolFields, F]) uint64 {
 	e, _ := s.Get(key)
 	return VersionOf(e, f)
 }
@@ -124,30 +124,32 @@ var _ = ginkgo.Describe("Field versions", func() {
 		put(nodeClaims, nodeClaim("a", "x", 1, "1"))
 		same := func(a, b poolUsage) bool { return a == b }
 		ptr := func(f *poolFields) *poolUsage { return &f.poolUsage }
-		usage := FieldAt(usageVersion.slot, "poolUsage", ptr, same)
+		usage := FieldAt[string, string](usageVersion.slot, "poolUsage", ptr, same)
 		Expect(usage.name).To(Equal("poolUsage"))
 		e, _ := s.Get("x")
 		Expect(*usage.at(&e.Derived)).To(Equal(poolUsage{CPU: 1, Count: 1}))
 		Expect(VersionOf(e, usage)).To(Equal(VersionOf(e, usageVersion)))
-		Expect(func() { FieldAt(usageVersion.slot+1, "poolUsage", ptr, same) }).To(Panic(), "a field at another slot")
+		Expect(func() { FieldAt[string, string](usageVersion.slot+1, "poolUsage", ptr, same) }).To(Panic(), "a field at another slot")
 		Expect(func() {
-			FieldAt(usageVersion.slot, "Reserved", func(f *poolFields) *int { return &f.Reserved }, func(a, b int) bool { return a == b })
+			FieldAt[string, string](usageVersion.slot, "Reserved", func(f *poolFields) *int { return &f.Reserved }, func(a, b int) bool { return a == b })
 		}).To(Panic(), "a slot of another field")
 	})
 	ginkgo.It("should panic on a field that isn't a top-level field of its Derived", func() {
 		same := func(a, b int) bool { return a == b }
-		Expect(func() { FieldAt(4, "poolFields.Count", func(f *poolFields) *int { return &f.Count }, same) }).
+		Expect(func() {
+			FieldAt[string, string](4, "poolFields.Count", func(f *poolFields) *int { return &f.Count }, same)
+		}).
 			To(PanicWith(ContainSubstring("isn't one of its top-level fields")), "a promoted field")
 		Expect(func() {
-			FieldAt(4, "poolFields", func(f *poolFields) *poolFields { return f }, func(a, b poolFields) bool { return a == b })
+			FieldAt[string, string](4, "poolFields", func(f *poolFields) *poolFields { return f }, func(a, b poolFields) bool { return a == b })
 		}).To(PanicWith(ContainSubstring("isn't one of its top-level fields")), "the whole Derived of a struct")
 		Expect(func() {
-			FieldAt(0, "nested.CPU", func(f *nestedFields) *int64 { return &f.Usage.CPU }, func(a, b int64) bool { return a == b })
+			FieldAt[string, string](0, "nested.CPU", func(f *nestedFields) *int64 { return &f.Usage.CPU }, func(a, b int64) bool { return a == b })
 		}).To(PanicWith(ContainSubstring("isn't one of its top-level fields")), "a field nested in a struct field")
-		Expect(func() { FieldAt(0, "int", func(f *int) *int { return f }, same) }).NotTo(Panic(), "the whole Derived of a type that isn't a struct")
+		Expect(func() { FieldAt[string, string](0, "int", func(f *int) *int { return f }, same) }).NotTo(Panic(), "the whole Derived of a type that isn't a struct")
 	})
 	ginkgo.It("should compare a field with the equal FieldAt gives it", func() {
-		parity := FieldAt(0, "nested.Parity", func(f *nestedFields) *int { return &f.Parity }, func(a, b int) bool { return a%2 == b%2 })
+		parity := FieldAt[string, string](0, "nested.Parity", func(f *nestedFields) *int { return &f.Parity }, func(a, b int) bool { return a%2 == b%2 })
 		f := newRegisteredField(parity)
 		Expect(f.slot).To(Equal(parity.slot))
 		Expect(f.changed(&nestedFields{Parity: 1}, &nestedFields{Parity: 3})).To(BeFalse(), "equal by the FieldAt's equal")
@@ -156,7 +158,7 @@ var _ = ginkgo.Describe("Field versions", func() {
 	ginkgo.It("should panic on a DerivedField of the zero Field", func() {
 		Expect(func() {
 			DerivedFieldOf[string, string](NewStore[string, int, struct{}]().Reader, func(k string, _ Entry[int, struct{}]) string { return k },
-				func(string, Entry[int, struct{}]) Sum[int] { return Sum[int]{N: 1} }, Field[poolFields, int]{})
+				func(string, Entry[int, struct{}]) Sum[int] { return Sum[int]{N: 1} }, Field[string, string, poolFields, int]{})
 		}).To(PanicWith(ContainSubstring("the zero Field")))
 	})
 })

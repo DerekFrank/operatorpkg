@@ -281,7 +281,7 @@ var _ = ginkgo.Describe("ObjectStore", func() {
 		nodeClaims := newNodeClaims()
 		byName := objectStore[types.NamespacedName, *corev1.Node, poolFields](WithDerived(DerivedFieldOf[types.NamespacedName, *corev1.Node](nodeClaims.Reader, func(_ types.NamespacedName, e nodeClaimEntry) types.NamespacedName {
 			return types.NamespacedName{Name: e.Object.Labels[poolLabel]}
-		}, usageOf, usageField)))
+		}, usageOf, usageOn[types.NamespacedName]())))
 		var notes int
 		byName.subscribe(func(entryChange[types.NamespacedName, *corev1.Node, poolFields]) { notes++ })
 		put(nodeClaims, nodeClaim("a", "b", 1, "2"))

@@ -33,7 +33,7 @@ import (
 // nodePods counts the pods bound to a Node.
 type nodePods struct{ Pods int }
 
-var podsField = state.FieldAt(0, "nodePods.Pods", func(f *nodePods) *int { return &f.Pods }, func(a, b int) bool { return a == b })
+var podsField = state.FieldAt[string, *corev1.Node](0, "nodePods.Pods", func(f *nodePods) *int { return &f.Pods }, func(a, b int) bool { return a == b })
 
 func boundPod(name, node string) *corev1.Pod {
 	return &corev1.Pod{

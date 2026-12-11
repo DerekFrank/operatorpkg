@@ -231,7 +231,7 @@ var _ = ginkgo.Describe("Index", func() {
 		})
 		nodes := objectStore[types.NamespacedName, *corev1.Node, poolFields](WithIndex(cpu), WithDerived(DerivedFieldOf[types.NamespacedName, *corev1.Node](nodeClaims.Reader, func(types.NamespacedName, nodeClaimEntry) types.NamespacedName {
 			return types.NamespacedName{Name: "n"}
-		}, usageOf, usageField)))
+		}, usageOf, usageOn[types.NamespacedName]())))
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		Expect(keysOf(nodes.Reader, cpu, 2)).To(BeEmpty(), "Derived waiting for its object, want it unindexed")
 		put(nodes, nodeClaim("n", "x", 1, "0"))

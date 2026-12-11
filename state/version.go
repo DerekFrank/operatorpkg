@@ -117,7 +117,7 @@ type registeredField[D any] struct {
 }
 
 // newRegisteredField returns the registeredField of f, which compares it with the equal FieldAt gave it.
-func newRegisteredField[D, F any](f Field[D, F]) *registeredField[D] {
+func newRegisteredField[K comparable, O, D, F any](f Field[K, O, D, F]) *registeredField[D] {
 	slotsMu.Lock()
 	defer slotsMu.Unlock()
 	return &registeredField[D]{slot: f.slot, changed: typeSlotsLocked[D]().changed[f.slot].(func(a, b *D) bool)}
@@ -145,9 +145,10 @@ func (c *core[K, O, D]) versionLocked(f *registeredField[D], cur, next *Entry[O,
 	return next.versions.with(f.slot, c.version)
 }
 
-// Field is a handle on one top-level field of a Derived type: its slot, its name and its address in a D. Make one with
-// FieldAt, as a generated handle does, as a package-level value.
-type Field[D, F any] struct {
+// Field is a handle on one top-level field of the Derived type D of a store of K and O: its slot, its name and its
+// address in a D. K and O name the store, so that a DerivedFieldOf infers its target from the handle it writes. Make
+// one with FieldAt, as a generated handle does, as a package-level value.
+type Field[K comparable, O, D, F any] struct {
 	slot int
 	name string
 	ptr  func(*D) *F
@@ -158,12 +159,13 @@ type Field[D, F any] struct {
 }
 
 // at returns the field in d.
-func (f Field[D, F]) at(d *D) *F { return (*F)(unsafe.Add(unsafe.Pointer(d), f.offset)) }
+func (f Field[K, O, D, F]) at(d *D) *F { return (*F)(unsafe.Add(unsafe.Pointer(d), f.offset)) }
 
 // FieldAt returns the Field of the field ptr picks out of a D, named name, at slot, which a commit compares with equal
 // to tell whether a write changed it, and so moves its version: equal is pure and cheap, and a false unequal costs only
-// a version. It panics if the field has another slot, slot another field, or the field isn't a top-level field of D.
-func FieldAt[D, F any](slot int, name string, ptr func(*D) *F, equal func(a, b F) bool) Field[D, F] {
+// a version. K and O are the store's, which the caller names. It panics if the field has another slot, slot another
+// field, or the field isn't a top-level field of D.
+func FieldAt[K comparable, O, D, F any](slot int, name string, ptr func(*D) *F, equal func(a, b F) bool) Field[K, O, D, F] {
 	slotsMu.Lock()
 	defer slotsMu.Unlock()
 	t := typeSlotsLocked[D]()
@@ -182,21 +184,21 @@ func FieldAt[D, F any](slot int, name string, ptr func(*D) *F, equal func(a, b F
 		t.changed = append(t.changed, make([]any, slot+1-len(t.changed))...)
 	}
 	probe := t.probe.(*D)
-	f := Field[D, F]{slot: slot, name: name, ptr: ptr, offset: uintptr(unsafe.Pointer(ptr(probe))) - uintptr(unsafe.Pointer(probe))}
+	f := Field[K, O, D, F]{slot: slot, name: name, ptr: ptr, offset: uintptr(unsafe.Pointer(ptr(probe))) - uintptr(unsafe.Pointer(probe))}
 	t.changed[slot] = func(a, b *D) bool { return !equal(*f.at(a), *f.at(b)) }
 	return f
 }
 
 // FieldHandle is a field's handle, a Field or a HoldableField, the generated one in its Fields: what DerivedFieldOf and
 // DeriveFromSelf name the field they write by.
-type FieldHandle[D, F any] interface {
-	field() Field[D, F]
+type FieldHandle[K comparable, O, D, F any] interface {
+	field() Field[K, O, D, F]
 }
 
-func (f Field[D, F]) field() Field[D, F] { return f }
+func (f Field[K, O, D, F]) field() Field[K, O, D, F] { return f }
 
 // handleOf returns h's Field, and panics if it's the zero Field, which names no field.
-func handleOf[D, F any](h FieldHandle[D, F]) Field[D, F] {
+func handleOf[K comparable, O, D, F any](h FieldHandle[K, O, D, F]) Field[K, O, D, F] {
 	f := h.field()
 	if f.ptr == nil {
 		panic(fmt.Sprintf("a DerivedField of the zero Field of %s: name the field by its handle in the generated Fields", reflect.TypeFor[D]()))
@@ -209,4 +211,6 @@ func handleOf[D, F any](h FieldHandle[D, F]) Field[D, F] {
 // Release. A commit whose contribution is Equal to the one before writes nothing,
 // so it moves nothing. A field no commit has changed is at version 0, and a field's version never repeats within its
 // store, nor moves with writes of the entry's object or its other fields. It doesn't allocate.
-func VersionOf[O, D, F any](e Entry[O, D], f Field[D, F]) uint64 { return e.versions.of(f.slot) }
+func VersionOf[K comparable, O, D, F any](e Entry[O, D], f Field[K, O, D, F]) uint64 {
+	return e.versions.of(f.slot)
+}

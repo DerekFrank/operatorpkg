@@ -23,11 +23,11 @@ type NodeStore = state.Store[string, *corev1.Node, NodeDerived]
 // NodeFields are NodeDerived's fields, by slot, in declaration order: a state.HoldableField for one
 // marked +state:holds, which holds are made on, and a state.Field for any other.
 var NodeFields = struct {
-	Pods     state.Field[NodeDerived, int]
-	Deleting state.Field[NodeDerived, bool]
+	Pods     state.Field[string, *corev1.Node, NodeDerived, int]
+	Deleting state.Field[string, *corev1.Node, NodeDerived, bool]
 }{
-	Pods:     state.FieldAt(0, "multi.NodeDerived.Pods", func(d *NodeDerived) *int { return &d.Pods }, func(a, b int) bool { return a == b }),
-	Deleting: state.FieldAt(1, "multi.NodeDerived.Deleting", func(d *NodeDerived) *bool { return &d.Deleting }, func(a, b bool) bool { return a == b }),
+	Pods:     state.FieldAt[string, *corev1.Node](0, "multi.NodeDerived.Pods", func(d *NodeDerived) *int { return &d.Pods }, func(a, b int) bool { return a == b }),
+	Deleting: state.FieldAt[string, *corev1.Node](1, "multi.NodeDerived.Deleting", func(d *NodeDerived) *bool { return &d.Deleting }, func(a, b bool) bool { return a == b }),
 }
 
 // PodEntry is an entry of the Pod store: a *corev1.Pod and its PodDerived.
@@ -42,11 +42,11 @@ type PodStore = state.Store[types.NamespacedName, *corev1.Pod, PodDerived]
 // PodFields are PodDerived's fields, by slot, in declaration order: a state.HoldableField for one
 // marked +state:holds, which holds are made on, and a state.Field for any other.
 var PodFields = struct {
-	Bound    state.Field[PodDerived, string]
-	Requests state.Field[PodDerived, corev1.ResourceList]
+	Bound    state.Field[types.NamespacedName, *corev1.Pod, PodDerived, string]
+	Requests state.Field[types.NamespacedName, *corev1.Pod, PodDerived, corev1.ResourceList]
 }{
-	Bound: state.FieldAt(0, "multi.PodDerived.Bound", func(d *PodDerived) *string { return &d.Bound }, func(a, b string) bool { return a == b }),
-	Requests: state.FieldAt(1, "multi.PodDerived.Requests", func(d *PodDerived) *corev1.ResourceList { return &d.Requests }, func(a, b corev1.ResourceList) bool {
+	Bound: state.FieldAt[types.NamespacedName, *corev1.Pod](0, "multi.PodDerived.Bound", func(d *PodDerived) *string { return &d.Bound }, func(a, b string) bool { return a == b }),
+	Requests: state.FieldAt[types.NamespacedName, *corev1.Pod](1, "multi.PodDerived.Requests", func(d *PodDerived) *corev1.ResourceList { return &d.Requests }, func(a, b corev1.ResourceList) bool {
 		return maps.EqualFunc(a, b, func(x, y resource.Quantity) bool { return x.Cmp(y) == 0 })
 	}),
 }

@@ -29,13 +29,13 @@ import (
 // store's, such as the pods a binding is held for on a Node's entry. Make one with HoldableFieldAt, as a
 // generated handle of a field marked +state:holds is, with source=KS for a source of another key type.
 type HoldableField[KS, K comparable, O, D any, F Contribution[F, F]] struct {
-	Field[D, F]
+	Field[K, O, D, F]
 }
 
 // HoldableFieldAt returns the HoldableField of the field ptr picks out of a D, named name, at slot, as FieldAt does,
 // compared with F's own Equal. KS is its holds' source key type, and K and O are the store's, which the caller names.
 func HoldableFieldAt[KS, K comparable, O, D any, F Contribution[F, F]](slot int, name string, ptr func(*D) *F) HoldableField[KS, K, O, D, F] {
-	return HoldableField[KS, K, O, D, F]{Field: FieldAt(slot, name, ptr, func(a, b F) bool { return a.Equal(b) })}
+	return HoldableField[KS, K, O, D, F]{Field: FieldAt[K, O](slot, name, ptr, func(a, b F) bool { return a.Equal(b) })}
 }
 
 // Holds returns the holds on f in s, for writes; read-only code reads the field through a Reader. The holds belong to
@@ -77,7 +77,7 @@ func (f HoldableField[KS, K, O, D, F]) Holds(s *Store[K, O, D]) *Holds[KS, K, O,
 }
 
 // describe names the field, by its name, or its type and slot for a field without one.
-func (f Field[D, F]) describe() string {
+func (f Field[K, O, D, F]) describe() string {
 	if f.name != "" {
 		return f.name
 	}

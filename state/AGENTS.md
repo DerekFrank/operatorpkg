@@ -222,15 +222,14 @@ use it.
 
 ## DerivedField
 
-`state.DerivedFieldOf[K2, O2](source, key, contribution, field, opts...)`
+`state.DerivedFieldOf(source, key, contribution, field, opts...)`
 returns a `*DerivedField` that keeps one field of a store's `Derived` fields up
 to date from the subsets of another store's entries: each source entry
 contributes `contribution(k, t)`, of its subset `t`, to `field` in the
 `Derived` fields of each key `key(k, t)` returns in the store
-`state.WithDerived(df)` builds it into. `K2` and `O2`, that store's key and
-object types, are named, as Go can't infer them. `field` is the field's
-generated handle, a `state.Field` or a `state.HoldableField` (a
-`state.FieldHandle[D, F]`): `Fields.Pods`. `source` is the part of the
+`state.WithDerived(df)` builds it into, whose key and object types `field`
+names. `field` is the field's generated handle, a `state.Field` or a
+`state.HoldableField` (a `state.FieldHandle[K, O, D, F]`): `Fields.Pods`. `source` is the part of the
 source entry the key and contribution read (see [Subsets](#subsets)):
 `state.ObjectSubset(store)` for the object alone, a `SubsetOf` for less, and
 the store's `Reader` itself for the whole
@@ -315,7 +314,7 @@ type podSubset struct {                                    // what the key and t
 func (p podSubset) Equal(o podSubset) bool { return p.Node == o.Node && p.Sizes.Equal(o.Sizes, volumeSize.Equal) }
 
 pods := state.SubsetOf(podStore.Reader, func(_ types.NamespacedName, e PodEntry) podSubset { ... })
-volumes := state.DerivedFieldOf[string, *corev1.Node](pods,
+volumes := state.DerivedFieldOf(pods,
 	func(_ types.NamespacedName, p podSubset) string { return p.Node }, // key, of the source subset
 	func(_ types.NamespacedName, p podSubset) volumeUsage {             // contribution, of the source subset
 		var u volumeUsage
@@ -423,8 +422,9 @@ store, so the version is exact.
   and coming back: the store's one counter gives each object it applies, and
   each field a commit changes, the next. A field no commit has changed reads
   version 0.
-- **A field is named by a package-level handle**, a `state.Field[D, F]`:
-  `FieldAt(slot, name, ptr, equal)`, which state-gen emits in a
+- **A field is named by a package-level handle**, a `state.Field[K, O, D, F]`
+  of the store of `K` and `O` whose `Derived` fields are a `D`:
+  `FieldAt[K, O](slot, name, ptr, equal)`, which state-gen emits in a
   `+state:derived` struct's `Fields`, `equal` from the `+state:equal` rules
   rather than reflection. It's the one way to name a field: a `DerivedFieldOf`
   or `DeriveFromSelf` takes it, and a held field's `HoldableField` embeds one.
@@ -881,7 +881,8 @@ controllerruntime.NewControllerManagedBy(m).
    order they were built, so there's no list of stores to keep. It names a
    store after its type, or `WithName(kind)` for a type that doesn't say its
    kind, such as an interface or a type named `Object`.
-2. **It adds each object store to the manager, once,** as a runnable.
+2. **`g.RegisterHydrators` adds each object store that joined to the
+   manager, once,** as a runnable, so there's no list of stores to add.
 3. **What fills the state from outside the stores' sources joins the gate
    with a hook,** `g.Await(name, pending)`, where `pending` returns what of
    `name` it still waits on, or `""` once hydrated: a feed's first pass, such as a PVC driver feed's first List, or
@@ -905,18 +906,18 @@ controllerruntime.NewControllerManagedBy(m).
    consumer's that needs one, which builds its field once: a second call
    panics. Its workers also wait on its sources' `WaitForSync`, which the gate
    has already met.
-6. **The consumer closes its stores once the manager's `Start` returns.**
-   Every store stops following the overlay, and every expiry timer stops.
+6. **The consumer closes the gate once the manager's `Start` returns:**
+   `g.Close()` closes every store that joined it, so every store stops
+   following the overlay, and every expiry timer stops.
 
 ```go
 g := state.NewGate()
 pods := state.NewObjectStore[types.NamespacedName, *corev1.Pod, PodFields](podSource, g)
 nodes := state.NewObjectStore[string, *corev1.Node, NodeFields](nodeSource, g, state.WithDerived(nodeUsage))
 g.Await("PVC drivers", pvcFeed.Pending)
-_ = m.Add(pods)
-_ = m.Add(nodes)
-_ = g.RegisterHydrators(ctx, m, pvcFeed)
+_ = g.RegisterHydrators(ctx, m, pvcFeed) // adds pods and nodes to m
 _ = g.Register(ctx, m, controllers...)
+defer g.Close()
 ```
 
 - **An unbounded condition is waited on in `Reconcile`, and woken on.** A

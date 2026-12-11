@@ -208,8 +208,8 @@ func (g *pkgGen) writeDerived(w *bytes.Buffer, k *kind) {
 			continue
 		}
 		equal := fmt.Sprintf("func(a, b %s) bool { return %s }", t, eq.expr("a", "b"))
-		fmt.Fprintf(&decl, "\t%s %s[%s, %s]\n", f.Name(), g.stateRef("Field"), d, t)
-		fmt.Fprintf(&init, "\t%s: %s(%d, %q, %s, %s),\n", f.Name(), g.stateRef("FieldAt"), slot, name, ptr, equal)
+		fmt.Fprintf(&decl, "\t%s %s[%s, %s]\n", f.Name(), g.stateRef("Field"), params, t)
+		fmt.Fprintf(&init, "\t%s: %s[%s, %s](%d, %q, %s, %s),\n", f.Name(), g.stateRef("FieldAt"), key, object, slot, name, ptr, equal)
 	}
 	fmt.Fprintf(w, "// %s are %s's fields, by slot, in declaration order: a state.HoldableField for one\n", k.fieldsVar(), d)
 	fmt.Fprintf(w, "// marked %s, which holds are made on, and a state.Field for any other.\n", holdsMarker)

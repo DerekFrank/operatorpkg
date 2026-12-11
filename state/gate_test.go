@@ -297,13 +297,29 @@ var _ = ginkgo.Describe("Gate", func() {
 		_, warms := m.runnables[1].(interface{ Warmup(context.Context) error })
 		Expect(warms).To(BeFalse())
 	})
+	ginkgo.It("should close every store that joined it", func() {
+		nodeClaims := objectStoreOf[types.NamespacedName, *corev1.Node, struct{}](statetest.NewObjects(), WithGate(g))
+		// The pools join the gate as the store their DerivedField is from did.
+		s := newPools(WithDerived(DerivedFieldOf(nodeClaims.Reader, poolOf, usageOf, usageField)))
+		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
+		g.Close()
+		put(nodeClaims, nodeClaim("b", "x", 2, "4"))
+		_, ok := nodeClaims.Get(types.NamespacedName{Name: "b"})
+		Expect(ok).To(BeFalse(), "an object store followed its source once the gate closed")
+		Expect(fields(s, "x")).To(cpuAndCount(2, 1), "a DerivedField followed its source once the gate closed")
+		g.Close()
+	})
 	ginkgo.It("should start a hydrator at once, without its warmup", func() {
-		podStore(statetest.NewUnsyncedObjects(), g)
+		pods := podStore(statetest.NewUnsyncedObjects(), g)
+		NewStore[string, int, struct{}](WithGate(g))
 		Expect(g.RegisterHydrators(started, m, warmedController{c})).To(Succeed())
-		Expect(m.runnables).To(HaveLen(1), "a hydrator adds no poll")
-		_, warms := m.runnables[0].(interface{ Warmup(context.Context) error })
+		Expect(m.runnables).To(HaveLen(2), "the object store that joined, then the hydrator, and no poll")
+		Expect(m.runnables[0]).To(BeIdenticalTo(pods), "the object store, added as it is")
+		_, warms := m.runnables[1].(interface{ Warmup(context.Context) error })
 		Expect(warms).To(BeFalse())
-		go func() { _ = m.runnables[0].Start(started) }()
+		Expect(g.RegisterHydrators(started, m)).To(Succeed())
+		Expect(m.runnables).To(HaveLen(2), "a store added once")
+		go func() { _ = m.runnables[1].Start(started) }()
 		Eventually(c.started).Should(BeClosed())
 		Expect(g.Hydrated()).To(BeFalse())
 	})
@@ -355,11 +371,10 @@ var _ = ginkgo.Describe("Gate", func() {
 				},
 			}))
 			pods := NewObjectStore[types.NamespacedName, *corev1.Pod, struct{}](lo.Must(overlaid.Source(&corev1.Pod{})), g)
-			nodes := NewObjectStore[string, *corev1.Node, struct{}](lo.Must(overlaid.Source(&corev1.Node{})), g)
-			ginkgo.DeferCleanup(pods.Close)
-			ginkgo.DeferCleanup(nodes.Close)
-			Expect(mgr.Add(pods)).To(Succeed())
-			Expect(mgr.Add(nodes)).To(Succeed())
+			NewObjectStore[string, *corev1.Node, struct{}](lo.Must(overlaid.Source(&corev1.Node{})), g)
+			ginkgo.DeferCleanup(g.Close)
+			// The gate adds the stores that joined it, each once however many times RegisterHydrators is called.
+			Expect(g.RegisterHydrators(started, mgr)).To(Succeed())
 			return mgr, pods.Reader
 		}
 		// watching is a controller-runtime controller, warmed up with the manager's warmup on, woken by the pod store.

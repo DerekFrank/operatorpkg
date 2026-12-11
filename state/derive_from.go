@@ -68,8 +68,8 @@ type KeysOf[K1 comparable, T any, K2 comparable] interface {
 // target's lock too. What key and contribution read of a store other than through the subset isn't followed: a change
 // of it recomputes nothing.
 //
-// The DerivedField is unbound: WithDerived builds it into one store, of K2 and O2, which Go can't infer from the
-// arguments and the caller names, as in DerivedFieldOf[string, *corev1.Node](...). The store applies source's entries
+// The DerivedField is unbound: WithDerived builds it into one store, of K2 and O2, the store field's handle names. The
+// store applies source's entries
 // as it's built, and each change of them after source's lock is released, so it can briefly lag source; it's synced
 // once source is. A HoldableField's Holds hold on the field it writes, as provisional contributions of its sources,
 // which their real ones cover.
@@ -77,7 +77,7 @@ type KeysOf[K1 comparable, T any, K2 comparable] interface {
 // It panics if an opt doesn't configure a DerivedField, or if field is the zero Field. Building it into a store panics
 // if it's built into that store already.
 func DerivedFieldOf[K2 comparable, O2 any, K1 comparable, O1, D1 any, T Equaler[T], D2, F any, C Contribution[F, C], KS KeysOf[K1, T, K2]](
-	source sourceOf[K1, O1, D1, T], key KS, contribution func(K1, T) C, field FieldHandle[D2, F],
+	source sourceOf[K1, O1, D1, T], key KS, contribution func(K1, T) C, field FieldHandle[K2, O2, D2, F],
 	opts ...DeriveOption) *DerivedField[K1, K2, O2, D2, C] {
 	cfg := deriveConfigOf[O1](opts)
 	f := handleOf(field)
@@ -101,7 +101,7 @@ func DerivedFieldOf[K2 comparable, O2 any, K1 comparable, O1, D1 any, T Equaler[
 // store, this one included; subset may run under this store's lock, as DerivedFieldOf's subset may under its target's,
 // and field does, so they're pure and cheap and never block. It panics as DerivedFieldOf does.
 func DeriveFromSelf[K comparable, O, D any, T Equaler[T], F any, C Contribution[F, C], KS KeysOf[K, T, K]](
-	subset func(K, Entry[O, D]) T, key KS, contribution func(K, T) C, field FieldHandle[D, F],
+	subset func(K, Entry[O, D]) T, key KS, contribution func(K, T) C, field FieldHandle[K, O, D, F],
 	opts ...DeriveOption) *DerivedField[K, K, O, D, C] {
 	cfg := deriveConfigOf[O](opts)
 	f := handleOf(field)
@@ -162,7 +162,7 @@ func (d *DerivedField[K1, K2, O2, D2, C]) bind(to *Store[K2, O2, D2]) {
 // contribution is the record's value. how is how it compares subsets.
 func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contribution[F, C]](d *builtField[K1, K2, O2, D2, C],
 	src *Subset[K1, O1, D1, T], how comparing, to *Store[K2, O2, D2], keyOf func(K1, T) record[K2, C],
-	selOf func(K1, T) GenericSelector[K2], set bool, contribution func(K1, T) C, field Field[D2, F], cfg deriveConfig) {
+	selOf func(K1, T) GenericSelector[K2], set bool, contribution func(K1, T) C, field Field[K2, O2, D2, F], cfg deriveConfig) {
 	compares := how == compared
 	d.uidOf = src.uidOf
 	d.update = func(fields *D2, next, prev C) {

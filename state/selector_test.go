@@ -48,6 +48,12 @@ type (
 	targetEntry    = Entry[*corev1.Node, poolFields]
 )
 
+// targetUsage and targetClaims are the targets' handles on the usage and claims of their poolFields.
+var (
+	targetUsage  = usageOn[string]()
+	targetClaims = FieldAt[string, *corev1.Node](2, "poolFields.Claims", func(f *poolFields) *int { return &f.Claims }, func(a, b int) bool { return a == b })
+)
+
 // target is a Node named name, at rv, of labels "k=v,k=v".
 func target(name string, rv int, labelText string) *corev1.Node {
 	l := map[string]string{}
@@ -98,7 +104,7 @@ func newSelected(derived ...func(*selectingStore, *LabelIndex[string, *corev1.No
 
 // labelUsage is the DerivedField of each source's usage onto the targets its label selectors select.
 func labelUsage(sources *selectingStore, idx *LabelIndex[string, *corev1.Node, poolFields]) *DerivedField[string, string, *corev1.Node, poolFields, launchUsage] {
-	return DerivedFieldOf[string, *corev1.Node](sources.Reader, labelSelected(idx), selectingUsage, usageField)
+	return DerivedFieldOf[string, *corev1.Node](sources.Reader, labelSelected(idx), selectingUsage, targetUsage)
 }
 
 // selectingValue is a source's object as a subset value, compared field by field.
@@ -200,10 +206,10 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 		// sources that writes their Derived fields alone.
 		sources, idx := NewStore[string, selecting, struct{}](), LabelIndexOn[string, *corev1.Node, poolFields]()
 		targets := objectStore[string, *corev1.Node, poolFields](WithIndex(idx),
-			WithDerived(DerivedFieldOf[string, *corev1.Node](sources.Reader, labelSelected(idx), selectingUsage, usageField)),
+			WithDerived(DerivedFieldOf[string, *corev1.Node](sources.Reader, labelSelected(idx), selectingUsage, targetUsage)),
 			WithDerived(DeriveFromSelf(func(_ string, e targetEntry) Object[string] { return Object[string]{Object: e.Object.Labels["zone"]} },
 				func(k string, _ Object[string]) string { return k },
-				func(string, Object[string]) Sum[int] { return Sum[int]{N: 1} }, poolHandles.Claims)))
+				func(string, Object[string]) Sum[int] { return Sum[int]{N: 1} }, targetClaims)))
 		var freed atomic.Int32
 		first := target("a", 1, "zone=a")
 		runtime.SetFinalizer(first, func(*corev1.Node) { freed.Add(1) })
@@ -228,7 +234,7 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 					runtime.SetFinalizer(built, func(*selecting) { freed.Add(1) })
 				}
 				return MatchingLabels(idx, builtFrom{built: built}, parsed(e.Object.Selectors)...)
-			}, selectingUsage, usageField)))
+			}, selectingUsage, targetUsage)))
 		put(targets, target("a", 1, "zone=a"))
 		sources.Feed("ds", selecting{Selectors: []string{"zone=a"}, Name: "first", CPU: 1})
 		sources.Feed("ds", selecting{Selectors: []string{"zone=a"}, CPU: 2})
@@ -256,7 +262,7 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 			WithDerived(DerivedFieldOf[string, *corev1.Node](sources.Reader,
 				func(_ string, e Entry[selecting, struct{}]) GenericSelector[string] {
 					return MatchingLabels(idx, unblocked{blocked: blocked}, parsed(e.Object.Selectors)...)
-				}, selectingUsage, usageField)))
+				}, selectingUsage, targetUsage)))
 		put(targets, target("a", 1, "zone=a"))
 		sources.Feed("ds", selecting{Selectors: []string{"zone=a"}, CPU: 1})
 		Expect(usageAt(targets, "a").CPU).To(Equal(int64(1)))
@@ -281,7 +287,7 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 		})
 		targets := objectStore[string, *corev1.Node, poolFields](WithIndex(mounts), WithDerived(DerivedFieldOf[string, *corev1.Node](sources.Reader, func(k string, _ Entry[selecting, struct{}]) GenericSelector[string] {
 			return Containing(mounts, k)
-		}, selectingUsage, usageField)))
+		}, selectingUsage, targetUsage)))
 		put(targets, target("pod1", 1, "mounts=v1.v2"))
 		sources.Feed("v1", selecting{CPU: 1})
 		sources.Feed("v2", selecting{CPU: 10})
@@ -304,7 +310,7 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 		})
 		d := DerivedFieldOf[string, *corev1.Node](sources.Reader, func(k string, _ Entry[selecting, struct{}]) GenericSelector[string] {
 			return Containing(mounts, k)
-		}, selectingUsage, usageField)
+		}, selectingUsage, targetUsage)
 		targets := objectStore[string, *corev1.Node, poolFields](WithIndex(mounts), WithDerived(d))
 		values := []string{"v1", "v2", "v3"}
 		srcs, tgts := map[string]int64{}, map[string][]string{}
@@ -366,7 +372,7 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 		})
 		targets := objectStore[string, *corev1.Node, poolFields](WithIndex(mounts), WithIndex(zones), WithDerived(DerivedFieldOf[string, *corev1.Node](sources.Reader, func(k string, _ Entry[selecting, struct{}]) GenericSelector[string] {
 			return Containing(mounts, k)
-		}, selectingUsage, usageField)))
+		}, selectingUsage, targetUsage)))
 		watched := func() map[any]int {
 			targets.s.mu.Lock()
 			defer targets.s.mu.Unlock()
@@ -397,7 +403,7 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 						},
 						func(_ string, t selectingValue) launchUsage {
 							return launchUsage{usage: usage{CPU: t.CPU, Count: 1}}
-						}, usageField)
+						}, targetUsage)
 				}
 			}
 			sources, targets, _ := newSelected(derived)

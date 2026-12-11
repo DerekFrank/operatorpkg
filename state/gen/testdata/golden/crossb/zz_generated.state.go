@@ -31,9 +31,9 @@ type Store = state.Store[string, *corev1.Node, NodeDerived]
 // Fields are NodeDerived's fields, by slot, in declaration order: a state.HoldableField for one
 // marked +state:holds, which holds are made on, and a state.Field for any other.
 var Fields = struct {
-	Cost  state.Field[NodeDerived, float64]
+	Cost  state.Field[string, *corev1.Node, NodeDerived, float64]
 	Usage state.HoldableField[string, string, *corev1.Node, NodeDerived, crossa.Usage]
 }{
-	Cost:  state.FieldAt(0, "crossb.NodeDerived.Cost", func(d *NodeDerived) *float64 { return &d.Cost }, func(a, b float64) bool { return a == b }),
+	Cost:  state.FieldAt[string, *corev1.Node](0, "crossb.NodeDerived.Cost", func(d *NodeDerived) *float64 { return &d.Cost }, func(a, b float64) bool { return a == b }),
 	Usage: state.HoldableFieldAt[string, string, *corev1.Node, NodeDerived](1, "crossb.NodeDerived.Usage", func(d *NodeDerived) *crossa.Usage { return &d.Usage }),
 }

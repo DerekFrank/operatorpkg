@@ -39,17 +39,17 @@ type Store = state.Store[string, *corev1.Node, NodeClaimDerived]
 // Fields are NodeClaimDerived's fields, by slot, in declaration order: a state.HoldableField for one
 // marked +state:holds, which holds are made on, and a state.Field for any other.
 var Fields = struct {
-	Cost        state.Field[NodeClaimDerived, float64]
+	Cost        state.Field[string, *corev1.Node, NodeClaimDerived, float64]
 	Nominations state.HoldableField[types.NamespacedName, string, *corev1.Node, NodeClaimDerived, Nominations]
-	Deleting    state.Field[NodeClaimDerived, bool]
+	Deleting    state.Field[string, *corev1.Node, NodeClaimDerived, bool]
 	Usage       state.HoldableField[string, string, *corev1.Node, NodeClaimDerived, Usage]
-	Phase       state.Field[NodeClaimDerived, corev1.NodePhase]
+	Phase       state.Field[string, *corev1.Node, NodeClaimDerived, corev1.NodePhase]
 }{
-	Cost:        state.FieldAt(0, "holds.NodeClaimDerived.Cost", func(d *NodeClaimDerived) *float64 { return &d.Cost }, func(a, b float64) bool { return a == b }),
+	Cost:        state.FieldAt[string, *corev1.Node](0, "holds.NodeClaimDerived.Cost", func(d *NodeClaimDerived) *float64 { return &d.Cost }, func(a, b float64) bool { return a == b }),
 	Nominations: state.HoldableFieldAt[types.NamespacedName, string, *corev1.Node, NodeClaimDerived](1, "holds.NodeClaimDerived.Nominations", func(d *NodeClaimDerived) *Nominations { return &d.Nominations }),
-	Deleting:    state.FieldAt(2, "holds.NodeClaimDerived.Deleting", func(d *NodeClaimDerived) *bool { return &d.Deleting }, func(a, b bool) bool { return a == b }),
+	Deleting:    state.FieldAt[string, *corev1.Node](2, "holds.NodeClaimDerived.Deleting", func(d *NodeClaimDerived) *bool { return &d.Deleting }, func(a, b bool) bool { return a == b }),
 	Usage:       state.HoldableFieldAt[string, string, *corev1.Node, NodeClaimDerived](3, "holds.NodeClaimDerived.Usage", func(d *NodeClaimDerived) *Usage { return &d.Usage }),
-	Phase:       state.FieldAt(4, "holds.NodeClaimDerived.Phase", func(d *NodeClaimDerived) *corev1.NodePhase { return &d.Phase }, func(a, b corev1.NodePhase) bool { return a == b }),
+	Phase:       state.FieldAt[string, *corev1.Node](4, "holds.NodeClaimDerived.Phase", func(d *NodeClaimDerived) *corev1.NodePhase { return &d.Phase }, func(a, b corev1.NodePhase) bool { return a == b }),
 }
 
 // Equal reports whether a and b are equal, field by field.

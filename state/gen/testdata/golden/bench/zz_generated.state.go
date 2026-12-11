@@ -37,23 +37,23 @@ type Store = state.Store[string, *NodeClaim, NodeClaimDerived]
 // Fields are NodeClaimDerived's fields, by slot, in declaration order: a state.HoldableField for one
 // marked +state:holds, which holds are made on, and a state.Field for any other.
 var Fields = struct {
-	Linked         state.Field[NodeClaimDerived, Linked]
-	Cost           state.Field[NodeClaimDerived, float64]
-	InstanceTypes  state.Field[NodeClaimDerived, map[string]LaunchOption]
-	LaunchCapacity state.Field[NodeClaimDerived, corev1.ResourceList]
-	Deleting       state.Field[NodeClaimDerived, bool]
-	Nominations    state.Field[NodeClaimDerived, int]
+	Linked         state.Field[string, *NodeClaim, NodeClaimDerived, Linked]
+	Cost           state.Field[string, *NodeClaim, NodeClaimDerived, float64]
+	InstanceTypes  state.Field[string, *NodeClaim, NodeClaimDerived, map[string]LaunchOption]
+	LaunchCapacity state.Field[string, *NodeClaim, NodeClaimDerived, corev1.ResourceList]
+	Deleting       state.Field[string, *NodeClaim, NodeClaimDerived, bool]
+	Nominations    state.Field[string, *NodeClaim, NodeClaimDerived, int]
 }{
-	Linked: state.FieldAt(0, "bench.NodeClaimDerived.Linked", func(d *NodeClaimDerived) *Linked { return &d.Linked }, func(a, b Linked) bool { return a == b }),
-	Cost:   state.FieldAt(1, "bench.NodeClaimDerived.Cost", func(d *NodeClaimDerived) *float64 { return &d.Cost }, func(a, b float64) bool { return a == b }),
-	InstanceTypes: state.FieldAt(2, "bench.NodeClaimDerived.InstanceTypes", func(d *NodeClaimDerived) *map[string]LaunchOption { return &d.InstanceTypes }, func(a, b map[string]LaunchOption) bool {
+	Linked: state.FieldAt[string, *NodeClaim](0, "bench.NodeClaimDerived.Linked", func(d *NodeClaimDerived) *Linked { return &d.Linked }, func(a, b Linked) bool { return a == b }),
+	Cost:   state.FieldAt[string, *NodeClaim](1, "bench.NodeClaimDerived.Cost", func(d *NodeClaimDerived) *float64 { return &d.Cost }, func(a, b float64) bool { return a == b }),
+	InstanceTypes: state.FieldAt[string, *NodeClaim](2, "bench.NodeClaimDerived.InstanceTypes", func(d *NodeClaimDerived) *map[string]LaunchOption { return &d.InstanceTypes }, func(a, b map[string]LaunchOption) bool {
 		return maps.EqualFunc(a, b, func(x, y LaunchOption) bool { return x.Equal(y) })
 	}),
-	LaunchCapacity: state.FieldAt(3, "bench.NodeClaimDerived.LaunchCapacity", func(d *NodeClaimDerived) *corev1.ResourceList { return &d.LaunchCapacity }, func(a, b corev1.ResourceList) bool {
+	LaunchCapacity: state.FieldAt[string, *NodeClaim](3, "bench.NodeClaimDerived.LaunchCapacity", func(d *NodeClaimDerived) *corev1.ResourceList { return &d.LaunchCapacity }, func(a, b corev1.ResourceList) bool {
 		return maps.EqualFunc(a, b, func(x, y resource.Quantity) bool { return x.Cmp(y) == 0 })
 	}),
-	Deleting:    state.FieldAt(4, "bench.NodeClaimDerived.Deleting", func(d *NodeClaimDerived) *bool { return &d.Deleting }, func(a, b bool) bool { return a == b }),
-	Nominations: state.FieldAt(5, "bench.NodeClaimDerived.Nominations", func(d *NodeClaimDerived) *int { return &d.Nominations }, func(a, b int) bool { return a == b }),
+	Deleting:    state.FieldAt[string, *NodeClaim](4, "bench.NodeClaimDerived.Deleting", func(d *NodeClaimDerived) *bool { return &d.Deleting }, func(a, b bool) bool { return a == b }),
+	Nominations: state.FieldAt[string, *NodeClaim](5, "bench.NodeClaimDerived.Nominations", func(d *NodeClaimDerived) *int { return &d.Nominations }, func(a, b int) bool { return a == b }),
 }
 
 // Equal reports whether a and b are equal, field by field.
