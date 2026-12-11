@@ -38,8 +38,8 @@ import (
 // again, and next.Update(field, prev) equals next.Update(zero.Update(field, prev), zero). So Update is correct on a
 // zero receiver: what it needs to take prev's part out, such as the key of the pod prev holds, it reads from prev,
 // never from the receiver or the DerivedField's source key. Update returns a new field and leaves the one it gets
-// intact. Count, Sum and Value are shared contributions, and a consumer may share its own, such as a sum of resource
-// lists; a contribution of its own writes each of its fields through one of them where one fits.
+// intact. Sum, Value and Resources are shared contributions, and a consumer may share its own; a
+// contribution of its own writes each of its fields through one of them where one fits.
 type Contribution[F, C any] interface {
 	// Update returns field with the receiver contributing to it in place of prev, the zero C if the source is new to
 	// the key. The zero receiver takes prev out.
