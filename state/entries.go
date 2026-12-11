@@ -62,22 +62,3 @@ func Where[K comparable, O, D any](seq iter.Seq2[K, Entry[O, D]], keep func(Entr
 	}
 	return kept
 }
-
-// Keys returns the key of each entry seq yields, in its order. seq is a Reader's List or an Index's: Keys of
-// PodsByNode.List(pods, name, client.UnsafeDisableDeepCopy) names the pods bound to the Node, copying none.
-func Keys[K comparable, O, D any](seq iter.Seq2[K, Entry[O, D]]) []K {
-	var keys []K
-	for k := range seq {
-		keys = append(keys, k)
-	}
-	return keys
-}
-
-// DerivedOf returns the fields derived about key in r, read from its entry without a copy: they're shared and never
-// change. They count what counts toward key whether or not the store holds its object yet, as Get returns them with
-// false, such as the pods bound to a Node the store hasn't seen yet. A spec asserts on them with it:
-// Eventually(func() int { return state.DerivedOf(nodes, name).Pods }).Should(Equal(2)).
-func DerivedOf[K comparable, O, D any](r Reader[K, O, D], key K) D {
-	e, _ := r.Get(key, client.UnsafeDisableDeepCopy)
-	return e.Derived
-}

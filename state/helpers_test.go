@@ -31,7 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
-	"github.com/awslabs/operatorpkg/state/statetest"
+	"github.com/awslabs/operatorpkg/state/internal/statetest"
 )
 
 // nodePods is what a Node's entry counts of the pods bound to it.
@@ -90,9 +90,6 @@ var _ = ginkgo.Describe("Entry helpers", func() {
 		Expect(podNames(Objects(pods.List()))).To(ConsistOf("a", "b", "c", "d"))
 		Expect(podNames(ObjectsWhere(pods.List(), running))).To(ConsistOf("b", "c", "d"))
 		Expect(Where(pods.List(), running)).To(HaveLen(3))
-		Expect(Keys(pods.List())).To(ConsistOf(
-			types.NamespacedName{Namespace: "default", Name: "a"}, types.NamespacedName{Namespace: "default", Name: "b"},
-			types.NamespacedName{Namespace: "default", Name: "c"}, types.NamespacedName{Namespace: "default", Name: "d"}))
 	})
 	ginkgo.It("should collect an Index's List in its order", func() {
 		Expect(podNames(Objects(podsByNode.List(pods.Reader, "n1")))).To(Equal([]string{"a", "b", "c"}))
@@ -102,15 +99,12 @@ var _ = ginkgo.Describe("Entry helpers", func() {
 		Expect(kept).To(HaveLen(2))
 		Expect(kept[0].Object.Name).To(Equal("b"))
 		Expect(kept[1].Object.Name).To(Equal("c"))
-		Expect(Keys(podsByNode.List(pods.Reader, "n1"))).To(Equal([]types.NamespacedName{
-			{Namespace: "default", Name: "a"}, {Namespace: "default", Name: "b"}, {Namespace: "default", Name: "c"}}))
 	})
 	ginkgo.It("should return nothing for an empty List", func() {
 		Expect(Objects(podsByNode.List(pods.Reader, "none"))).To(BeEmpty())
 		Expect(ObjectsOf(podsByNode, pods.Reader, "none")).To(BeEmpty())
 		Expect(ObjectsWhere(podsByNode.List(pods.Reader, "n2"), func(Entry[*corev1.Pod, struct{}]) bool { return false })).To(BeEmpty())
 		Expect(Where(podsByNode.List(pods.Reader, "none"), running)).To(BeEmpty())
-		Expect(Keys(podsByNode.List(pods.Reader, "none"))).To(BeEmpty())
 	})
 	ginkgo.It("should keep the List's copy semantics", func() {
 		key := types.NamespacedName{Namespace: "default", Name: "d"}
@@ -121,33 +115,6 @@ var _ = ginkgo.Describe("Entry helpers", func() {
 		Expect(ObjectsOf(podsByNode, pods.Reader, "n2")[0]).To(BeIdenticalTo(held.Object), "ObjectsOf, want the store's own object")
 		Expect(Where(pods.List(client.UnsafeDisableDeepCopy), func(e Entry[*corev1.Pod, struct{}]) bool { return e.Object.Name == "d" })[0].Object).
 			To(BeIdenticalTo(held.Object), "Where of a List with UnsafeDisableDeepCopy, want the store's own object")
-	})
-})
-
-var _ = ginkgo.Describe("DerivedOf", func() {
-	ginkgo.It("should read the fields derived about a key, before its object arrives and after", func() {
-		pods := objectStore[types.NamespacedName, *corev1.Pod, struct{}]()
-		nodes := objectStore[string, *corev1.Node, nodePods](
-			WithDerived(DerivedFieldOf[string, *corev1.Node](ObjectSubset(pods.Reader), podNode,
-				CountOne[types.NamespacedName, Object[*corev1.Pod]], nodePodsFields.Pods)),
-			WithDerived(DerivedFieldOf[string, *corev1.Node](ObjectSubset(pods.Reader), podNode,
-				func(_ types.NamespacedName, o Object[*corev1.Pod]) Sum[int] {
-					return CountIf(o.Object.Status.Phase == corev1.PodPending)
-				}, nodePodsFields.Pending)))
-		Expect(DerivedOf(nodes.Reader, "n1")).To(BeZero(), "want the zero fields of a key nothing counts toward")
-		put(pods, boundPod("a", "n1", false))
-		put(pods, boundPod("b", "n1", true))
-		Eventually(func() nodePods { return DerivedOf(nodes.Reader, "n1") }).Should(Equal(nodePods{Pods: 2, Pending: 1}),
-			"want what counts toward a Node the store hasn't seen yet")
-		_, ok := nodes.Get("n1")
-		Expect(ok).To(BeFalse(), "want the Node's entry missing until its object arrives")
-		put(nodes, &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n1", UID: "n1", ResourceVersion: "1"}})
-		started := boundPod("a", "n1", true)
-		started.ResourceVersion = "2"
-		put(pods, started)
-		Eventually(func() nodePods { return DerivedOf(nodes.Reader, "n1") }).Should(Equal(nodePods{Pods: 2}))
-		remove(pods, types.NamespacedName{Namespace: "default", Name: "b"})
-		Eventually(func() nodePods { return DerivedOf(nodes.Reader, "n1") }).Should(Equal(nodePods{Pods: 1}))
 	})
 })
 

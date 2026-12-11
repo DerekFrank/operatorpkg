@@ -33,7 +33,7 @@ import (
 	clock "k8s.io/utils/clock/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/awslabs/operatorpkg/state/statetest"
+	"github.com/awslabs/operatorpkg/state/internal/statetest"
 )
 
 type poolFields struct {

@@ -22,7 +22,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 
-	"github.com/awslabs/operatorpkg/state/statetest"
+	"github.com/awslabs/operatorpkg/state/internal/statetest"
 )
 
 func resources(kv ...string) corev1.ResourceList {

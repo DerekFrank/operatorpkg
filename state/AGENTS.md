@@ -42,12 +42,17 @@ only.
   `OrderedIndexOn`, `LabelIndexOn`), the selectors (`GenericSelector`), the
   holds (`HoldableField`, `Holds`, `Hold`), the sources `Reader.Source`,
   `Wake`, `Merge` and `Mapped`, the startup gate (`Gate`, `WithGate`), and
-  the helpers over a `List`: `Objects`, `ObjectsWhere`, `ObjectsOf`, `Where`, `Keys` and
-  `DerivedOf`.
+  the helpers over a `List`: `Objects`, `ObjectsWhere`, `ObjectsOf` and
+  `Where`.
 - **`state/statetest`** checks a `Contribution`'s laws
   (`ExpectContribution`, `ExpectContributionWith`), holds `Objects`, fake
   informers a test fills in place of the API server's watches, under a real
-  overlay client, and `Notified`, which follows a store's `Source` for a spec.
+  overlay client, `Notified`, which follows a store's `Source` for a spec,
+  and what a spec asserts with: `Keys`, the keys of a `List`, and
+  `DerivedOf(reader, key)`, a key's `Derived` fields, read without a copy,
+  whether or not its object has arrived. Its implementation, but for `Keys`
+  and `DerivedOf`, is in `state/internal/statetest`, which the state package's
+  own tests import, since they can't import a package that imports state.
 - **`state/overlay`** holds `overlay.Client`, the read-after-write client: its
   reads include its own writes before the informer delivers them.
 - **`state/gen`** (`state/cmd/state-gen`) writes `zz_generated.state.go` from
@@ -794,9 +799,8 @@ for _, p := range pods.List(client.UnsafeDisableDeepCopy) { // the store's own o
 - **A `List` is collected with the helpers**, a Reader's or an Index's alike,
   keeping its order and copy semantics: `Objects`, `ObjectsWhere(seq, keep)`,
   `ObjectsOf(idx, store, v)`, the objects `idx` holds under `v`, read-only,
-  `Where(seq, keep)`, the entries `keep` keeps, and `Keys`.
-  `DerivedOf(reader, key)` is a key's `Derived` fields, read without a copy,
-  whether or not its object has arrived.
+  and `Where(seq, keep)`, the entries `keep` keeps. A spec reads keys and
+  `Derived` fields with `statetest.Keys` and `statetest.DerivedOf`.
 - **A read takes one lookup per store per object.** A value aggregated across
   objects is a derived field.
 - **Readers tolerate lag between stores.** An object and the fields derived

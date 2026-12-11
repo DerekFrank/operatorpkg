@@ -23,7 +23,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/awslabs/operatorpkg/state/statetest"
+	"github.com/awslabs/operatorpkg/state/internal/statetest"
 )
 
 // sources are the Objects each test object store follows, by its core, which a test fills as an informer would.

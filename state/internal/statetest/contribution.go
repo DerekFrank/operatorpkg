@@ -14,7 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package statetest checks the state primitives' contracts in tests.
+// Package statetest is state/statetest's implementation, apart from what reads a store, so that the state package's own
+// tests use it: state/statetest imports state, which they can't.
 package statetest
 
 import (

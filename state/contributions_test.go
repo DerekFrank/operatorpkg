@@ -21,7 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"k8s.io/apimachinery/pkg/types"
 
-	"github.com/awslabs/operatorpkg/state/statetest"
+	"github.com/awslabs/operatorpkg/state/internal/statetest"
 )
 
 var _ = ginkgo.Describe("Contributions", func() {

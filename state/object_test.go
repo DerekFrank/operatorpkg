@@ -33,8 +33,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/awslabs/operatorpkg/state/internal/objkey"
+	"github.com/awslabs/operatorpkg/state/internal/statetest"
 	"github.com/awslabs/operatorpkg/state/overlay"
-	"github.com/awslabs/operatorpkg/state/statetest"
 )
 
 type objectNodeClaims = Store[types.NamespacedName, *corev1.Node, struct{}]

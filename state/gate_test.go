@@ -44,8 +44,8 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	"github.com/awslabs/operatorpkg/state/internal/statetest"
 	"github.com/awslabs/operatorpkg/state/overlay"
-	"github.com/awslabs/operatorpkg/state/statetest"
 )
 
 // recordingManager is a manager that records the runnables added to it, for a spec that starts them itself, with
