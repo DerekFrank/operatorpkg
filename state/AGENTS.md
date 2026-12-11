@@ -611,7 +611,7 @@ error.
   cheapest comparisons first: `==` for comparable fields, a field's own
   `Equal`, or a collection's elements by theirs.
 - **`+state:derived:key=K,object=O[,store=Name]`** on a `Derived` struct
-  generates the aliases of its store's types, `Entry`, `Reader`, `Change` and
+  generates the aliases of its store's types, `Entry`, `Reader` and
   `Store`, and its `Fields`, a `state.Field` per field by slot
   (`FieldAt`), compared as `+state:equal` compares. `store=` is needed only in
   a package of more than one, and prefixes the names (`NodeEntry`,
