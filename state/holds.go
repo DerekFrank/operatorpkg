@@ -157,7 +157,3 @@ func (h *Holds[KS, K, O, D, F]) SetAt(version uint64, source KS, keys []K, value
 // each other, such as a Node's drain back-off, which each failure re-reserves at its next level. Release of a
 // source that holds nothing does nothing.
 func (h *Holds[KS, K, O, D, F]) Release(source KS) { h.d.Release(source) }
-
-// Remove ends every hold, moving the field back to each source's real contribution, and grants nothing after: for a
-// writer whose holds are replaced wholesale.
-func (h *Holds[KS, K, O, D, F]) Remove() { h.d.releaseAll() }

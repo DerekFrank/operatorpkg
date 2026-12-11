@@ -378,7 +378,7 @@ nodes := state.NewObjectStore[string, *corev1.Node, NodeDerived](from, state.Wit
   the store's own `K` unless `source=` names another, such as pods' names for
   holds on a Node's entry. `field.Holds(store)` returns its
   `*state.Holds[KS, K, O, D, F]` in that `*Store`, for writes: `Reserve`,
-  `ReserveEach`, `Set`, `SetAt`, `Release` and `Remove`, each of a source of
+  `ReserveEach`, `Set`, `SetAt` and `Release`, each of a source of
   key type `KS`. The field has one claimant per store: a second `Holds` of it
   panics. Its writer claims it once, in its controller's `Register`, and builds
   the handle it writes through over the claimed `Holds`; a field with several
@@ -456,8 +456,7 @@ one, `func(K1, T) GenericSelector[K2]`; a nil selector contributes nothing. A
 key or a key set stays the fast path, with no registry.
 
 - **A `Term{Index, Value}`** is one value of one index of the target store:
-  `IndexTerm(idx, v)` and `AnyTerm(idx)` of an `Index` descriptor,
-  `KeyTerm(store, k)` of the store's own map (k while its entry exists), and a
+  `IndexTerm(idx, v)` and `AnyTerm(idx)` of an `Index` descriptor, and a
   `LabelIndex`'s `LabelKeyTerm`, `LabelTerm` and `EveryTerm`.
 - **The selector resolves at commit**, under the target's lock, and the
   `DerivedField` registers the source on its Terms. A source whose selector
@@ -477,9 +476,7 @@ key or a key set stays the fast path, with no registry.
   takes the index's set as of the write, moving the contribution at the written
   key alone, so a value many targets hold holds them once, in its index, not
   again in each source's record.
-- **Constructors:** `Exact(k)` (no Terms; its contribution waits for an entry,
-  as a key's does), `Tiered(tiers...)` (the first tier holding a key wins;
-  every tier registered), `Containing(idx, v)` (the reverse lookup: entries
+- **Constructors:** `Containing(idx, v)` (the reverse lookup: entries
   whose values in idx include v) and `MatchingLabels(labelIndex, filter,
   selectors...)` (ORed `labels.Selector`s through a `LabelIndex`'s postings, an
   In value's key=value Term, any other requirement's key Term, `EveryTerm` for
@@ -741,7 +738,7 @@ handoff happen under the target store's one lock.
   a source that didn't exist yet; and a target entry's object going, which ends
   the hold on that key, and the hold once it holds no key. A TTL that isn't
   positive never expires, nor does any hold once its store closes.
-  `Holds.Remove` ends every hold, and grants none after. `Release` is
+  `Release` is
   idempotent, and safe on a nil or empty `Hold`.
 - **A store expires holds on its clock** (`state.WithClock`): one timer per
   store fires at the head of its expiry heap. An expiry ends the hold and

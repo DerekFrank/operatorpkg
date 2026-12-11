@@ -23,7 +23,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 
 	ginkgo "github.com/onsi/ginkgo/v2"
@@ -34,7 +33,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-// selecting is a source that selects targets: Selectors, ORed label selectors, or Name, a name of a Tiered or a
+// selecting is a source that selects targets: Selectors, ORed label selectors, or Name, a name of a
 // Containing selector, and the CPU it contributes to each.
 type selecting struct {
 	Selectors []string
@@ -223,60 +222,6 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 		Expect(everything.Equal(nothing)).To(BeFalse())
 		Expect(nothing.Equal(matching(labels.Nothing()))).To(BeTrue())
 		Expect(everything.Equal(matching(labels.Everything()))).To(BeTrue())
-	})
-	ginkgo.It("should change a tiered selector's winner as a later tier appears, and back as it goes", func() {
-		sources := NewStore[string, selecting, struct{}]()
-		byID := IndexOn(func(_ string, e targetEntry) []string {
-			if id, ok := e.Object.Labels["id"]; ok {
-				return []string{id}
-			}
-			return nil
-		})
-		var targets *targetStore
-		targets = objectStore[string, *corev1.Node, poolFields](WithIndex(byID), WithDerived(DerivedFieldOf[string, *corev1.Node](EntrySubset(sources.Reader), func(_ string, e Entry[selecting, struct{}]) GenericSelector[string] {
-			return Tiered[string](IndexTerm(byID, e.Object.Name), KeyTerm(targets.Reader, e.Object.Name))
-		}, selectingUsage, usageField)))
-		put(targets, target("p", 1, ""))
-		sources.Feed("s", selecting{Name: "p", CPU: 1})
-		Expect(usageAt(targets, "p").CPU).To(Equal(int64(1)), "only the name tier holds a key")
-		put(targets, target("q", 1, "id=p"))
-		Expect([]int64{usageAt(targets, "p").CPU, usageAt(targets, "q").CPU}).To(Equal([]int64{0, 1}), "the earlier tier appeared and wins")
-		put(targets, target("q", 2, ""))
-		Expect([]int64{usageAt(targets, "p").CPU, usageAt(targets, "q").CPU}).To(Equal([]int64{1, 0}), "the earlier tier left")
-		remove(targets, types.NamespacedName{Name: "p"})
-		Expect(usageAt(targets, "p").CPU).To(BeZero(), "the name tier went: nothing waits for p")
-		put(targets, target("r", 1, ""))
-		Expect(usageAt(targets, "r").CPU).To(BeZero(), "no tier holds a key")
-		put(targets, target("p", 2, ""))
-		Expect(usageAt(targets, "p").CPU).To(Equal(int64(1)), "the name tier appeared")
-	})
-	ginkgo.It("should notify a tiered selector's new winner once, counted, in the commit that stores it", func() {
-		sources := NewStore[string, selecting, struct{}]()
-		byID := IndexOn(func(_ string, e targetEntry) []string {
-			if id, ok := e.Object.Labels["id"]; ok {
-				return []string{id}
-			}
-			return nil
-		})
-		var targets *targetStore
-		targets = objectStore[string, *corev1.Node, poolFields](WithIndex(byID), WithDerived(DerivedFieldOf[string, *corev1.Node](EntrySubset(sources.Reader), func(_ string, e Entry[selecting, struct{}]) GenericSelector[string] {
-			return Tiered[string](IndexTerm(byID, e.Object.Name), KeyTerm(targets.Reader, e.Object.Name))
-		}, selectingUsage, usageField)))
-		put(targets, target("p", 1, ""))
-		sources.Feed("s", selecting{Name: "p", CPU: 1})
-		var mu sync.Mutex
-		var seen []int64
-		targets.subscribe(func(c Change[string, *corev1.Node, poolFields]) {
-			mu.Lock()
-			defer mu.Unlock()
-			if c.Key == "q" {
-				seen = append(seen, c.New.Derived.CPU)
-			}
-		})
-		put(targets, target("q", 1, "id=p"))
-		mu.Lock()
-		defer mu.Unlock()
-		Expect(seen).To(Equal([]int64{1}), "notified the new winner without its contribution")
 	})
 	ginkgo.It("should resolve a reverse lookup through the target's index, and follow its entries' values", func() {
 		sources := NewStore[string, selecting, struct{}]()

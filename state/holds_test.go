@@ -62,25 +62,6 @@ var _ = ginkgo.Describe("Holds", func() {
 		s.Feed("x", "pool x, renamed")
 		Expect(fields(s, "x").Backoff).To(Equal(backoff{Level: 3}), "a change of the object keeps what's Set")
 	})
-	ginkgo.It("should end every hold on Remove, and grant none after", func() {
-		s := newPools(WithDerived(driftedBackoff()))
-		h := backoffField.Holds(s)
-		s.Feed("x", "drifted")
-		s.Feed("y", "pool y")
-		for _, k := range []string{"x", "y"} {
-			_, ok := h.Set(k, []string{k}, backoff{Level: 5}, 0, admitAll)
-			Expect(ok).To(BeTrue())
-		}
-		h.Remove()
-		Expect(fields(s, "x").Backoff).To(Equal(backoff{Level: 1}), "x's real contribution")
-		Expect(fields(s, "y").Backoff).To(Equal(backoff{}), "y, which contributes nothing")
-		_, ok := h.Set("y", []string{"y"}, backoff{Level: 5}, 0, admitAll)
-		Expect(ok).To(BeFalse(), "a Set once removed")
-		Expect(fields(s, "y").Backoff).To(Equal(backoff{}))
-		Expect(fields(s, "x").Backoff).To(Equal(backoff{Level: 1}), "the DerivedField still writes its real contributions")
-		s.Feed("x", "pool x")
-		Expect(fields(s, "x").Backoff).To(Equal(backoff{}))
-	})
 	ginkgo.It("should panic on a second Holds of a field in one store, and not of the field in another", func() {
 		s := newPools()
 		backoffField.Holds(s)

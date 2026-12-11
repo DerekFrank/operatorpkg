@@ -212,7 +212,7 @@ func (d *builtField[K1, K2, O2, D2, C]) expiresAt(ttl time.Duration) time.Time {
 func (d *builtField[K1, K2, O2, D2, C]) reserveLocked(source K1, keys []K2, value func(real C, exists bool) C, expires time.Time,
 	replacing []K1, pinned bool, admit func(key K2, e Entry[O2, D2]) bool) (*Hold, K2, bool) {
 	var none K2
-	if d.removed || d.unheld {
+	if d.removed {
 		return nil, none, false
 	}
 	s := d.slots[source]
@@ -401,16 +401,4 @@ func identityOf[K comparable, O, D any](_ K, e Entry[O, D]) identity {
 		return identity{uid: o.GetUID()}
 	}
 	return identity{}
-}
-
-// releaseAll ends every hold, moving the field back to each source's real contribution, and grants none after.
-func (d *builtField[K1, K2, O2, D2, C]) releaseAll() {
-	d.to.lock()
-	defer d.to.unlock()
-	d.unheld = true
-	for source, s := range d.slots {
-		if s.held != nil {
-			d.releaseLocked(source, s.held)
-		}
-	}
 }

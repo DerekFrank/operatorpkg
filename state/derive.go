@@ -87,8 +87,6 @@ type builtField[K1, K2 comparable, O2, D2, C any] struct {
 	stopped bool
 	// removed is whether Remove took back what the DerivedField contributed, under to's lock.
 	removed bool
-	// unheld is whether Holds.Remove ended its holds, after which it grants none, under to's lock.
-	unheld bool
 
 	swept       atomic.Bool
 	unsubscribe func()

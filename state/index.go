@@ -231,9 +231,6 @@ func (c *core[K, O, D]) indexLocked(key K, cur, next *slot[O, D]) {
 		}
 		return
 	}
-	if cur.exists != next.exists && c.watched[c] > 0 {
-		c.touched = append(c.touched, Term{Index: c, Value: key})
-	}
 	for _, x := range c.indexes {
 		if c.watched[x.descriptor()] > 0 {
 			x.updateLocked(key, next, &c.touched)

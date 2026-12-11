@@ -22,8 +22,7 @@ import (
 	"slices"
 )
 
-// Term is one value of one index of a target store: Index is the index, an *Index, a *LabelIndex or a store's own map
-// (KeyTerm), and Value a value it indexes entries under. A GenericSelector's Terms are those whose change can change
+// Term is one value of one index of a target store: Index is the index, an *Index or a *LabelIndex, and Value a value it indexes entries under. A GenericSelector's Terms are those whose change can change
 // what it resolves to.
 type Term struct {
 	Index any
@@ -68,8 +67,7 @@ type Lookup[K comparable] struct {
 // lookupCore is a store's core, of whatever object and fields, as a Lookup reads it.
 type lookupCore[K comparable] interface {
 	existsLocked(key K) bool
-	// stateLocked returns the state in the store of index, a Term's Index: an index's, or the store's own for a
-	// KeyTerm, or nil for an index not built into the store.
+	// stateLocked returns the state in the store of index, a Term's Index, or nil for an index not built into the store.
 	stateLocked(index any) any
 }
 
@@ -98,8 +96,7 @@ func (l Lookup[K]) postingsOf(t Term) postings[K] {
 	return p
 }
 
-// Keys returns the keys of the entries t's index holds under t's value, in no particular order. A Term of the store's
-// own map (KeyTerm) holds its key while the entry exists.
+// Keys returns the keys of the entries t's index holds under t's value, in no particular order.
 func (l Lookup[K]) Keys(t Term) iter.Seq[K] { return l.postingsOf(t).postingsLocked(t.Value) }
 
 // Count returns how many keys Keys returns.
@@ -108,46 +105,12 @@ func (l Lookup[K]) Count(t Term) int { return l.postingsOf(t).countLocked(t.Valu
 // Holds returns whether t's index holds key under t's value.
 func (l Lookup[K]) Holds(t Term, key K) bool { return l.postingsOf(t).holdsLocked(t.Value, key) }
 
-// Exists returns whether key's entry exists.
-func (l Lookup[K]) Exists(key K) bool { return l.c.existsLocked(key) }
-
 func (c *core[K, O, D]) existsLocked(key K) bool {
 	sl, _ := c.load(key)
 	return sl.exists
 }
 
-// KeyTerm is the Term of the entry under key in store's own map, which holds key while the entry exists: a tier of a
-// Tiered selector that names an entry by its key.
-func KeyTerm[K comparable, O, D any](store Reader[K, O, D], key K) Term {
-	return Term{Index: store.s, Value: key}
-}
-
-func (c *core[K, O, D]) stateLocked(index any) any {
-	if index == any(c) {
-		return c
-	}
-	return c.indexStates[index]
-}
-
-func (c *core[K, O, D]) postingsLocked(value any) iter.Seq[K] {
-	key := value.(K)
-	return func(yield func(K) bool) {
-		if c.existsLocked(key) {
-			yield(key)
-		}
-	}
-}
-
-func (c *core[K, O, D]) countLocked(value any) int {
-	if c.existsLocked(value.(K)) {
-		return 1
-	}
-	return 0
-}
-
-func (c *core[K, O, D]) holdsLocked(value any, key K) bool {
-	return value.(K) == key && c.existsLocked(key)
-}
+func (c *core[K, O, D]) stateLocked(index any) any { return c.indexStates[index] }
 
 // IndexTerm is the Term of v in idx.
 func IndexTerm[K comparable, O, D any, V comparable](idx *Index[K, O, D, V], v V) Term {
@@ -171,63 +134,6 @@ func (x *indexState[K, O, D, V]) countLocked(value any) int { return x.lookup(va
 // where a value's keys are a keySet.
 func (x *indexState[K, O, D, V]) holdsLocked(value any, key K) bool {
 	return x.lookup(value.(V)).has(key)
-}
-
-// exact is the selector of one key.
-type exact[K comparable] struct{ key K }
-
-// Exact is the selector of key alone, the zero key naming nothing. It resolves through no index and registers no Term,
-// so a target write never re-resolves it, and its contribution waits for an entry that doesn't exist yet, as a
-// DerivedField's key does. A DerivedField's key func(K1, T) K2 is this selector's fast path.
-func Exact[K comparable](key K) GenericSelector[K] { return exact[K]{key: key} }
-
-func (e exact[K]) Resolve(Lookup[K]) iter.Seq[K] {
-	return func(yield func(K) bool) {
-		var zero K
-		if e.key != zero {
-			yield(e.key)
-		}
-	}
-}
-
-func (exact[K]) Terms() []Term { return nil }
-
-func (e exact[K]) Equal(o GenericSelector[K]) bool {
-	other, ok := o.(exact[K])
-	return ok && other.key == e.key
-}
-
-// tiered is the selector of the first tier that holds a key.
-type tiered[K comparable] struct{ tiers []Term }
-
-// Tiered is the selector of the keys the first of tiers that holds any holds, such as a Node named by its providerID,
-// else by its name: each tier is a Term of an index of the target store, or a KeyTerm. It
-// registers every tier, as a later tier appearing, or an earlier one going, changes which one wins. It resolves anew on
-// every touch of a tier, O(tiers). A store whose entry identity is known by several names is aliasing, not a selector:
-// it keys by one, and indexes the others.
-func Tiered[K comparable](tiers ...Term) GenericSelector[K] { return tiered[K]{tiers: tiers} }
-
-func (t tiered[K]) Resolve(l Lookup[K]) iter.Seq[K] {
-	return func(yield func(K) bool) {
-		for _, tier := range t.tiers {
-			if l.Count(tier) == 0 {
-				continue
-			}
-			for k := range l.Keys(tier) {
-				if !yield(k) {
-					return
-				}
-			}
-			return
-		}
-	}
-}
-
-func (t tiered[K]) Terms() []Term { return t.tiers }
-
-func (t tiered[K]) Equal(o GenericSelector[K]) bool {
-	other, ok := o.(tiered[K])
-	return ok && slices.Equal(other.tiers, t.tiers)
 }
 
 // containing is the selector of the entries an index holds under one value.
