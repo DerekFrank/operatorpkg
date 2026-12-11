@@ -177,7 +177,7 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 			WithDerived(DerivedFieldOf[string, *corev1.Node](EntrySubset(sources.Reader), labelSelected(idx), selectingUsage, usageField)),
 			WithDerived(DeriveFromSelf(func(_ string, e targetEntry) Object[string] { return Object[string]{Object: e.Object.Labels["zone"]} },
 				func(k string, _ Object[string]) string { return k },
-				func(string, Object[string]) Count { return 1 }, poolHandles.Claims)))
+				func(string, Object[string]) Sum[int] { return Sum[int]{N: 1} }, poolHandles.Claims)))
 		var freed atomic.Int32
 		first := target("a", 1, "zone=a")
 		runtime.SetFinalizer(first, func(*corev1.Node) { freed.Add(1) })

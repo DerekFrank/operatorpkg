@@ -194,7 +194,7 @@ var _ = ginkgo.Describe("Gate", func() {
 		pods := podStore(unsynced, g)
 		count := DerivedFieldOf[string, *corev1.Node](EntrySubset(pods.Reader), func(_ types.NamespacedName, e Entry[*corev1.Pod, struct{}]) string {
 			return e.Object.Spec.NodeName
-		}, func(types.NamespacedName, Entry[*corev1.Pod, struct{}]) Count { return 1 }, nodePodsFields.Pods)
+		}, func(types.NamespacedName, Entry[*corev1.Pod, struct{}]) Sum[int] { return Sum[int]{N: 1} }, nodePodsFields.Pods)
 		// The Node store's own source has synced.
 		nodes := nodeStore(statetest.NewObjects(), g, WithDerived(count))
 		Expect(nodes.Synced()).To(BeFalse())
@@ -207,7 +207,7 @@ var _ = ginkgo.Describe("Gate", func() {
 		pods := objectStoreOf[types.NamespacedName, *corev1.Pod, struct{}](statetest.NewUnsyncedObjects(), WithGate(g), WithName("Workload"))
 		count := DerivedFieldOf[string, *corev1.Node](EntrySubset(pods.Reader), func(_ types.NamespacedName, e Entry[*corev1.Pod, struct{}]) string {
 			return e.Object.Spec.NodeName
-		}, func(types.NamespacedName, Entry[*corev1.Pod, struct{}]) Count { return 1 }, nodePodsFields.Pods)
+		}, func(types.NamespacedName, Entry[*corev1.Pod, struct{}]) Sum[int] { return Sum[int]{N: 1} }, nodePodsFields.Pods)
 		objectStoreOf[string, *corev1.Node, nodePods](statetest.NewObjects(), WithGate(g), WithDerived(count), WithName("Host"))
 		NewStore[string, int, struct{}](WithGate(g), WithName("Count"))
 		g.mu.Lock()

@@ -26,10 +26,7 @@ type SumString struct{ Name string }
 type SumEmpty struct{}
 
 // +state:contribution=count
-type CountTwo struct{ A, B int }
-
-// +state:contribution=count
-type CountFloat struct{ F float64 }
+type Count struct{ N int }
 
 // Target is a struct a sum adds into.
 type Target struct{ N int }
@@ -51,55 +48,6 @@ type SumBlank struct {
 
 // +state:contribution=value,into=string
 type ValueMismatch struct{ N int }
-
-// +state:contribution=keyed,into=map[string]int
-type KeyedMissing struct {
-	Key   string
-	Value int
-}
-
-// +state:contribution=keyed,into=map[string]int
-type KeyedExtra struct {
-	Key   string
-	Value int
-	Set   bool
-	Other int
-}
-
-// +state:contribution=keyed,into=map[string]int
-type KeyedSetNotBool struct {
-	Key   string
-	Value int
-	Set   int
-}
-
-// +state:contribution=keyed,into=map[int]int
-type KeyedMap struct {
-	Key   string
-	Value int
-	Set   bool
-}
-
-// +state:contribution=keyed,into=Target
-type KeyedNotMap struct {
-	Key   string
-	Value int
-	Set   bool
-}
-
-// +state:contribution=keyed,into=map[string]func()
-type KeyedValueNoEqual struct {
-	Key   string
-	Value func()
-	Set   bool
-}
-
-// +state:contribution=keyed
-type KeyedNoInto struct {
-	Key   string
-	Value int
-	Set   bool
-}
 
 // Sample is what a latest samples into.
 type Sample struct {

@@ -131,7 +131,7 @@ var _ = ginkgo.Describe("DerivedOf", func() {
 			WithDerived(DerivedFieldOf[string, *corev1.Node](ObjectSubset(pods.Reader), podNode,
 				CountOne[types.NamespacedName, Object[*corev1.Pod]], nodePodsFields.Pods)),
 			WithDerived(DerivedFieldOf[string, *corev1.Node](ObjectSubset(pods.Reader), podNode,
-				func(_ types.NamespacedName, o Object[*corev1.Pod]) Count {
+				func(_ types.NamespacedName, o Object[*corev1.Pod]) Sum[int] {
 					return CountIf(o.Object.Status.Phase == corev1.PodPending)
 				}, nodePodsFields.Pending)))
 		Expect(DerivedOf(nodes.Reader, "n1")).To(BeZero(), "want the zero fields of a key nothing counts toward")
@@ -153,10 +153,10 @@ var _ = ginkgo.Describe("DerivedOf", func() {
 
 var _ = ginkgo.Describe("CountIf and CountOne", func() {
 	ginkgo.It("should count one for a set flag and for any source", func() {
-		Expect(CountIf(true)).To(Equal(Count(1)))
-		Expect(CountIf(false)).To(Equal(Count(0)))
-		Expect(CountOne(types.NamespacedName{}, struct{}{})).To(Equal(Count(1)))
-		Expect(CountOne("", 0)).To(Equal(Count(1)))
+		Expect(CountIf(true)).To(Equal(Sum[int]{N: 1}))
+		Expect(CountIf(false)).To(Equal(Sum[int]{}))
+		Expect(CountOne(types.NamespacedName{}, struct{}{})).To(Equal(Sum[int]{N: 1}))
+		Expect(CountOne("", 0)).To(Equal(Sum[int]{N: 1}))
 	})
 })
 

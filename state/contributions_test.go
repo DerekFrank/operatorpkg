@@ -25,23 +25,23 @@ import (
 )
 
 var _ = ginkgo.Describe("Contributions", func() {
-	ginkgo.It("should keep the laws for a Count", func() {
+	ginkgo.It("should keep the laws for a Sum of integers", func() {
 		for _, base := range []int{0, 3, -2} {
-			statetest.ExpectContribution(ginkgo.GinkgoT(), base, Count(1), Count(1))
-			statetest.ExpectContribution(ginkgo.GinkgoT(), base, Count(1), Count(0))
-			statetest.ExpectContribution(ginkgo.GinkgoT(), base, Count(2), Count(5))
+			statetest.ExpectContribution(ginkgo.GinkgoT(), base, Sum[int]{N: 1}, Sum[int]{N: 1})
+			statetest.ExpectContribution(ginkgo.GinkgoT(), base, Sum[int]{N: 1}, Sum[int]{})
+			statetest.ExpectContribution(ginkgo.GinkgoT(), base, Sum[int]{N: 2}, Sum[int]{N: 5})
 		}
-		Expect(Count(1).Covers(Count(3))).To(BeTrue(), "a count that counts covers a hold")
-		Expect(Count(-1).Covers(Count(1))).To(BeTrue(), "a count that counts covers a hold")
-		Expect(Count(0).Covers(Count(1))).To(BeFalse(), "a zero count covered a hold")
+		Expect(Sum[int]{N: 1}.Covers(Sum[int]{N: 3})).To(BeTrue(), "a sum that counts covers a hold")
+		Expect(Sum[int]{N: -1}.Covers(Sum[int]{N: 1})).To(BeTrue(), "a sum that counts covers a hold")
+		Expect(Sum[int]{}.Covers(Sum[int]{N: 1})).To(BeFalse(), "a zero sum covered a hold")
 	})
-	ginkgo.It("should keep the laws for a Sum", func() {
+	ginkgo.It("should keep the laws for a Sum of floats", func() {
 		for _, base := range []float64{0, 1.5, -2} {
-			statetest.ExpectContribution(ginkgo.GinkgoT(), base, Sum(0.5), Sum(2))
-			statetest.ExpectContribution(ginkgo.GinkgoT(), base, Sum(1), Sum(0))
+			statetest.ExpectContribution(ginkgo.GinkgoT(), base, Sum[float64]{N: 0.5}, Sum[float64]{N: 2})
+			statetest.ExpectContribution(ginkgo.GinkgoT(), base, Sum[float64]{N: 1}, Sum[float64]{})
 		}
-		Expect(Sum(0.5).Covers(Sum(2))).To(BeTrue(), "a sum that adds covers a hold")
-		Expect(Sum(0).Covers(Sum(2))).To(BeFalse(), "a zero sum covered a hold")
+		Expect(Sum[float64]{N: 0.5}.Covers(Sum[float64]{N: 2})).To(BeTrue(), "a sum that adds covers a hold")
+		Expect(Sum[float64]{}.Covers(Sum[float64]{N: 2})).To(BeFalse(), "a zero sum covered a hold")
 	})
 	ginkgo.It("should keep the laws for a Value from a field no other source sets", func() {
 		statetest.ExpectContribution(ginkgo.GinkgoT(), "", Value[string]{V: "a"}, Value[string]{V: "b"})
@@ -53,9 +53,9 @@ var _ = ginkgo.Describe("Contributions", func() {
 	})
 	ginkgo.It("should write only the field its DerivedField names", func() {
 		nodeClaims := newNodeClaims()
-		s := newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, func(types.NamespacedName, nodeClaimEntry) Count { return 1 },
+		s := newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, func(types.NamespacedName, nodeClaimEntry) Sum[int] { return Sum[int]{N: 1} },
 			poolHandles.Claims)),
-			WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, func(k types.NamespacedName, e nodeClaimEntry) Count { return Count(usageOf(k, e).CPU) },
+			WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, func(k types.NamespacedName, e nodeClaimEntry) Sum[int] { return Sum[int]{N: int(usageOf(k, e).CPU)} },
 				poolHandles.Reserved)))
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		put(nodeClaims, nodeClaim("b", "x", 1, "4"))
@@ -64,7 +64,7 @@ var _ = ginkgo.Describe("Contributions", func() {
 		Expect(fields(s, "x")).To(Equal(poolFields{Claims: 1, Reserved: 4}))
 	})
 	// A Value keeps the laws one contribution at a time, yet folds two sources into one key wrong: the first to leave
-	// zeroes what the other still contributes. A many-to-one fold is a Count, a Sum or a contribution of its own.
+	// zeroes what the other still contributes. A many-to-one fold is a Sum or a contribution of its own.
 	ginkgo.It("should break with two contributors to one key", func() {
 		nodeClaims := newNodeClaims()
 		s := NewStore[string, string, linked](WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf,

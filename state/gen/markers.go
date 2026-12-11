@@ -284,7 +284,7 @@ func (g *pkgGen) parseMarker(m *marked, pos token.Pos, text string) {
 		kindName, rest, _ := strings.Cut(args, ",")
 		kindName = strings.TrimSpace(kindName)
 		if sep != '=' || kindName == "" {
-			g.errorf(pos, "+state:contribution needs its kind: +state:contribution=sum, count, value, keyed or latest")
+			g.errorf(pos, "+state:contribution needs its kind: +state:contribution=sum, value or latest")
 			return
 		}
 		opts, ok := g.parseOpts(pos, "contribution", rest, []string{"into", "by", "tiebreak", "count"})

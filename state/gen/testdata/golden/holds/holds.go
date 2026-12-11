@@ -25,8 +25,8 @@ func (n Nominations) Covers(Nominations) bool { return n != 0 }
 //
 // +state:contribution=sum
 type Usage struct {
-	Pods     int
-	Requests corev1.ResourceList
+	Pods int
+	CPU  int64
 }
 
 // NodeClaimDerived mixes held fields, one of a hand-written contribution and one of a generated one, with fields
@@ -41,6 +41,7 @@ type NodeClaimDerived struct {
 	Nominations Nominations
 	Deleting    bool
 	Usage       Usage // +state:holds
+	Phase       corev1.NodePhase
 }
 
 // nominationInputs reads a held field's version.

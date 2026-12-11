@@ -414,11 +414,11 @@ var _ = ginkgo.Describe("ObjectStore sweep", func() {
 		var calls atomic.Int32
 		pools := NewStore[string, string, poolFields](WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader),
 			func(types.NamespacedName, Entry[*corev1.Node, struct{}]) string { return "pool" },
-			func(types.NamespacedName, Entry[*corev1.Node, struct{}]) Count {
+			func(types.NamespacedName, Entry[*corev1.Node, struct{}]) Sum[int] {
 				if calls.Add(1) == 1 {
 					<-release
 				}
-				return 1
+				return Sum[int]{N: 1}
 			},
 			poolHandles.Reserved)))
 		ginkgo.DeferCleanup(pools.Close)

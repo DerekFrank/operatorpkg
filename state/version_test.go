@@ -157,7 +157,7 @@ var _ = ginkgo.Describe("Field versions", func() {
 	ginkgo.It("should panic on a DerivedField of the zero Field", func() {
 		Expect(func() {
 			DerivedFieldOf[string, string](EntrySubset(NewStore[string, int, struct{}]().Reader), func(k string, _ Entry[int, struct{}]) string { return k },
-				func(string, Entry[int, struct{}]) Count { return 1 }, Field[poolFields, int]{})
+				func(string, Entry[int, struct{}]) Sum[int] { return Sum[int]{N: 1} }, Field[poolFields, int]{})
 		}).To(PanicWith(ContainSubstring("the zero Field")))
 	})
 })

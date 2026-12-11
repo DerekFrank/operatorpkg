@@ -534,7 +534,7 @@ var _ = ginkgo.Describe("Close", func() {
 	ginkgo.It("should drop every subscriber, so a DerivedField from it into another store stops updating", func() {
 		cpus := NewStore[string, int64, struct{}]()
 		s := newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(cpus.Reader), func(string, Entry[int64, struct{}]) string { return "x" },
-			func(_ string, e Entry[int64, struct{}]) Count { return Count(e.Object) },
+			func(_ string, e Entry[int64, struct{}]) Sum[int] { return Sum[int]{N: int(e.Object)} },
 			poolHandles.Claims)))
 		var notes int
 		note := func(Change[string, int64, struct{}]) { notes++ }

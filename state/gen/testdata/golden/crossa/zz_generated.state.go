@@ -5,7 +5,6 @@ package crossa
 import (
 	"maps"
 
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 )
 
@@ -21,53 +20,12 @@ func (a Usage) Equal(b Usage) bool {
 		maps.EqualFunc(a.Requests, b.Requests, func(x, y resource.Quantity) bool { return x.Cmp(y) == 0 })
 }
 
-// Update returns f with x in place of prev, field by field: the zero Usage contributes nothing.
-func (x Usage) Update(f Usage, prev Usage) Usage {
-	f.Pods = f.Pods + (x.Pods - prev.Pods)
-	f.Requests = stateGenSumResources(f.Requests, x.Requests, prev.Requests)
-	return f
+// Update returns x, which sets the field: the zero Usage, which removes a source, zeroes it.
+func (x Usage) Update(Usage, Usage) Usage {
+	return x
 }
 
-// Covers returns whether x adds anything.
+// Covers returns whether x isn't the zero Usage, compared as Equal compares.
 func (x Usage) Covers(Usage) bool {
-	return x.Pods != 0 ||
-		stateGenNonZeroResources(x.Requests)
-}
-
-// stateGenNonZeroResources returns whether r has a resource that isn't zero.
-func stateGenNonZeroResources(r corev1.ResourceList) bool {
-	for _, q := range r {
-		if !q.IsZero() {
-			return true
-		}
-	}
-	return false
-}
-
-// stateGenSumResources returns f with x in place of prev, resource by resource, without the resources
-// that reach zero, nil for none. It leaves f intact.
-func stateGenSumResources(f, x, prev corev1.ResourceList) corev1.ResourceList {
-	out := make(corev1.ResourceList, len(f)+len(x))
-	for k, q := range f {
-		out[k] = q.DeepCopy()
-	}
-	for k, q := range x {
-		s := out[k]
-		s.Add(q)
-		out[k] = s
-	}
-	for k, q := range prev {
-		s := out[k]
-		s.Sub(q)
-		out[k] = s
-	}
-	for k, q := range out {
-		if q.IsZero() {
-			delete(out, k)
-		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
+	return !x.Equal(Usage{})
 }

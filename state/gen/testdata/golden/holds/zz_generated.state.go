@@ -3,31 +3,28 @@
 package holds
 
 import (
-	"maps"
-
 	"github.com/awslabs/operatorpkg/state"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/types"
 )
 
 // Equal reports whether a and b are equal, field by field.
 func (a Usage) Equal(b Usage) bool {
 	return a.Pods == b.Pods &&
-		maps.EqualFunc(a.Requests, b.Requests, func(x, y resource.Quantity) bool { return x.Cmp(y) == 0 })
+		a.CPU == b.CPU
 }
 
 // Update returns f with x in place of prev, field by field: the zero Usage contributes nothing.
 func (x Usage) Update(f Usage, prev Usage) Usage {
 	f.Pods = f.Pods + (x.Pods - prev.Pods)
-	f.Requests = stateGenSumResources(f.Requests, x.Requests, prev.Requests)
+	f.CPU = f.CPU + (x.CPU - prev.CPU)
 	return f
 }
 
 // Covers returns whether x adds anything.
 func (x Usage) Covers(Usage) bool {
 	return x.Pods != 0 ||
-		stateGenNonZeroResources(x.Requests)
+		x.CPU != 0
 }
 
 // Entry is an entry of the NodeClaim store: a *corev1.Node and its NodeClaimDerived.
@@ -49,11 +46,13 @@ var Fields = struct {
 	Nominations state.HoldableField[types.NamespacedName, string, *corev1.Node, NodeClaimDerived, Nominations]
 	Deleting    state.Field[NodeClaimDerived, bool]
 	Usage       state.HoldableField[string, string, *corev1.Node, NodeClaimDerived, Usage]
+	Phase       state.Field[NodeClaimDerived, corev1.NodePhase]
 }{
 	Cost:        state.FieldAt(0, "holds.NodeClaimDerived.Cost", func(d *NodeClaimDerived) *float64 { return &d.Cost }, func(a, b float64) bool { return a == b }),
 	Nominations: state.HoldableFieldAt[types.NamespacedName, string, *corev1.Node, NodeClaimDerived](1, "holds.NodeClaimDerived.Nominations", func(d *NodeClaimDerived) *Nominations { return &d.Nominations }),
 	Deleting:    state.FieldAt(2, "holds.NodeClaimDerived.Deleting", func(d *NodeClaimDerived) *bool { return &d.Deleting }, func(a, b bool) bool { return a == b }),
 	Usage:       state.HoldableFieldAt[string, string, *corev1.Node, NodeClaimDerived](3, "holds.NodeClaimDerived.Usage", func(d *NodeClaimDerived) *Usage { return &d.Usage }),
+	Phase:       state.FieldAt(4, "holds.NodeClaimDerived.Phase", func(d *NodeClaimDerived) *corev1.NodePhase { return &d.Phase }, func(a, b corev1.NodePhase) bool { return a == b }),
 }
 
 // nominationInputsSubset is the subset of the entries of the NodeClaim store that nominationInputs holds.
@@ -71,42 +70,4 @@ var nominationInputsSubset = state.SubsetSpec[string, *corev1.Node, NodeClaimDer
 func (a nominationInputs) Equal(b nominationInputs) bool {
 	return a.nominations.Version == b.nominations.Version &&
 		a.deleting == b.deleting
-}
-
-// stateGenNonZeroResources returns whether r has a resource that isn't zero.
-func stateGenNonZeroResources(r corev1.ResourceList) bool {
-	for _, q := range r {
-		if !q.IsZero() {
-			return true
-		}
-	}
-	return false
-}
-
-// stateGenSumResources returns f with x in place of prev, resource by resource, without the resources
-// that reach zero, nil for none. It leaves f intact.
-func stateGenSumResources(f, x, prev corev1.ResourceList) corev1.ResourceList {
-	out := make(corev1.ResourceList, len(f)+len(x))
-	for k, q := range f {
-		out[k] = q.DeepCopy()
-	}
-	for k, q := range x {
-		s := out[k]
-		s.Add(q)
-		out[k] = s
-	}
-	for k, q := range prev {
-		s := out[k]
-		s.Sub(q)
-		out[k] = s
-	}
-	for k, q := range out {
-		if q.IsZero() {
-			delete(out, k)
-		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
 }

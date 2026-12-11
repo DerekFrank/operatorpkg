@@ -19,7 +19,7 @@ type Window struct {
 
 // Usage is a generated contribution into itself, not comparable, which another package's held field may be.
 //
-// +state:contribution=sum
+// +state:contribution=value
 type Usage struct {
 	Pods     int
 	Requests corev1.ResourceList

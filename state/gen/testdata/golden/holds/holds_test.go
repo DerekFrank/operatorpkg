@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/awslabs/operatorpkg/state"
@@ -33,7 +32,7 @@ func TestHolds(t *testing.T) {
 	if got := state.Get(Fields.Usage.Field, e); got.Pods != 1 {
 		t.Errorf("got %+v", got)
 	}
-	u := Usage{Pods: 1, Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1")}}
+	u := Usage{Pods: 1, CPU: 1000}
 	if got := u.Update(Usage{}, Usage{}); !got.Equal(u) {
 		t.Errorf("got %+v, want %+v", got, u)
 	}

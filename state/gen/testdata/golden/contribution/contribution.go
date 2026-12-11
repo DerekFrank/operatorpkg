@@ -5,60 +5,48 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/types"
-
-	"github.com/awslabs/operatorpkg/state"
 )
 
 // NodeCounts are a NodePool's node counts, shaped as Karpenter's.
 type NodeCounts struct {
 	Nodes     int
 	Unhealthy int
-}
-
-// nodeCount is a Node's contribution to its counts, shaped as Karpenter's: a sum into a struct of fields of its
-// fields' names, converting each state.Count to the int it adds to.
-//
-// +state:contribution=sum,into=NodeCounts
-type nodeCount struct {
-	nodes     state.Count
-	unhealthy state.Count
+	Cost      int64
 }
 
 // Cost is a price per hour in millionths.
 type Cost int64
 
-// costSum is a NodeClaim's cost, shaped as Karpenter's: a count of one field, into a scalar.
+// nodeCount is a Node's contribution to its counts, shaped as Karpenter's: a sum into a struct of fields of its
+// fields' names, converting a Cost to the int64 it adds to.
 //
-// +state:contribution=count,into=Cost
-type costSum struct {
-	cost Cost
+// +state:contribution=sum,into=NodeCounts
+type nodeCount struct {
+	nodes     int
+	unhealthy int
+	cost      Cost
 }
 
-// Usage is a sum into itself, of a number of each kind, a Quantity and a ResourceList.
+// Usage is a sum into itself, of a number of each kind.
 //
 // +state:contribution=sum
 type Usage struct {
-	Pods     int
-	Cost     float64
-	Storage  resource.Quantity
-	Requests corev1.ResourceList
+	Pods int
+	Cost float64
+	CPU  int32
 }
 
-// Pods is a count into itself.
+// Disruption is a sum into itself with its own Covers, shaped as Karpenter's NodePool disruption counts.
 //
-// +state:contribution=count
-type Pods struct {
-	N int32
+// +state:contribution=sum
+type Disruption struct {
+	Nodes      int
+	Disrupting int
 }
 
-// linked sets a NodeClaim's Node, shaped as Karpenter's state.Value of a join: a value into its field's type.
-//
-// +state:contribution=value,into=*corev1.Node
-type linked struct {
-	node *corev1.Node
-}
+// Covers returns whether the node counts as disrupting, or counts toward no budget at all.
+func (d Disruption) Covers(Disruption) bool { return d.Disrupting != 0 || d.Nodes == 0 }
 
 // Quota is a value into itself.
 //
@@ -67,32 +55,6 @@ type Quota struct {
 	UID        types.UID
 	Generation int64
 	Limits     corev1.ResourceList
-}
-
-// LaunchOption is an instance type's launch option.
-//
-// +state:equal
-type LaunchOption struct {
-	Capacity corev1.ResourceList
-}
-
-// instanceType is an instance type's launch option, keyed by its name, into a persistent map, shaped as Karpenter's
-// state.Keyed.
-//
-// +state:contribution=keyed,into=state.Map[string, LaunchOption]
-type instanceType struct {
-	key   string
-	value LaunchOption
-	set   bool
-}
-
-// offering is keyed into a Go map.
-//
-// +state:contribution=keyed,into=map[string]int64
-type offering struct {
-	Key   string
-	Value int64
-	Set   bool
 }
 
 // Latest is a DaemonSet's newest pod, shaped as Karpenter's daemonset.Latest.

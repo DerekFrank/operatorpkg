@@ -31,7 +31,7 @@ import (
 // checkContributions reports each type of the package that implements state.Contribution without a
 // statetest.ExpectContribution or ExpectContributionWith call in the package's tests. It reads the test files of the
 // package's directory, so a Contribution an external test checks through an export_test.go alias counts too. A shared
-// contribution, such as state.Count, is checked once, in the package that declares it, the state package included; a
+// contribution, such as state.Sum, is checked once, in the package that declares it, the state package included; a
 // package that only uses one declares no Contribution and owes no test of it. A Contribution state-gen generates, whose
 // Update is in a file state-gen wrote, owes none either: state-gen's golden tests check the laws of what it writes.
 func checkContributions(c *checker) {

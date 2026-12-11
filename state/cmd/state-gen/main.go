@@ -20,10 +20,11 @@
 // on a field of a +state:derived struct, one whose type is its own state.Contribution, makes its handle in Fields a
 // state.HoldableField, which has Holds, of sources keyed by the store's key, or by the KeyType source= names; and
 //
-//	// +state:contribution=sum|count|value|keyed|latest[,into=F]
+//	// +state:contribution=sum|value|latest[,into=F]
 //
 // on a struct type generates its Update(f F, prev T) F, Equal and Covers, of the kind's semantics, F being T unless
-// into= names it; a latest also takes by=, tiebreak= and count=.
+// into= names it, and a value's always T; a latest also takes by=, tiebreak= and count=. A type with its own Covers
+// keeps it.
 //
 // A field of a type marked in another package, the run's or a dependency, reads what that type's markers generate,
 // not that package's generated file, so one run of many packages writes what a run of each writes, and a run writes

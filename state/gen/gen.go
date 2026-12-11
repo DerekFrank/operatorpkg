@@ -60,8 +60,8 @@ type File struct {
 // marker's comment, at the column of its //, for a malformed marker, a bad option or argument of one, such as a key= or
 // source= type that doesn't resolve, a marker where none belongs, and a generated name that clashes; the type name's
 // identifier for a type that can't have its markers or already has a method they generate; and the field's name for a
-// field of a marked type that can't be generated, such as one whose type isn't comparable. A clash of a generated
-// helper is at the first file's package clause. Pos is never the column of an argument within a marker.
+// field of a marked type that can't be generated, such as one whose type isn't comparable. Pos is never the column of
+// an argument within a marker.
 type Error struct {
 	Pos token.Position
 	Msg string
@@ -202,14 +202,12 @@ type pkgGen struct {
 	marked []*marked
 	// declared are the names the generated file declares, so far, and where the source asked for them.
 	declared map[string]token.Pos
-	// helpers are the helper functions the generated code calls, by name, written once at the end of the file.
-	helpers map[string]string
 	// typeErr is the package's first type error, which explains a field of an invalid type.
 	typeErr string
 }
 
 func newPkgGen(cfg Config, pkg *packages.Package, p *program) *pkgGen {
-	g := &pkgGen{program: p, cfg: cfg, pkg: pkg, declared: map[string]token.Pos{}, helpers: map[string]string{}}
+	g := &pkgGen{program: p, cfg: cfg, pkg: pkg, declared: map[string]token.Pos{}}
 	g.dir = filepath.Dir(pkg.GoFiles[0])
 	g.imports = newImports(pkg, cfg.OutputFile)
 	for _, e := range pkg.Errors {
@@ -315,16 +313,13 @@ func (g *pkgGen) generate() []byte {
 		if m.subset != nil {
 			g.writeSubset(&body, m, kinds)
 		}
-		if m.contrib != nil && m.contrib.kind == "keyed" {
-			g.writeKeyedEqual(&body, m)
-		} else if m.hasEqual() && (m.contribution == nil || m.contrib != nil || m.equal != nil || m.subset != nil) {
+		if m.hasEqual() && (m.contribution == nil || m.contrib != nil || m.equal != nil || m.subset != nil) {
 			g.writeEqual(&body, m)
 		}
 		if m.contrib != nil {
 			g.writeContribution(&body, m)
 		}
 	}
-	g.writeHelpers(&body)
 	if len(g.errs) > 0 {
 		return nil
 	}
