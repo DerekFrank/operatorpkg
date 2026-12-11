@@ -84,7 +84,7 @@ var _ = ginkgo.Describe("ObjectStore", func() {
 	ginkgo.BeforeEach(func() {
 		objects = statetest.NewObjects()
 		nodeClaims = newObjectNodeClaims(objects)
-		s = newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, usageOf, usageField)))
+		s = newPools(WithDerived(DerivedFieldOf[string, string](nodeClaims.Reader, poolOf, usageOf, usageField)))
 	})
 
 	ginkgo.It("should apply the newest version on each notification, and drop the entry once it's gone", func() {
@@ -101,7 +101,7 @@ var _ = ginkgo.Describe("ObjectStore", func() {
 	ginkgo.It("should do nothing for a duplicate delivery", func() {
 		var changes, dispatched int
 		nodeClaims.subscribe(func(entryChange[types.NamespacedName, *corev1.Node, struct{}]) { changes++ })
-		counts := NewStore[string, string, dispatchFields](WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, func(_ types.NamespacedName, e nodeClaimEntry) counted {
+		counts := NewStore[string, string, dispatchFields](WithDerived(DerivedFieldOf[string, string](nodeClaims.Reader, poolOf, func(_ types.NamespacedName, e nodeClaimEntry) counted {
 			dispatched++
 			return counted{Name: e.Object.Name, CPU: e.Object.Status.Capacity.Cpu().Value()}
 		}, dispatchesField)))
@@ -279,7 +279,7 @@ var _ = ginkgo.Describe("ObjectStore", func() {
 	})
 	ginkgo.It("should hold Derived for a key until its object arrives", func() {
 		nodeClaims := newNodeClaims()
-		byName := objectStore[types.NamespacedName, *corev1.Node, poolFields](WithDerived(DerivedFieldOf[types.NamespacedName, *corev1.Node](EntrySubset(nodeClaims.Reader), func(_ types.NamespacedName, e nodeClaimEntry) types.NamespacedName {
+		byName := objectStore[types.NamespacedName, *corev1.Node, poolFields](WithDerived(DerivedFieldOf[types.NamespacedName, *corev1.Node](nodeClaims.Reader, func(_ types.NamespacedName, e nodeClaimEntry) types.NamespacedName {
 			return types.NamespacedName{Name: e.Object.Labels[poolLabel]}
 		}, usageOf, usageField)))
 		var notes int
@@ -307,7 +307,7 @@ var _ = ginkgo.Describe("ObjectStore over the overlay", func() {
 		objects = statetest.NewObjects()
 		kubeClient = objects.Client(&corev1.Node{})
 		nodeClaims = newObjectNodeClaims(objects)
-		s = newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, func(_ types.NamespacedName, e nodeClaimEntry) usage {
+		s = newPools(WithDerived(DerivedFieldOf[string, string](nodeClaims.Reader, poolOf, func(_ types.NamespacedName, e nodeClaimEntry) usage {
 			return usage{CPU: lo.Ternary[int64](e.Object.DeletionTimestamp.IsZero(), 0, 1), Count: 1}
 		}, usageField)))
 		nc = nodeClaim("a", "x", 0, "1")
@@ -412,7 +412,7 @@ var _ = ginkgo.Describe("ObjectStore sweep", func() {
 		// releases it, as a delivery still pending on another goroutine would be.
 		release := make(chan struct{})
 		var calls atomic.Int32
-		pools := NewStore[string, string, poolFields](WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader),
+		pools := NewStore[string, string, poolFields](WithDerived(DerivedFieldOf[string, string](nodeClaims.Reader,
 			func(types.NamespacedName, Entry[*corev1.Node, struct{}]) string { return "pool" },
 			func(types.NamespacedName, Entry[*corev1.Node, struct{}]) Sum[int] {
 				if calls.Add(1) == 1 {

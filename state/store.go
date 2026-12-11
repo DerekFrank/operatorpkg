@@ -59,12 +59,12 @@ func (e Entry[O, D]) Equal(o Entry[O, D]) bool {
 	return e.objectVersion == o.objectVersion && e.versions.same(o.versions)
 }
 
-// EntrySubset returns the Subset of store's entries that is the whole entry, for a DerivedField whose key or
-// contribution reads the entry's Derived fields, such as a pod's eviction cost onto its Node, which reads the
-// pod's own Derived.Cost. A DerivedField of it recomputes on every change and touch without comparing subsets: an
+// entrySubset returns the Subset of store's entries that is the whole entry, a DerivedFieldOf's of a Reader, for one
+// whose key or contribution reads the entry's Derived fields, such as a pod's eviction cost onto its Node, which reads
+// the pod's own Derived.Cost. A DerivedField of it recomputes on every change and touch without comparing subsets: an
 // entry moves on nearly every change, so keeping what to compare with costs more than the recomputes it saves. A
 // DerivedField that reads less takes a narrower Subset, as one that reads only the object takes ObjectSubset.
-func EntrySubset[K comparable, O, D any](store Reader[K, O, D]) *Subset[K, O, D, Entry[O, D]] {
+func entrySubset[K comparable, O, D any](store Reader[K, O, D]) *Subset[K, O, D, Entry[O, D]] {
 	t := SubsetOf(store, func(_ K, e Entry[O, D]) Entry[O, D] { return e })
 	t.entry = true
 	return t

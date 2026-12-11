@@ -98,7 +98,7 @@ func newSubsetVolumes() *subsetVolumes {
 		return mountsOf(k, e.Object.PVCs)
 	})
 	v.pods = NewStore[types.NamespacedName, testPod, podVolumes](WithIndex(byMount), WithDerived(DerivedFieldOf[types.NamespacedName, testPod](
-		EntrySubset(v.volumes.Reader),
+		v.volumes.Reader,
 		func(k types.NamespacedName, _ Entry[testVolume, struct{}]) GenericSelector[types.NamespacedName] {
 			return Containing(byMount, k)
 		},

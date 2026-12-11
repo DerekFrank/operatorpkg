@@ -113,7 +113,7 @@ var _ = ginkgo.Describe("Store Source", func() {
 		type usage struct{ Pods, CPU int }
 		nodes := NewStore[string, usage, struct{}]()
 		type podCount struct{ Pods int }
-		pods := NewStore[string, string, podCount](WithDerived(DerivedFieldOf[string, string](EntrySubset(nodes.Reader), func(key string, e Entry[usage, struct{}]) string {
+		pods := NewStore[string, string, podCount](WithDerived(DerivedFieldOf[string, string](nodes.Reader, func(key string, e Entry[usage, struct{}]) string {
 			return lo.Ternary(e.Object.Pods > 0, key, "")
 		},
 			func(_ string, e Entry[usage, struct{}]) Value[int] { return Value[int]{V: e.Object.Pods} },
@@ -131,7 +131,7 @@ var _ = ginkgo.Describe("Store Source", func() {
 		defer cancel()
 		from := statetest.NewUnsyncedObjects()
 		nodeClaims := NewObjectStore[types.NamespacedName, *corev1.Node, struct{}](from.Source(&corev1.Node{}), NewGate())
-		pools := newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, usageOf, usageField)))
+		pools := newPools(WithDerived(DerivedFieldOf[string, string](nodeClaims.Reader, poolOf, usageOf, usageField)))
 		waitCtx, waitCancel := context.WithTimeout(ctx, 100*time.Millisecond)
 		defer waitCancel()
 		Expect(pools.Source(nil).WaitForSync(waitCtx)).ToNot(Succeed(), "WaitForSync returned before the store its fields derive from synced")

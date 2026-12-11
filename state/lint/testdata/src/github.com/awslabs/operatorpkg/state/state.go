@@ -125,9 +125,16 @@ func SubsetOf[K comparable, O, D, T any](Reader[K, O, D], func(K, Entry[O, D]) T
 	return &Subset[K, O, D, T]{}
 }
 
-func EntrySubset[K comparable, O, D any](Reader[K, O, D]) *Subset[K, O, D, Entry[O, D]] {
+// sourceOf is a Subset, or a Reader, whose subset is the whole entry.
+type sourceOf[K comparable, O, D, T any] interface {
+	sourceSubset() *Subset[K, O, D, T]
+}
+
+func (r Reader[K, O, D]) sourceSubset() *Subset[K, O, D, Entry[O, D]] {
 	return &Subset[K, O, D, Entry[O, D]]{}
 }
+
+func (t *Subset[K, O, D, T]) sourceSubset() *Subset[K, O, D, T] { return t }
 
 // DerivedField keeps a field of the entries of the store WithDerived builds it into up to date.
 type DerivedField[K1, K2 comparable, O2, D2 any] struct{}
@@ -143,7 +150,7 @@ type FieldHandle[D, F any] interface {
 func (f Field[D, F]) field() Field[D, F] { return f }
 
 // DerivedFieldOf(source, key, contribution, field, opts...).
-func DerivedFieldOf[K2 comparable, O2 any, K1 comparable, O1, D1, T, D2, F any](source *Subset[K1, O1, D1, T], key, contribution any, field FieldHandle[D2, F], opts ...any) *DerivedField[K1, K2, O2, D2] {
+func DerivedFieldOf[K2 comparable, O2 any, K1 comparable, O1, D1, T, D2, F any](source sourceOf[K1, O1, D1, T], key, contribution any, field FieldHandle[D2, F], opts ...any) *DerivedField[K1, K2, O2, D2] {
 	return &DerivedField[K1, K2, O2, D2]{}
 }
 

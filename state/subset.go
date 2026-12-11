@@ -37,7 +37,7 @@ type Equaler[T any] interface {
 type Subset[K comparable, O, D any, T Equaler[T]] struct {
 	store Reader[K, O, D]
 	fn    func(K, Entry[O, D]) T
-	// entry is whether the subset is the whole entry, EntrySubset's, which a DerivedField recomputes on every change
+	// entry is whether the subset is the whole entry, a Reader's, which a DerivedField recomputes on every change
 	// rather than compare: an entry's subset moves on nearly every change, so comparing it costs more than it saves.
 	entry bool
 }

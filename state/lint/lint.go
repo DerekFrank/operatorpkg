@@ -109,7 +109,7 @@ var builders = map[string]builderArgs{
 const derivedOption = "WithDerived"
 
 // subsetBuilders are the functions that make a Subset of the store they're passed, which a Source of it takes.
-var subsetBuilders = []string{"SubsetOf", "EntrySubset", "ObjectSubset"}
+var subsetBuilders = []string{"SubsetOf", "ObjectSubset"}
 
 // readerField is a Store's embedded Reader, through which a use of the store reads it.
 const readerField = "Reader"

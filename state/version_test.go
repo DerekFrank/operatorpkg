@@ -99,7 +99,7 @@ var _ = ginkgo.Describe("Field versions", func() {
 		put(nodeClaims, nodeClaim("a", "x", 2, "1"))
 		Expect(versionOf(s, "x", usageVersion)).To(BeNumerically(">", before))
 	})
-	ginkgo.It("should compare entries, as EntrySubset does, by their object's and their fields' versions", func() {
+	ginkgo.It("should compare entries, as a Reader's whole entry does, by their object's and their fields' versions", func() {
 		nodeClaims, s, _ := newStores()
 		s.Feed("x", "pool x")
 		before, _ := s.Get("x")
@@ -155,7 +155,7 @@ var _ = ginkgo.Describe("Field versions", func() {
 	})
 	ginkgo.It("should panic on a DerivedField of the zero Field", func() {
 		Expect(func() {
-			DerivedFieldOf[string, string](EntrySubset(NewStore[string, int, struct{}]().Reader), func(k string, _ Entry[int, struct{}]) string { return k },
+			DerivedFieldOf[string, string](NewStore[string, int, struct{}]().Reader, func(k string, _ Entry[int, struct{}]) string { return k },
 				func(string, Entry[int, struct{}]) Sum[int] { return Sum[int]{N: 1} }, Field[poolFields, int]{})
 		}).To(PanicWith(ContainSubstring("the zero Field")))
 	})

@@ -64,7 +64,7 @@ func recountPools(sources map[string][]string, cpus map[string]int64, keys []str
 var _ = ginkgo.Describe("DerivedField keyed by a set", func() {
 	ginkgo.It("should dispatch a key in both sets, one only in the old and one only in the new, committed once", func() {
 		nodeClaims := newNodeClaims()
-		s := NewStore[string, string, dispatchFields](WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolsOf, func(_ types.NamespacedName, e nodeClaimEntry) counted {
+		s := NewStore[string, string, dispatchFields](WithDerived(DerivedFieldOf[string, string](nodeClaims.Reader, poolsOf, func(_ types.NamespacedName, e nodeClaimEntry) counted {
 			return counted{Name: e.Object.Name, CPU: e.Object.Status.Capacity.Cpu().Value()}
 		}, dispatchesField)))
 		put(nodeClaims, pooledNodeClaim("a", "x,y,x", 1, "2"))
@@ -94,7 +94,7 @@ var _ = ginkgo.Describe("DerivedField keyed by a set", func() {
 	})
 	ginkgo.It("should keep the laws over set keys, matching a recount after each change", func() {
 		nodeClaims := newNodeClaims()
-		s := newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolsOf, usageOf, usageField)))
+		s := newPools(WithDerived(DerivedFieldOf[string, string](nodeClaims.Reader, poolsOf, usageOf, usageField)))
 		r := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // a seeded source makes failures reproducible
 		keys := []string{"w", "x", "y", "z"}
 		sources, cpus := map[string][]string{}, map[string]int64{}
@@ -119,7 +119,7 @@ var _ = ginkgo.Describe("DerivedField keyed by a set", func() {
 	})
 	ginkgo.It("should converge under concurrent changes", func() {
 		nodeClaims := newNodeClaims()
-		s := newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolsOf, usageOf, usageField)))
+		s := newPools(WithDerived(DerivedFieldOf[string, string](nodeClaims.Reader, poolsOf, usageOf, usageField)))
 		keys := []string{"w", "x", "y", "z"}
 		var wg sync.WaitGroup
 		for w := range 4 {

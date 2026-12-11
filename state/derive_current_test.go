@@ -48,7 +48,7 @@ var _ = ginkgo.Describe("DerivedField commit-if-current", func() {
 	newInterleaved := func() (*nodeClaimStore, *pools, func(write func())) {
 		nodeClaims := newNodeClaims()
 		contribution, arm := during(usageOf)
-		return nodeClaims, newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, contribution, usageField))), arm
+		return nodeClaims, newPools(WithDerived(DerivedFieldOf[string, string](nodeClaims.Reader, poolOf, contribution, usageField))), arm
 	}
 	ginkgo.It("should not commit a recompute from an entry the source has replaced", func() {
 		nodeClaims, s, arm := newInterleaved()
@@ -70,7 +70,7 @@ var _ = ginkgo.Describe("DerivedField commit-if-current", func() {
 		contribution, arm := during(func(_ string, e Entry[string, poolFields]) usage {
 			return usage{CPU: e.Derived.CPU, Count: 1}
 		})
-		totals := newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(pools.Reader), func(string, Entry[string, poolFields]) string { return "all" },
+		totals := newPools(WithDerived(DerivedFieldOf[string, string](pools.Reader, func(string, Entry[string, poolFields]) string { return "all" },
 			contribution, usageField)))
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		arm(func() {

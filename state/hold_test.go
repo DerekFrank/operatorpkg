@@ -67,7 +67,7 @@ func fitsHold(_ string, e Entry[string, poolFields]) bool {
 // their NodePool label, which counts each expired hold in expired.
 func newHolds(clk *clocktesting.FakeClock, expired *atomic.Int32) (*nodeClaimStore, *pools, *builtField[types.NamespacedName, string, string, poolFields, launchUsage]) {
 	nodeClaims := newNodeClaims()
-	d := DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, launchUsageOf, usageField, OnExpire(func() { expired.Add(1) }))
+	d := DerivedFieldOf[string, string](nodeClaims.Reader, poolOf, launchUsageOf, usageField, OnExpire(func() { expired.Add(1) }))
 	s := NewStore[string, string, poolFields](WithClock(clk), WithDerived(d))
 	return nodeClaims, s, d.in(s)
 }
@@ -140,7 +140,7 @@ var _ = ginkgo.Describe("Hold", func() {
 	})
 	ginkgo.It("should hold all of a set of keys or none", func() {
 		nodeClaims = newNodeClaims()
-		df := DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolsOf, launchUsageOf, usageField)
+		df := DerivedFieldOf[string, string](nodeClaims.Reader, poolsOf, launchUsageOf, usageField)
 		s = NewStore[string, string, poolFields](WithClock(clk), WithDerived(df))
 		d = df.in(s)
 		put(nodeClaims, pooledNodeClaim("a", "y", 1, "38"))
@@ -263,7 +263,7 @@ var _ = ginkgo.Describe("Hold", func() {
 		Expect(clk.HasWaiters()).To(BeFalse(), "kept a timer once the hold ended")
 
 		nodeClaims = newNodeClaims()
-		df := DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolsOf, launchUsageOf, usageField)
+		df := DerivedFieldOf[string, string](nodeClaims.Reader, poolsOf, launchUsageOf, usageField)
 		s = NewStore[string, string, poolFields](WithClock(clk), WithDerived(df))
 		d = df.in(s)
 		s.Feed("x", "pool-x")
@@ -312,7 +312,7 @@ var _ = ginkgo.Describe("Hold", func() {
 		held := func(n int64) launchUsage { return launchUsage{usage: usage{CPU: n, Count: 1}} }
 		ginkgo.It("should set all of a set of keys or none", func() {
 			nodeClaims = newNodeClaims()
-			df := DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolsOf, launchUsageOf, usageField)
+			df := DerivedFieldOf[string, string](nodeClaims.Reader, poolsOf, launchUsageOf, usageField)
 			s = NewStore[string, string, poolFields](WithClock(clk), WithDerived(df))
 			d = df.in(s)
 			put(nodeClaims, pooledNodeClaim("a", "y", 1, "38"))

@@ -229,7 +229,7 @@ var _ = ginkgo.Describe("Index", func() {
 		cpu := IndexOn(func(_ types.NamespacedName, e Entry[*corev1.Node, poolFields]) []int64 {
 			return []int64{e.Derived.CPU}
 		})
-		nodes := objectStore[types.NamespacedName, *corev1.Node, poolFields](WithIndex(cpu), WithDerived(DerivedFieldOf[types.NamespacedName, *corev1.Node](EntrySubset(nodeClaims.Reader), func(types.NamespacedName, nodeClaimEntry) types.NamespacedName {
+		nodes := objectStore[types.NamespacedName, *corev1.Node, poolFields](WithIndex(cpu), WithDerived(DerivedFieldOf[types.NamespacedName, *corev1.Node](nodeClaims.Reader, func(types.NamespacedName, nodeClaimEntry) types.NamespacedName {
 			return types.NamespacedName{Name: "n"}
 		}, usageOf, usageField)))
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
@@ -340,7 +340,7 @@ var _ = ginkgo.Describe("Index", func() {
 })
 
 var _ = ginkgo.Describe("DerivedFieldOf ObjectSubset", func() {
-	ginkgo.It("should recompute a source only on a change of its object, and an EntrySubset's on every change", func() {
+	ginkgo.It("should recompute a source only on a change of its object, and a Reader's on every change", func() {
 		nodeClaims := newNodeClaims()
 		var byObject, plain atomic.Int64
 		newPools(WithDerived(DerivedFieldOf[string, string](ObjectSubset(nodeClaims.Reader), func(k types.NamespacedName, o Object[*corev1.Node]) string {
@@ -349,15 +349,15 @@ var _ = ginkgo.Describe("DerivedFieldOf ObjectSubset", func() {
 			byObject.Add(1)
 			return usageOf(k, nodeClaimEntry{Object: o.Object})
 		}, usageField)))
-		newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, func(k types.NamespacedName, e nodeClaimEntry) usage {
+		newPools(WithDerived(DerivedFieldOf[string, string](nodeClaims.Reader, poolOf, func(k types.NamespacedName, e nodeClaimEntry) usage {
 			plain.Add(1)
 			return usageOf(k, e)
 		}, usageField)))
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		Expect([]int64{byObject.Load(), plain.Load()}).To(Equal([]int64{1, 1}))
-		// A new slot of the same object, as a sweep stores: an EntrySubset isn't compared, so only it recomputes.
+		// A new slot of the same object, as a sweep stores: a Reader's whole entry isn't compared, so only it recomputes.
 		nodeClaims.s.touch(types.NamespacedName{Name: "a"})
-		Expect([]int64{byObject.Load(), plain.Load()}).To(Equal([]int64{1, 2}), "want only the EntrySubset recomputed")
+		Expect([]int64{byObject.Load(), plain.Load()}).To(Equal([]int64{1, 2}), "want only the Reader's recomputed")
 		put(nodeClaims, nodeClaim("a", "x", 2, "4"))
 		Expect([]int64{byObject.Load(), plain.Load()}).To(Equal([]int64{2, 3}))
 	})

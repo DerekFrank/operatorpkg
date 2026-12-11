@@ -52,7 +52,7 @@ func TestUnreported(t *testing.T) {
 	_ = Result{RequeueAfter: time.Second}
 	var p *NodePools
 	p.ReserveNodes("a", 1, 1)
-	wakes := state.NewStore[string, string, Counts](state.WithDerived(state.DerivedFieldOf[string, string](state.EntrySubset(fleets.Reader), nil, nil, active)))
+	wakes := state.NewStore[string, string, Counts](state.WithDerived(state.DerivedFieldOf[string, string](fleets.Reader, nil, nil, active)))
 	_ = wakes.Source(nil)
 	var h *state.Holds[string, string, string, Counts, int]
 	h.Reserve("a", nil, nil, 0, nil, nil)

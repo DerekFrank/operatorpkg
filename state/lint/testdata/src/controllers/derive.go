@@ -12,7 +12,7 @@ var otherByName = state.IndexOn(func(string, state.Entry[int, struct{}]) []strin
 
 // deriveImpure derives from the source entry alone, and reports each key or value that reads a store.
 func deriveImpure(fleets *Fleets, other *state.Store[string, int, struct{}]) {
-	source := state.EntrySubset(fleets.Reader)
+	source := fleets.Reader
 	key := func(string, FleetEntry) string { return "" }
 	state.DerivedFieldOf[string, struct{}](source, key, func(_ string, e FleetEntry) int { return len(e.Object.Labels) }, usageField)
 	state.DerivedFieldOf[string, struct{}](source, key, func(k string, _ FleetEntry) int {
@@ -70,7 +70,7 @@ var otherStore *state.Store[string, int, struct{}]
 
 // derivePackageFuncs derives with package-level funcs.
 func derivePackageFuncs(fleets *Fleets) {
-	state.DerivedFieldOf[string, struct{}](state.EntrySubset(fleets.Reader), func(string, FleetEntry) string { return "" }, impureValue, usageField)
+	state.DerivedFieldOf[string, struct{}](fleets.Reader, func(string, FleetEntry) string { return "" }, impureValue, usageField)
 	state.DeriveFromSelf(func(string, state.Entry[struct{}, Counts]) int { return 0 }, nil, readField, usageField)
 	state.DeriveFromSelf(func(string, state.Entry[struct{}, Counts]) int { return 0 }, nil,
 		func(_ string, e state.Entry[struct{}, Counts]) int { return e.Derived.Active }, usageField)

@@ -79,9 +79,9 @@ var selfDerived = state.NewStore[string, string, Counts](state.WithDerived(state
 
 // Build builds the stores derived from the fleets.
 func (c *Controller) Build() {
-	df := state.DerivedFieldOf[string, string](state.EntrySubset(c.fleets.Reader), nil, nil, active)
+	df := state.DerivedFieldOf[string, string](c.fleets.Reader, nil, nil, active)
 	c.wakes = state.NewStore[string, string, Counts](state.WithDerived(df)) // want `wakes is read only as a source`
-	c.read = state.NewStore[string, string, Counts](state.WithDerived(state.DerivedFieldOf[string, string](state.EntrySubset(c.fleets.Reader), nil, nil, active)))
+	c.read = state.NewStore[string, string, Counts](state.WithDerived(state.DerivedFieldOf[string, string](c.fleets.Reader, nil, nil, active)))
 	c.held = state.NewStore[string, string, Counts](state.WithDerived(df))
 	c.holds = activeHolds.Holds(c.held)
 	indexed := state.NewStore[string, string, Counts](state.WithIndex(byName), state.WithDerived(df))
@@ -102,7 +102,7 @@ type sources struct {
 }
 
 func newSources(fleets *Fleets) sources {
-	df := state.DerivedFieldOf[string, string](state.EntrySubset(fleets.Reader), nil, nil, active)
+	df := state.DerivedFieldOf[string, string](fleets.Reader, nil, nil, active)
 	return sources{
 		only: state.NewStore[string, string, Counts](state.WithDerived(df)), // want `only is read only as a source`
 		used: state.NewStore[string, string, Counts](state.WithDerived(df)),

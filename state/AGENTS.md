@@ -35,7 +35,8 @@ only.
 - **`state`** holds the primitives: `Entry`, `Store` and `Reader`
   (`NewObjectStore`, `NewStore` and their options), the `DerivedField`s
   (`DerivedFieldOf`, `DeriveFromSelf`, `Contribution`) of a `Subset`
-  (`SubsetOf`, `ObjectSubset`, `EntrySubset`), the field
+  (`SubsetOf`, `ObjectSubset`, or the source's `Reader` for the whole entry),
+  the field
   handles and versions (`Field`, `VersionOf`,
   `Versioned`), the shared contributions `Sum`, `Value`, `Resources` and `Keyed`
   (of a persistent `Map`), the index descriptors (`IndexOn`, `LabelIndexOn`),
@@ -234,7 +235,8 @@ object types, are named, as Go can't infer them. `field` is the field's
 generated handle, a `state.Field` or a `state.HoldableField` (a
 `state.FieldHandle[D, F]`): `Fields.Pods`. `source` is the part of the
 source entry the key and contribution read (see [Subsets](#subsets)):
-`state.ObjectSubset(store)` for the object alone, a `SubsetOf` for less, and `state.EntrySubset(store)` for the whole
+`state.ObjectSubset(store)` for the object alone, a `SubsetOf` for less, and
+the store's `Reader` itself for the whole
 entry. `state.DeriveFromSelf(subset, key, contribution, field, opts...)` is the
 same of the store it's built into, of what its `subset`, a `func(K, Entry) T`,
 picks out of its entries. `opts` is `OnExpire`.
@@ -291,7 +293,7 @@ binding to the Node, costs a comparison. The source's object type is
 comparable, as a pointer to an API object is.
 
 **A `DerivedField` whose key or contribution reads the entry's `Derived` fields
-is of `state.EntrySubset(store)`**, the whole entry, which a `DerivedField`
+is of the store's `Reader`**, the whole entry, which a `DerivedField`
 doesn't compare: it recomputes the source on every change and touch, as an
 entry moves on nearly every change, and keeping a committed record to compare
 with costs more than the recomputes it saves. Every derived field still names
@@ -366,7 +368,7 @@ nodes := state.NewObjectStore[string, *corev1.Node, NodeDerived](from, g, state.
 - **`state.ObjectSubset(store)` is the Subset that is the object**,
   `state.Object[O]`, compared by identity, so a change of the entry's
   `Derived`, or a touch a sweep makes, is equal.
-- **`state.EntrySubset(store)` is the Subset that is the whole entry**, which a
+- **A store's `Reader` is the source of the whole entry**, which a
   `DerivedField` recomputes on every change and touch without comparing.
 - **Holds are a field's, in one store.** A `+state:holds[,source=<KeyType>]`
   field's handle is a `state.HoldableField[KS, K, O, D, F]`, whose type `F` is

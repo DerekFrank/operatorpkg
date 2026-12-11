@@ -41,7 +41,7 @@ type KeysOf[K1 comparable, T any, K2 comparable] interface {
 // next.Update(field, zero), all committed once under the target's lock.
 //
 // The subset is the part of the source entry key and contribution read, and nothing else of the store: ObjectSubset for
-// the object alone, EntrySubset, or the source store's Reader, for the whole entry, or a SubsetOf. A subset that
+// the object alone, the source store's Reader for the whole entry, or a SubsetOf. A subset that
 // depends on another store's entries reads them from the source's own entry, where a DerivedField of that store carries
 // them, as a pod's Volumes carry its PVCs' drivers; a key that depends on them is a GenericSelector, which a write of
 // the target re-resolves.
@@ -55,8 +55,8 @@ type KeysOf[K1 comparable, T any, K2 comparable] interface {
 // holds a hold Reserve granted is skipped as any is on a change that leaves its subset Equal, which moves no
 // contribution, but its touch or redone commit skips the comparison and commits, so the hold ends on the commit whose
 // contribution covers it, or when its object goes. A recompute that read a source slot before it changed is refused at
-// commit, and the change's own recompute holds. An EntrySubset is never compared: each change and touch of its source
-// recomputes it.
+// commit, and the change's own recompute holds. A Reader's whole entry is never compared: each change and touch of its
+// source recomputes it.
 //
 // key and contribution run under no store's lock, on the goroutine that changed the source, after it released source's
 // lock, or on the one building the store, for its sweep of source's entries. So they may block, and may read or write
@@ -114,12 +114,12 @@ func DeriveFromSelf[K comparable, O, D any, T Equaler[T], F any, C Contribution[
 }
 
 // sourceOf is what a DerivedFieldOf reads: a Subset of another store's entries, or its Reader, whose subset is the
-// whole entry, EntrySubset.
+// whole entry, entrySubset.
 type sourceOf[K comparable, O, D any, T Equaler[T]] interface {
 	sourceSubset() *Subset[K, O, D, T]
 }
 
-func (r Reader[K, O, D]) sourceSubset() *Subset[K, O, D, Entry[O, D]] { return EntrySubset(r) }
+func (r Reader[K, O, D]) sourceSubset() *Subset[K, O, D, Entry[O, D]] { return entrySubset(r) }
 
 func (t *Subset[K, O, D, T]) sourceSubset() *Subset[K, O, D, T] { return t }
 
@@ -314,7 +314,7 @@ func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contri
 type comparing int
 
 const (
-	// never compares: an EntrySubset, the whole entry, moves on nearly every change, so it recomputes on every change and
+	// never compares: a Reader's whole entry moves on nearly every change, so it recomputes on every change and
 	// touch, and keeps no committed record to compare with, which on the cluster benchmarks costs more than it saves.
 	never comparing = iota
 	// compared compares a change's subsets, and the subset of the slot an apply reads with the one its committed record
