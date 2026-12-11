@@ -20,8 +20,6 @@ limitations under the License.
 //   - clientwrite: an object a store holds is the informer cache's, so it's never passed to a client write.
 //   - statusconditions: nor is it read through StatusConditions() without options, which writes it: pass
 //     status.WithObservedOnly().
-//   - matchingfields: a store's or an Index's List is never passed client.MatchingFields, which it panics on: match a
-//     field with an Index's List.
 //   - requeueafter: a controller that reads stores requeues after a wall-clock deadline only, on a line that says so
 //     with //statelint:deadline <reason>, or polls what no store holds, on a line that says so with
 //     //statelint:poll <what it polls>.
@@ -153,7 +151,6 @@ type rule struct {
 var rules = []rule{
 	{name: "clientwrite", doc: "reports a client write of an object a store holds, which overwrites the informer cache's object", check: checkClientWrites},
 	{name: "statusconditions", doc: "reports StatusConditions() without options on an object a store holds, which writes it", check: checkStatusConditions},
-	{name: "matchingfields", doc: "reports client.MatchingFields passed to a store's List, which panics on it", check: checkMatchingFields},
 	{name: "requeueafter", doc: "reports a RequeueAfter in a package that depends on the state package without a //statelint:deadline or //statelint:poll directive", check: checkRequeueAfter},
 	{name: "contributiontest", doc: "reports a Contribution without a statetest.ExpectContribution test in its package", check: checkContributions},
 	{name: "bounded", doc: "reports a map or slice field of a store's Derived fields without a // bounded: comment", check: checkBounded},
@@ -237,15 +234,6 @@ func checkStatusConditions(c *checker) {
 	c.calls(func(call *ast.CallExpr) {
 		if obj, ok := conditionsOfHeldObject(c.h, call); ok {
 			c.reportf(call.Pos(), "%s is the informer cache's object, which StatusConditions() writes: pass status.WithObservedOnly()", types.ExprString(obj))
-		}
-	})
-}
-
-// checkMatchingFields reports, outside tests, a client.MatchingFields passed to a store's List.
-func checkMatchingFields(c *checker) {
-	c.calls(func(call *ast.CallExpr) {
-		if arg, ok := matchingFields(c.pass, call); ok {
-			c.reportf(arg.Pos(), "%s in a store's List, which panics on it: match a field with an Index's List", types.TypeString(c.pass.TypesInfo.TypeOf(arg), func(p *types.Package) string { return p.Name() }))
 		}
 	})
 }

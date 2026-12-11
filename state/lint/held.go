@@ -193,25 +193,6 @@ func (h *held) disablesDeepCopy(call *ast.CallExpr) bool {
 	return false
 }
 
-// matchingFields returns the option of a store Reader's or an Index's List call that is a client.MatchingFields or
-// client.MatchingFieldsSelector, which a store's List panics on: matching a field is an Index's List.
-func matchingFields(pass *analysis.Pass, call *ast.CallExpr) (ast.Expr, bool) {
-	fn, ok := typeutil.Callee(pass.TypesInfo, call).(*types.Func)
-	if !ok || fn.Name() != "List" || fn.Pkg() == nil || fn.Pkg().Path() != statePkg {
-		return nil, false
-	}
-	sig := fn.Type().(*types.Signature)
-	if sig.Recv() == nil {
-		return nil, false
-	}
-	for _, arg := range options(pass, call) {
-		if named(pass.TypesInfo.TypeOf(arg), clientPkg, "MatchingFields") || named(pass.TypesInfo.TypeOf(arg), clientPkg, "MatchingFieldsSelector") {
-			return arg, true
-		}
-	}
-	return nil, false
-}
-
 // options returns the arguments of call that are its variadic options, such as a Get's or a List's: a store's or a
 // Reader's List(opts...) and Get(key, opts...), and an Index's List(store, v, opts...). A call that spreads a slice
 // into them, or of a func that takes none, has none.

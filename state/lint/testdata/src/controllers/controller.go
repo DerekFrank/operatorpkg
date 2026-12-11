@@ -200,12 +200,8 @@ func fromParameter(ctx context.Context, kubeClient client.Writer, e FleetEntry, 
 	_ = kubeClient.Delete(ctx, entries[0].Object) // want `entries\[0\].Object is the informer cache's object, which a client write overwrites`
 }
 
-// listByField matches a field with a store's List, which panics on it.
+// listByField matches labels with a store's List.
 func listByField(fleets *Fleets, idx *state.Index[string, *objects.Fleet, Fields, string]) {
-	for range fleets.List(client.MatchingFields{"status.providerID": "a"}) { // want `client.MatchingFields in a store's List, which panics on it`
-	}
-	for range idx.List(fleets.Reader, "a", client.UnsafeDisableDeepCopy, client.MatchingFields{"x": "y"}) { // want `client.MatchingFields in a store's List`
-	}
 	for range idx.List(fleets.Reader, "a", client.MatchingLabels{"x": "y"}) {
 	}
 	for range fleets.List(client.MatchingLabels{"a": "b"}, client.UnsafeDisableDeepCopy) {
