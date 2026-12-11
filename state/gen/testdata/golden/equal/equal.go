@@ -66,8 +66,8 @@ type All struct {
 	Count      int
 	Name       Named
 	Done       chan struct{}
-	Version    state.Versioned[[]string]
-	Versions   map[string]state.Versioned[int]
+	Pods       state.Map[string, int]
+	PodsByNode map[string]state.Map[string, int]
 	_          int
 }
 

@@ -34,7 +34,7 @@ var Fields = struct {
 
 // Equal reports whether a and b are equal, field by field.
 func (a inputs) Equal(b inputs) bool {
-	return a.capacity.Version == b.capacity.Version &&
+	return a.capacity == b.capacity &&
 		maps2.EqualFunc(a.allocatable, b.allocatable, func(x, y resource2.Quantity) bool { return x.Cmp(y) == 0 }) &&
 		slices.Equal(a.taints, b.taints)
 }

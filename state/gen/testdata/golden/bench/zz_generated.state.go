@@ -79,7 +79,7 @@ func (a disruptionInputs) Equal(b disruptionInputs) bool {
 	return a.ProviderID == b.ProviderID &&
 		a.Node == b.Node &&
 		a.Deleting == b.Deleting &&
-		a.Nominations.Version == b.Nominations.Version &&
+		a.Nominations == b.Nominations &&
 		a.Pods == b.Pods &&
 		a.Terminating == b.Terminating &&
 		a.DoNotDisruptPods == b.DoNotDisruptPods

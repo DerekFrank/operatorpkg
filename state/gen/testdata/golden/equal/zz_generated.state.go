@@ -6,7 +6,6 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/awslabs/operatorpkg/state"
 	"k8s.io/apimachinery/pkg/api/resource"
 )
 
@@ -26,10 +25,10 @@ func (a All) Equal(b All) bool {
 		a.Count == b.Count &&
 		a.Name == b.Name &&
 		a.Done == b.Done &&
-		a.Version.Version == b.Version.Version &&
 		a.Point == b.Point &&
 		a.Array == b.Array &&
 		a.Any == b.Any &&
+		a.Pods == b.Pods &&
 		a.Quantity.Cmp(b.Quantity) == 0 &&
 		a.Inner.Equal(b.Inner) &&
 		a.PtrInner.Equal(b.PtrInner) &&
@@ -43,7 +42,7 @@ func (a All) Equal(b All) bool {
 		slices.EqualFunc(a.Matrix, b.Matrix, func(x, y []int) bool { return slices.Equal(x, y) }) &&
 		slices.EqualFunc(a.Quantities, b.Quantities, func(x, y resource.Quantity) bool { return x.Cmp(y) == 0 }) &&
 		maps.EqualFunc(a.Counts, b.Counts, func(x, y *int) bool { return (x == y || x != nil && y != nil && *x == *y) }) &&
-		maps.EqualFunc(a.Versions, b.Versions, func(x, y state.Versioned[int]) bool { return x.Version == y.Version })
+		maps.Equal(a.PodsByNode, b.PodsByNode)
 }
 
 // Equal reports whether a and b are equal, field by field.

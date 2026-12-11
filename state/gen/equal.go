@@ -13,7 +13,7 @@ const quantityPath = "k8s.io/apimachinery/pkg/api/resource"
 
 // Costs order an Equal's comparisons, cheapest first, so that two values that differ return early.
 const (
-	costWord       = iota // ==, of a basic type, a pointer, a channel, or a Versioned's Version
+	costWord       = iota // ==, of a basic type, a pointer or a channel
 	costComparable        // == of a composite value, a struct, an array or an interface
 	costQuantity          // resource.Quantity's Cmp
 	costMethod            // a nested type's Equal
@@ -39,8 +39,6 @@ func (g *pkgGen) compare(t types.Type) (comparison, error) {
 		return comparison{}, fmt.Errorf("its type is invalid; the package doesn't type-check: %s", g.typeErr)
 	}
 	switch {
-	case g.isVersioned(t):
-		return comparison{cost: costWord, expr: func(a, b string) string { return a + ".Version == " + b + ".Version" }}, nil
 	case isNamed(t, quantityPath, "Quantity"):
 		return comparison{cost: costQuantity, expr: func(a, b string) string { return a + ".Cmp(" + b + ") == 0" }}, nil
 	case g.hasEqual(t):
@@ -93,21 +91,6 @@ func (g *pkgGen) collection(t, elemType types.Type, pkg string, elem comparison)
 	return comparison{cost: costCollection, expr: func(a, b string) string {
 		return fmt.Sprintf("%s.EqualFunc(%s, %s, func(x, y %s) bool { return %s })", ref, a, b, elemName, elem.expr("x", "y"))
 	}}
-}
-
-// isVersioned reports whether t is the state package's Versioned.
-func (g *pkgGen) isVersioned(t types.Type) bool {
-	_, ok := g.versionedValue(t)
-	return ok
-}
-
-// versionedValue returns F of a state.Versioned[F].
-func (g *pkgGen) versionedValue(t types.Type) (types.Type, bool) {
-	n, ok := types.Unalias(t).(*types.Named)
-	if !ok || !isNamed(n.Origin(), g.cfg.StatePackage, "Versioned") || n.TypeArgs().Len() != 1 {
-		return nil, false
-	}
-	return n.TypeArgs().At(0), true
 }
 
 func isNamed(t types.Type, path, name string) bool {

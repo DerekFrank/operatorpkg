@@ -37,8 +37,7 @@ only.
   (`DerivedFieldOf`, `DeriveFromSelf`, `Contribution`) of a `Subset`
   (`SubsetOf`, `ObjectSubset`, or the source's `Reader` for the whole entry),
   the field
-  handles and versions (`Field`, `VersionOf`,
-  `Versioned`), the shared contributions `Sum`, `Value`, `Resources` and `Keyed`
+  handles and versions (`Field`, `VersionOf`), the shared contributions `Sum`, `Value`, `Resources` and `Keyed`
   (of a persistent `Map`), the index descriptors (`IndexOn`, `LabelIndexOn`),
   the selectors (`GenericSelector`), the holds (`HoldableField`, `Holds`,
   `Hold`), the sources `Reader.Source` and `Wake`, the startup gate (`Gate`,
@@ -332,10 +331,9 @@ nodes := state.NewObjectStore[string, *corev1.Node, NodeDerived](from, g, state.
 - **`key(k, subset)` and `contribution(k, subset)` see only the source
   subset**: `key` is a `state.KeysOf`, one key, a set or a `GenericSelector`.
   Everything the `DerivedField` commits follows from the subset.
-- **A subset that reads a `Derived` field reads it at its version**:
-  `state.VersionedOf(Fields.X, e)` is a `state.Versioned[F]`, which a
-  `+state:equal` struct compares by version alone, so a write of the entry's
-  other fields compares a word. Test one on `state.NewEntry(o, d, versions...)`.
+- **A subset that reads a `Derived` field reads it as it is**, `e.Derived.X`,
+  which a `+state:equal` struct compares by the field's own rule: a persistent
+  `Map` by identity, so a write of the entry's other fields compares a word.
 - **A subset reads no other store.** What a source needs of another store's
   entries a `DerivedField` of that store carries onto the source's own entry,
   keyed by a `GenericSelector` of the sources that read it, as the PVCs' sizes
@@ -430,13 +428,9 @@ store, so the version is exact.
   `+state:derived` struct's `Fields`, `equal` from the `+state:equal` rules
   rather than reflection. It's the one way to name a field: a `DerivedFieldOf`
   or `DeriveFromSelf` takes it, and a held field's `HoldableField` embeds one.
-  It has `Slot`, `Name` and `Get(*D)`; `state.Get(field, e)` reads it from an
-  entry.
+  Read the field itself from `e.Derived`.
 - **Read a version with `state.VersionOf(e, field)`**, and a held field's with
-  `state.VersionOf(e, held.Field)`. A read allocates nothing. A Subset that
-  reads a `Derived` field reads it as a `state.Versioned[F]{Version, Value}`,
-  `state.VersionedOf(field, e)`, compared by version alone, so it moves exactly
-  when the field's version does, without comparing the field.
+  `state.VersionOf(e, held.Field)`. A read allocates nothing.
 - **The versions live beside `Derived`, in the entry**, an unexported slice
   indexed by each field's slot, shared and never changed as `Derived` is, so a
   read of one is an index, and a commit that changes one copies the slice. A

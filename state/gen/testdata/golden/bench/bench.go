@@ -5,8 +5,6 @@ package bench
 import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
-	"github.com/awslabs/operatorpkg/state"
 )
 
 // NodeClaim is shaped as Karpenter's v1.NodeClaim, in the fields the subsets read.
@@ -108,7 +106,7 @@ type disruptionInputs struct {
 	ProviderID       string
 	Node             *corev1.Node
 	Deleting         bool
-	Nominations      state.Versioned[int]
+	Nominations      int
 	Pods             int
 	Terminating      int
 	DoNotDisruptPods int

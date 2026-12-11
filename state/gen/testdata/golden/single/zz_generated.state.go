@@ -45,11 +45,11 @@ func (a nodeInputs) Equal(b nodeInputs) bool {
 		a.providerID == b.providerID &&
 		a.configMap == b.configMap &&
 		a.deleting == b.deleting &&
-		a.capacity.Version == b.capacity.Version &&
 		a.usedPods == b.usedPods &&
-		a.pods.Version == b.pods.Version &&
 		a.linked == b.linked &&
-		maps.Equal(a.labels, b.labels)
+		a.pods == b.pods &&
+		maps.Equal(a.labels, b.labels) &&
+		maps.EqualFunc(a.capacity, b.capacity, func(x, y resource.Quantity) bool { return x.Cmp(y) == 0 })
 }
 
 // Equal reports whether a and b are equal, field by field.

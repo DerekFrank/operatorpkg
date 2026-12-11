@@ -89,7 +89,7 @@ func launchOf(e Entry) launchInputs {
 func disruptionOf(e Entry) disruptionInputs {
 	u := e.Derived.Linked.Usage
 	return disruptionInputs{ProviderID: e.Object.Status.ProviderID, Node: e.Derived.Linked.Node, Deleting: e.Derived.Deleting,
-		Nominations: state.VersionedOf(Fields.Nominations, e), Pods: u.Pods, Terminating: u.Terminating, DoNotDisruptPods: u.DoNotDisrupt}
+		Nominations: e.Derived.Nominations, Pods: u.Pods, Terminating: u.Terminating, DoNotDisruptPods: u.DoNotDisrupt}
 }
 
 func pairs() []pair {

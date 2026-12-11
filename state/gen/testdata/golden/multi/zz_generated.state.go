@@ -54,7 +54,7 @@ var PodFields = struct {
 // Equal reports whether a and b are equal, field by field.
 func (a nodeInputs) Equal(b nodeInputs) bool {
 	return a.providerID == b.providerID &&
-		a.pods.Version == b.pods.Version
+		a.pods == b.pods
 }
 
 // Equal reports whether a and b are equal, field by field.

@@ -33,7 +33,7 @@ type Usage struct {
 }
 
 // nodeInputs covers each kind of path: the object itself, its fields, a promoted field, a path through pointers, a
-// Derived field, a Versioned one, and a Derived path through a pointer.
+// Derived field, a persistent Map, and a Derived path through a pointer.
 //
 // +state:equal
 type nodeInputs struct {
@@ -42,9 +42,9 @@ type nodeInputs struct {
 	labels     map[string]string
 	configMap  string
 	deleting   bool
-	capacity   state.Versioned[corev1.ResourceList]
+	capacity   corev1.ResourceList
 	usedPods   int
-	pods       state.Versioned[int]
+	pods       state.Map[string, int]
 	linked     *corev1.Node
 }
 

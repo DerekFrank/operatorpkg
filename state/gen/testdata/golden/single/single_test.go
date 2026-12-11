@@ -15,18 +15,17 @@ func TestFields(t *testing.T) {
 	}
 }
 
-func TestVersionedEqual(t *testing.T) {
+func TestMapEqual(t *testing.T) {
 	node := &corev1.Node{}
-	want := nodeInputs{node: node, pods: state.Versioned[int]{Version: 7, Value: 2}}
+	want := nodeInputs{node: node, pods: state.Map[string, int]{}.Set("a", 2)}
 	got := want
-	// A Versioned compares by its version alone.
-	other := want
-	other.pods.Value = 100
-	if !got.Equal(other) {
-		t.Errorf("a Versioned of another value at the same version compares unequal")
+	// A persistent Map compares by identity: a copy is equal, and a Set of the same value is another map.
+	if !got.Equal(want) {
+		t.Errorf("a copy of a Map compares unequal")
 	}
-	other.pods.Version++
+	other := want
+	other.pods = other.pods.Set("a", 2)
 	if got.Equal(other) {
-		t.Errorf("a Versioned at another version compares equal")
+		t.Errorf("a Map Set again compares equal")
 	}
 }

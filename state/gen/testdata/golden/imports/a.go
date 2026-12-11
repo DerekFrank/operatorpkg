@@ -27,6 +27,6 @@ type Derived struct {
 // +state:equal
 type inputs struct {
 	allocatable v1.ResourceList
-	capacity    st.Versioned[v1.ResourceList]
+	capacity    st.Map[string, v1.ResourceList]
 	taints      []v1.Taint
 }

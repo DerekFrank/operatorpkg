@@ -60,8 +60,8 @@ var _ = ginkgo.Describe("Field versions", func() {
 		Expect(second).To(BeNumerically(">", first), "a changed value")
 
 		e, _ := s.Get("x")
-		Expect(Versioned[poolUsage]{Version: VersionOf(e, usageVersion), Value: e.Derived.poolUsage}).
-			To(Equal(Versioned[poolUsage]{Version: second, Value: poolUsage{CPU: 2, Count: 1}}))
+		Expect(VersionOf(e, usageVersion)).To(Equal(second))
+		Expect(e.Derived.poolUsage).To(Equal(poolUsage{CPU: 2, Count: 1}))
 	})
 	ginkgo.It("should keep a field's version across writes of the entry's object and its other fields", func() {
 		nodeClaims, s, _ := newStores()
@@ -128,7 +128,7 @@ var _ = ginkgo.Describe("Field versions", func() {
 		Expect(usage.name).To(Equal("poolUsage"))
 		e, _ := s.Get("x")
 		Expect(*usage.at(&e.Derived)).To(Equal(poolUsage{CPU: 1, Count: 1}))
-		Expect(VersionedOf(usage, e)).To(Equal(Versioned[poolUsage]{Version: VersionOf(e, usageVersion), Value: e.Derived.poolUsage}))
+		Expect(VersionOf(e, usage)).To(Equal(VersionOf(e, usageVersion)))
 		Expect(func() { FieldAt(usageVersion.Slot()+1, "poolUsage", ptr, same) }).To(Panic(), "a field at another slot")
 		Expect(func() {
 			FieldAt(usageVersion.Slot(), "Reserved", func(f *poolFields) *int { return &f.Reserved }, func(a, b int) bool { return a == b })
@@ -165,13 +165,11 @@ func TestVersionOfAllocatesNothing(t *testing.T) {
 	nodeClaims, s, _ := newStores()
 	put(nodeClaims, nodeClaim("a", "x", 1, "1"))
 	e, _ := s.Get("x")
-	var v Versioned[poolUsage]
-	if n := testing.AllocsPerRun(100, func() {
-		v = Versioned[poolUsage]{Version: VersionOf(e, usageVersion), Value: e.Derived.poolUsage}
-	}); n != 0 {
-		t.Fatalf("a read of a versioned field allocates %v times", n)
+	var v uint64
+	if n := testing.AllocsPerRun(100, func() { v = VersionOf(e, usageVersion) }); n != 0 {
+		t.Fatalf("a read of a field's version allocates %v times", n)
 	}
-	if v.Version == 0 {
+	if v == 0 {
 		t.Fatal("the field's version is 0 after a commit changed it")
 	}
 }

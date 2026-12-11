@@ -54,6 +54,6 @@ var Fields = struct {
 
 // Equal reports whether a and b are equal, field by field.
 func (a nominationInputs) Equal(b nominationInputs) bool {
-	return a.nominations.Version == b.nominations.Version &&
-		a.deleting == b.deleting
+	return a.deleting == b.deleting &&
+		a.nominations.Equal(b.nominations)
 }

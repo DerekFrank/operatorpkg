@@ -75,7 +75,7 @@ func TestEqual(t *testing.T) {
 		"Quantities": func(v *All) { v.Quantities[0] = resource.MustParse("1Gi") },
 		"PtrInner":   func(v *All) { v.PtrInner.m = nil },
 		"Quantity":   func(v *All) { v.Quantity = resource.MustParse("1") },
-		"Version":    func(v *All) { v.Version.Version = 1 },
+		"Pods":       func(v *All) { v.Pods = v.Pods.Set("a", 1) },
 		"Node":       func(v *All) { v.Node = &corev1.Node{} },
 	} {
 		c := all()

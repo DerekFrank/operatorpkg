@@ -152,8 +152,8 @@ type Field[D, F any] struct {
 	name string
 	ptr  func(*D) *F
 	// offset is the field's offset in a D, which ptr returns: a read through it (at) takes the Derived fields' address
-	// without calling ptr, which escape analysis can't see through, so that reading a field of an entry, as a Subset's
-	// VersionedOf does on every change, copies no entry to the heap.
+	// without calling ptr, which escape analysis can't see through, so that reading a field of an entry, as a commit
+	// does on every change, copies no entry to the heap.
 	offset uintptr
 }
 
@@ -207,27 +207,9 @@ func handleOf[D, F any](h FieldHandle[D, F]) Field[D, F] {
 // Slot returns the field's slot: its index among its type's fields, at which an entry keeps its version.
 func (f Field[D, F]) Slot() int { return f.slot }
 
-// VersionedOf returns f in e with its version.
-func VersionedOf[O, D, F any](f Field[D, F], e Entry[O, D]) Versioned[F] {
-	return Versioned[F]{Version: e.versions.of(f.slot), Value: *f.at(&e.Derived)}
-}
-
 // VersionOf returns the version of f in e: it moves on every commit that writes f to a value the equal its FieldAt
 // was given says differs from the one before, whoever wrote it: a DerivedField's contribution, a Reserve, a Set or a
 // Release. A commit whose contribution is Equal to the one before writes nothing,
 // so it moves nothing. A field no commit has changed is at version 0, and a field's version never repeats within its
 // store, nor moves with writes of the entry's object or its other fields. It doesn't allocate.
 func VersionOf[O, D, F any](e Entry[O, D], f Field[D, F]) uint64 { return e.versions.of(f.slot) }
-
-// Versioned is a field read with its version, compared by version alone, for a Subset that reads a Derived field:
-//
-//	state.Versioned[int]{Version: state.VersionOf(e, drifted), Value: e.Derived.Drifted}
-//
-// so that a Subset of it moves exactly when the field's version does, without comparing the field.
-type Versioned[F any] struct {
-	Version uint64
-	Value   F
-}
-
-// Equal reports whether the versions are the same.
-func (v Versioned[F]) Equal(o Versioned[F]) bool { return v.Version == o.Version }

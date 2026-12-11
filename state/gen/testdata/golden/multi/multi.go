@@ -4,8 +4,6 @@ package multi
 import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
-
-	"github.com/awslabs/operatorpkg/state"
 )
 
 // NodeDerived are the fields derived about a Node.
@@ -29,7 +27,7 @@ type PodDerived struct {
 // +state:equal
 type nodeInputs struct {
 	providerID string
-	pods       state.Versioned[int]
+	pods       int
 }
 
 // podInputs reads the Pod store.

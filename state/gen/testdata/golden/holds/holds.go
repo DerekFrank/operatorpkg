@@ -5,8 +5,6 @@ package holds
 import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
-
-	"github.com/awslabs/operatorpkg/state"
 )
 
 // Nominations is a contribution of its own, written by hand.
@@ -48,7 +46,7 @@ type NodeClaimDerived struct {
 //
 // +state:equal
 type nominationInputs struct {
-	nominations state.Versioned[Nominations]
+	nominations Nominations
 	deleting    bool
 }
 
