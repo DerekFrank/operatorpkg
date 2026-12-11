@@ -64,7 +64,7 @@ There are two kinds of store. They differ only in where the object comes from:
 
 | Store | Made with | Object | Written by |
 |---|---|---|---|
-| object store | `NewObjectStore[K, S, D](from, opts...)`, with `WithFilter(func(S) bool)`, `WithClock(clk)`, `WithIndex(idx)` and `WithDerived(df)` | the newest version of each object of kind `S` that `from` holds, keyed by its name for a `string` `K`, and by its namespaced name for a `types.NamespacedName` `K`; any other `K` panics | `from`: the overlay client's `*overlay.Source` for the kind, or nil for a kind the client doesn't overlay, which holds nothing and is synced; in a spec or a benchmark, `statetest.Objects`' |
+| object store | `NewObjectStore[K, S, D](from, g, opts...)`, joining the gate `g` (nil panics), with `WithFilter(func(S) bool)`, `WithClock(clk)`, `WithIndex(idx)` and `WithDerived(df)` | the newest version of each object of kind `S` that `from` holds, keyed by its name for a `string` `K`, and by its namespaced name for a `types.NamespacedName` `K`; any other `K` panics | `from`: the overlay client's `*overlay.Source` for the kind, or nil for a kind the client doesn't overlay, which holds nothing and is synced; in a spec or a benchmark, `statetest.Objects`' |
 | store | `NewStore[K, O, D](opts...)`, with `WithClock(clk)`, `WithEqual(func(a, b O) bool)`, `WithIndex(idx)` and `WithDerived(df)` | a Go type a feed reports, or the zero `O` for an entry that exists only by its contributions | `Feed`, and the `DerivedField`s built into it, whose contributions, holds among them, keep an entry |
 
 - **A store is complete once built.** Its indexes (`WithIndex`) and
@@ -329,7 +329,7 @@ volumes := state.DerivedFieldOf[string, *corev1.Node](pods,
 		return u
 	},
 	Fields.Usage)
-nodes := state.NewObjectStore[string, *corev1.Node, NodeDerived](from, state.WithDerived(volumes))
+nodes := state.NewObjectStore[string, *corev1.Node, NodeDerived](from, g, state.WithDerived(volumes))
 ```
 
 - **`key(k, subset)` and `contribution(k, subset)` see only the source
@@ -885,9 +885,10 @@ controllerruntime.NewControllerManagedBy(m).
 1. **The consumer builds one `Gate` and its stores once,** with their
    indexes, `DerivedField`s and handles, over the overlay client, whatever its
    feature gates: a store a gate turns off is never started, holds nothing,
-   and its `DerivedField`s count nothing. Each object store is built
-   `WithGate(g)`, which makes it join the gate as it's built; a store built
-   with a `DerivedField` from one joins it too. The gate waits on them in the
+   and its `DerivedField`s count nothing. Each object store takes
+   `g` as `NewObjectStore`'s argument, and joins the gate as it's built; a
+   `NewStore` joins it `WithGate(g)`, and one built with a `DerivedField` from
+   a store that joined joins it too. The gate waits on them in the
    order they were built, so there's no list of stores to keep. It names a
    store after its type, or `WithName(kind)` for a type that doesn't say its
    kind, such as an interface or a type named `Object`.
@@ -920,8 +921,8 @@ controllerruntime.NewControllerManagedBy(m).
 
 ```go
 g := state.NewGate()
-pods := state.NewObjectStore[types.NamespacedName, *corev1.Pod, PodFields](podSource, state.WithGate(g))
-nodes := state.NewObjectStore[string, *corev1.Node, NodeFields](nodeSource, state.WithGate(g), state.WithDerived(nodeUsage))
+pods := state.NewObjectStore[types.NamespacedName, *corev1.Pod, PodFields](podSource, g)
+nodes := state.NewObjectStore[string, *corev1.Node, NodeFields](nodeSource, g, state.WithDerived(nodeUsage))
 g.Await("PVC drivers", pvcFeed.Listed)
 _ = m.Add(pods)
 _ = m.Add(nodes)
@@ -951,8 +952,6 @@ function was passed or a struct field holds, or a local holding one.
   which overwrites the informer cache's object: write a `DeepCopy`;
 - `statusconditions`: `StatusConditions()` without options on one, which writes
   it: pass `status.WithObservedOnly()`;
-- `matchingfields`: a `client.MatchingFields` passed to a store's or an index's
-  `List`, which panics on it;
 - `requeueafter`: a `RequeueAfter` in a package that depends on the state
   package, directly or through a package it imports, such as one of the
   consumer's typed aliases of its stores, unless the line carries
@@ -1016,9 +1015,7 @@ function was passed or a struct field holds, or a local holding one.
   manager, and with it the gate, it was given: register a controller with
   `Gate.Register`, and a hydrator with `Gate.RegisterHydrators`. It misses a
   controller built and registered without a `Register` method, such as a
-  builder's `Complete` on the manager itself;
-- `gatedstore`: outside the state package and tests, a `NewObjectStore` call
-  whose options hold no `WithGate`, unless they're passed on with `...`.
+  builder's `Complete` on the manager itself.
 
 The rules that name a consumer's layout, such as where its stores may be built
 and who may write them, are the consumer's own lint.
