@@ -18,10 +18,7 @@ package state
 
 import (
 	"hash/maphash"
-	"math/bits"
 	"sync/atomic"
-
-	"k8s.io/apimachinery/pkg/types"
 )
 
 // cmap is a hash map from K to a *V that one writer at a time changes, under the lock of the store that owns it, and
@@ -56,18 +53,8 @@ type centry[K comparable, V any] struct {
 // cmapSeed hashes every cmap's keys.
 var cmapSeed = maphash.MakeSeed()
 
-// hashOf hashes key without boxing it: a store's keys, a name or a namespaced name, hash their strings, and any other
-// key hashes through maphash.Comparable.
-func hashOf[K comparable](key K) uint64 {
-	switch k := any(key).(type) {
-	case string:
-		return maphash.String(cmapSeed, k)
-	case types.NamespacedName:
-		return maphash.String(cmapSeed, k.Namespace) ^ bits.RotateLeft64(maphash.String(cmapSeed, k.Name), 31)*0x9e3779b97f4a7c15
-	default:
-		return maphash.Comparable(cmapSeed, key)
-	}
-}
+// hashOf hashes key.
+func hashOf[K comparable](key K) uint64 { return maphash.Comparable(cmapSeed, key) }
 
 // Load returns key's value, and whether the map holds one.
 func (m *cmap[K, V]) Load(key K) (*V, bool) {
