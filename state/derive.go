@@ -75,6 +75,8 @@ type builtField[K1, K2 comparable, O2, D2, C any] struct {
 
 	// slots are what each source key contributes, under to's lock: its real record, and what Reserve holds for it.
 	slots map[K1]sourceSlot[K2, C]
+	// held are the source keys of the slots that hold, under to's lock, which a read WithoutHolds takes out.
+	held map[K1]struct{}
 	// set is whether the DerivedField is keyed by a set, as a hold's record is then.
 	set bool
 	// selected is the state of a DerivedField keyed by GenericSelectors, nil for one keyed by keys.
@@ -289,6 +291,7 @@ func (d *builtField[K1, K2, O2, D2, C]) Remove() {
 		}
 	}
 	d.slots = map[K1]sourceSlot[K2, C]{}
+	d.held = nil
 	if d.selected != nil {
 		for source := range d.selected.of {
 			d.unregisterLocked(source)

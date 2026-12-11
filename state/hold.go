@@ -62,11 +62,35 @@ func (s sourceSlot[K2, C]) counted() (record[K2, C], bool) {
 
 // storeSlotLocked stores k's slot, or drops it once it has neither a real record nor a hold.
 func (d *builtField[K1, K2, O2, D2, C]) storeSlotLocked(k K1, s sourceSlot[K2, C]) {
+	if s.held != nil {
+		if d.held == nil {
+			d.held = map[K1]struct{}{}
+		}
+		d.held[k] = struct{}{}
+	} else {
+		delete(d.held, k)
+	}
 	if !s.hasReal && s.held == nil {
 		delete(d.slots, k)
 		return
 	}
 	d.slots[k] = s
+}
+
+// unheldLocked takes what the field counts of the holds on key out of f, putting back each held source's real record
+// there, if it contributes one: f as it would be without the holds.
+func (d *builtField[K1, K2, O2, D2, C]) unheldLocked(key K2, f *D2) {
+	for source := range d.held {
+		s := d.slots[source]
+		if !s.held.record.has(key) {
+			continue
+		}
+		var real C
+		if s.hasReal && s.real.has(key) {
+			real = s.real.value
+		}
+		d.update(f, real, s.held.record.value)
+	}
 }
 
 type onExpire struct{ fn func() }

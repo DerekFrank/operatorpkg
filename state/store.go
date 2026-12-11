@@ -123,6 +123,8 @@ type core[K comparable, O, D any] struct {
 	gones map[any]func(K)
 	// closed is whether Close ran.
 	closed bool
+	// unhelds take what each DerivedField into the store counts of its holds on a key out of a Derived, under mu.
+	unhelds []func(K, *D)
 	// indexes are the store's Indexes, kept under mu.
 	indexes []indexer[K, O, D]
 	// listeners are the DerivedFields keyed by selectors onto the store, told under mu of the Terms each write touches.
@@ -227,11 +229,37 @@ func NewStore[K comparable, O, D any](opts ...StoreOption) *Store[K, O, D] {
 // for its object, which Get returns. The object is a deep copy, which the caller may change: it writes the object
 // through the client. With client.UnsafeDisableDeepCopy in opts, Get returns the store's own object instead, for a
 // read that only reads. Derived is never copied:
-// it's shared and never changes. Get takes no other option, and panics naming one.
+// it's shared and never changes. With WithoutHolds, its fields leave out what's held. Get takes no other option, and
+// panics naming one.
 func (r Reader[K, O, D]) Get(key K, opts ...client.GetOption) (Entry[O, D], bool) {
+	unsafe, unheld := getOptionsOf(opts)
 	e, ok := r.get(key)
-	if !getOptionsOf(opts) {
+	if unheld {
+		e, ok = r.unheld(key)
+	}
+	if !unsafe {
 		e.Object = deepCopy(e.Object)
+	}
+	return e, ok
+}
+
+// WithoutHolds is the option of a read, a Reader's Get or List or an Index's List, that returns each entry's Derived
+// fields without what's held on them: each as its sources' real records alone make it, as though no hold were. Such a
+// read takes the store's lock, once per entry.
+var WithoutHolds = withoutHolds{}
+
+type withoutHolds struct{}
+
+func (withoutHolds) ApplyToGet(*client.GetOptions)   {}
+func (withoutHolds) ApplyToList(*client.ListOptions) {}
+
+// unheld returns key's entry, under the store's lock, with its Derived fields without the holds on them.
+func (r Reader[K, O, D]) unheld(key K) (Entry[O, D], bool) {
+	r.s.lock()
+	defer r.s.unlock()
+	e, ok := r.get(key)
+	for _, u := range r.s.unhelds {
+		u(key, &e.Derived)
 	}
 	return e, ok
 }
@@ -247,7 +275,8 @@ func (r Reader[K, O, D]) get(key K) (Entry[O, D], bool) {
 
 // List returns every entry that exists and that opts select. Each entry is from one moment, but different entries may
 // be from different moments. Each object is a deep copy unless opts has client.UnsafeDisableDeepCopy, as Get's are. It
-// takes a label selector, client.MatchingLabels or client.MatchingLabelsSelector, and client.UnsafeDisableDeepCopy.
+// takes a label selector, client.MatchingLabels or client.MatchingLabelsSelector, client.UnsafeDisableDeepCopy, and
+// WithoutHolds.
 // Matching a field is an Index's List: client.MatchingFields panics, as does any other option, and a label selector
 // of a store whose O isn't a metav1.Object.
 func (r Reader[K, O, D]) List(opts ...client.ListOption) iter.Seq2[K, Entry[O, D]] {
@@ -256,6 +285,12 @@ func (r Reader[K, O, D]) List(opts ...client.ListOption) iter.Seq2[K, Entry[O, D
 		for k, e := range r.list() {
 			if !o.matches(e.Object) {
 				continue
+			}
+			if o.withoutHolds {
+				var exists bool
+				if e, exists = r.unheld(k); !exists {
+					continue
+				}
 			}
 			if !o.unsafeDisableDeepCopy {
 				e.Object = deepCopy(e.Object)

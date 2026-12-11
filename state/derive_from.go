@@ -174,6 +174,7 @@ func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contri
 	d.fromSynced = src.synced
 	d.to = to.s
 	d.slots = map[K1]sourceSlot[K2, C]{}
+	to.s.unhelds = append(to.s.unhelds, d.unheldLocked)
 	d.covers = func(real, held C) bool { return real.Covers(held) }
 	d.onExpire = cfg.expired
 	d.set = set

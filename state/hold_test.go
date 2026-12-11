@@ -154,10 +154,38 @@ var _ = ginkgo.Describe("Hold", func() {
 		Expect(ok).To(BeTrue())
 		Expect(fields(s, "x")).To(cpuAndCount(2, 1))
 		Expect(fields(s, "y")).To(cpuAndCount(40, 2))
+		for k, want := range map[string]poolUsage{"x": {}, "y": {CPU: 38, Count: 1}} {
+			e, _ := s.Get(k, WithoutHolds)
+			Expect(e.Derived.poolUsage).To(Equal(want), "%s without the hold on a set of keys", k)
+		}
 		// The NodeClaim launches counted at y alone: the field moves off x and onto y's real contribution at once.
 		put(nodeClaims, pooledNodeClaim("h", "y", 1, "1"))
 		Expect(fields(s, "x")).To(cpuAndCount(0, 0))
 		Expect(fields(s, "y")).To(cpuAndCount(39, 2))
+	})
+	ginkgo.It("should read the fields without what's held WithoutHolds, each held source by its real record", func() {
+		unheld := func(key string) poolUsage {
+			e, _ := s.Get(key, WithoutHolds)
+			listed := map[string]poolUsage{}
+			for k, e := range s.List(WithoutHolds) {
+				listed[k] = e.Derived.poolUsage
+			}
+			Expect(listed[key]).To(Equal(e.Derived.poolUsage), "List and Get disagree")
+			return e.Derived.poolUsage
+		}
+		put(nodeClaims, nodeClaim("a", "x", 1, "3"))
+		_, ok := reserve("h", 4)
+		Expect(ok).To(BeTrue())
+		Expect(fields(s, "x")).To(cpuAndCount(7, 2))
+		Expect(unheld("x")).To(Equal(poolUsage{CPU: 3, Count: 1}), "an absent source's hold")
+		// Created, not launched: the hold counts in place of the real record, which the read counts.
+		put(nodeClaims, nodeClaim("h", "x", 1, "0"))
+		Expect(fields(s, "x")).To(cpuAndCount(7, 2))
+		Expect(unheld("x")).To(Equal(poolUsage{CPU: 3, Count: 2}), "a held source's real record")
+		Expect(fields(s, "x")).To(cpuAndCount(7, 2), "the read changed the store")
+		put(nodeClaims, nodeClaim("h", "x", 2, "2"))
+		Expect(fields(s, "x")).To(cpuAndCount(5, 2))
+		Expect(unheld("x")).To(Equal(poolUsage{CPU: 5, Count: 2}), "once covered, nothing's held")
 	})
 	ginkgo.It("should move the field from the hold to the real record that covers it in one commit", func() {
 		var mu sync.Mutex

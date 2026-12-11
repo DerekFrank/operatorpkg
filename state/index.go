@@ -154,6 +154,12 @@ func (x *Index[K, O, D, V]) List(store Reader[K, O, D], v V, opts ...client.List
 			if !ok || !o.matches(e.Object) {
 				continue
 			}
+			if o.withoutHolds {
+				var exists bool
+				if e, exists = r.unheld(k); !exists {
+					continue
+				}
+			}
 			if !o.unsafeDisableDeepCopy {
 				e.Object = deepCopy(e.Object)
 			}
@@ -170,15 +176,21 @@ type listOptions struct {
 	selector labels.Selector
 	// unsafeDisableDeepCopy is client.UnsafeDisableDeepCopy: the read returns the store's own objects.
 	unsafeDisableDeepCopy bool
+	// withoutHolds is WithoutHolds: the read leaves out what's held.
+	withoutHolds bool
 }
 
-// listOptionsOf parses the options a Reader's List and an Index's List take: client.UnsafeDisableDeepCopy, and a label
+// listOptionsOf parses the options a Reader's List and an Index's List take: client.UnsafeDisableDeepCopy, WithoutHolds,
+// and a label
 // selector, client.MatchingLabels or client.MatchingLabelsSelector, which needs O to be a metav1.Object. Any other
 // option panics, naming it, such as client.MatchingFields, which an Index's List serves, and client.InNamespace.
 func listOptionsOf[O any](opts []client.ListOption) listOptions {
 	var parsed client.ListOptions
+	var unheld bool
 	for _, opt := range opts {
 		switch opt.(type) {
+		case withoutHolds:
+			unheld = true
 		case client.MatchingLabels, client.MatchingLabelsSelector, client.UnsafeDisableDeepCopyOption:
 			opt.ApplyToList(&parsed)
 		case client.MatchingFields, client.MatchingFieldsSelector:
@@ -187,25 +199,29 @@ func listOptionsOf[O any](opts []client.ListOption) listOptions {
 			panic(fmt.Sprintf("a store's List doesn't take a %T", opt))
 		}
 	}
-	o := listOptions{selector: parsed.LabelSelector, unsafeDisableDeepCopy: parsed.UnsafeDisableDeepCopy != nil && *parsed.UnsafeDisableDeepCopy}
+	o := listOptions{selector: parsed.LabelSelector, unsafeDisableDeepCopy: parsed.UnsafeDisableDeepCopy != nil && *parsed.UnsafeDisableDeepCopy,
+		withoutHolds: unheld}
 	if o.selector != nil && !reflect.TypeFor[O]().Implements(reflect.TypeFor[metav1.Object]()) {
 		panic(fmt.Sprintf("a label selector on a store of %s, which isn't a metav1.Object", reflect.TypeFor[O]()))
 	}
 	return o
 }
 
-// getOptionsOf parses the options a Reader's Get takes, client.UnsafeDisableDeepCopy, and returns whether it's set. Any
-// other option panics, naming it. It reads the option's value rather than applying it to a client.GetOptions, which
+// getOptionsOf parses the options a Reader's Get takes, client.UnsafeDisableDeepCopy and WithoutHolds, and returns
+// whether each is set. Any other option panics, naming it. It reads the option's value rather than applying it to a client.GetOptions, which
 // allocates, since a hot read such as a scrape's per-pod Node lookup takes it.
-func getOptionsOf(opts []client.GetOption) (unsafeDisableDeepCopy bool) {
+func getOptionsOf(opts []client.GetOption) (unsafeDisableDeepCopy, unheld bool) {
 	for _, opt := range opts {
-		o, ok := opt.(client.UnsafeDisableDeepCopyOption)
-		if !ok {
+		switch o := opt.(type) {
+		case client.UnsafeDisableDeepCopyOption:
+			unsafeDisableDeepCopy = bool(o)
+		case withoutHolds:
+			unheld = true
+		default:
 			panic(fmt.Sprintf("a store's Get doesn't take a %T", opt))
 		}
-		unsafeDisableDeepCopy = bool(o)
 	}
-	return unsafeDisableDeepCopy
+	return unsafeDisableDeepCopy, unheld
 }
 
 // matches returns whether obj is one the options select.

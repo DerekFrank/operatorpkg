@@ -780,12 +780,17 @@ for _, p := range pods.List(client.UnsafeDisableDeepCopy) { // the store's own o
   `client.UnsafeDisableDeepCopy` returns the store's own object instead, for a
   hot read that only reads, such as a metrics scrape or a snapshot. `Derived`
   is never copied: it's shared and never changes.
-- **Options are controller-runtime's.** A `List` takes exactly
-  `client.UnsafeDisableDeepCopy` and a label selector (`client.MatchingLabels`,
-  `client.MatchingLabelsSelector`), a scan, on a store of `metav1.Object`s; a
-  `Get` takes only `client.UnsafeDisableDeepCopy`. Any other option panics,
-  naming it, including `client.MatchingFields`: matching a field is an
-  [Index](#index)'s `List`.
+- **`state.WithoutHolds` reads the fields without what's held**: each held
+  field as its sources' real records alone make it, as though no hold were,
+  such as a published usage that counts only what exists. It's the one read
+  of a field without its holds, so no field duplicates a held one without
+  holds. Such a read takes the store's lock, once per entry.
+- **The other options are controller-runtime's.** A `List` takes exactly
+  `client.UnsafeDisableDeepCopy`, a label selector (`client.MatchingLabels`,
+  `client.MatchingLabelsSelector`), a scan, on a store of `metav1.Object`s, and
+  `state.WithoutHolds`; a `Get` takes only `client.UnsafeDisableDeepCopy` and
+  `state.WithoutHolds`. Any other option panics, naming it, including
+  `client.MatchingFields`: matching a field is an [Index](#index)'s `List`.
 - **A `List` is collected with the helpers**, a Reader's or an Index's alike,
   keeping its order and copy semantics: `Objects`, `ObjectsWhere(seq, keep)`,
   `ObjectsOf(idx, store, v)`, the objects `idx` holds under `v`, read-only,
