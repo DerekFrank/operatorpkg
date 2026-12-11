@@ -26,7 +26,10 @@ limitations under the License.
 //   - contributiontest: every Contribution has a statetest.ExpectContribution test in the package that declares it,
 //     the shared ones in the state package too, but for one state-gen generates, which its golden tests check.
 //   - wakefilter: a store built WithDerived has a reader besides a source: waking a controller on part of an entry is
-//     Source's job.
+//     Source's job. So does every field of a +state:derived struct, outside tests: a read outside a source's subset,
+//     a mapTo and a Wake's count, that is no DerivedField's input, or is one of a field that has a reader, followed
+//     through any chain of them. A field's readers are in every package, so its analyzer's result, a FieldReads, is
+//     what UnreadFields joins of all of them, as Main does; UnreadFields says what it follows.
 //   - purederive: a DerivedField's key and value read no store's entries, outside tests: nothing recomputes them on
 //     another store's change, so a DerivedField of that store carries what they need onto the source's own entry.
 //   - derivedwrite: only DerivedFields write Derived: outside the state package, tests included, nothing assigns an
@@ -54,6 +57,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -133,6 +137,8 @@ type checker struct {
 	in   *inspector.Inspector
 	h    *held
 	rule string
+	// reads is what wakefilter adds the package's derived fields and their reads to, for UnreadFields.
+	reads *FieldReads
 }
 
 // reportf reports a diagnostic of the checker's rule at pos.
@@ -147,12 +153,15 @@ type rule struct {
 	check     func(*checker)
 }
 
+// wakefilter is the rule whose analyzer's result is a package's FieldReads.
+const wakefilter = "wakefilter"
+
 var rules = []rule{
 	{name: "clientwrite", doc: "reports a client write of an object a store holds, which overwrites the informer cache's object", check: checkClientWrites},
 	{name: "statusconditions", doc: "reports StatusConditions() without options on an object a store holds, which writes it", check: checkStatusConditions},
 	{name: "requeueafter", doc: "reports a RequeueAfter in a package that depends on the state package without a //statelint:deadline or //statelint:poll directive", check: checkRequeueAfter},
 	{name: "contributiontest", doc: "reports a Contribution without a statetest.ExpectContribution test in its package", check: checkContributions},
-	{name: "wakefilter", doc: "reports a store built WithDerived that is read only as a source", check: checkWakeFilters},
+	{name: wakefilter, doc: "reports a store built WithDerived that is read only as a source, and, through UnreadFields, a +state:derived field without a reader besides a source, a DerivedField of one, or a test", check: checkWakeFilters},
 	{name: "purederive", doc: "reports a DerivedField's key or value func that reads a store", check: checkPureValues},
 	{name: "derivedwrite", doc: "reports a write of an entry's Derived outside the state package", check: checkDerivedWrites},
 	{name: "heldwrite", doc: "reports a write through an object a store holds outside the state package", check: checkHeldWrites},
@@ -175,11 +184,12 @@ func AnalyzersWith(shared Shared) []*analysis.Analyzer {
 			requires = append(requires, buildssa.Analyzer)
 		}
 		out[i] = &analysis.Analyzer{
-			Name:     r.name,
-			Doc:      r.doc,
-			URL:      "https://pkg.go.dev/github.com/awslabs/operatorpkg/state/lint",
-			Requires: requires,
-			Run:      func(pass *analysis.Pass) (any, error) { return nil, runRules(pass, shared, r) },
+			Name:       r.name,
+			Doc:        r.doc,
+			URL:        "https://pkg.go.dev/github.com/awslabs/operatorpkg/state/lint",
+			Requires:   requires,
+			ResultType: fieldReadsType,
+			Run:        func(pass *analysis.Pass) (any, error) { return runRules(pass, shared, r) },
 		}
 	}
 	return out
@@ -188,21 +198,33 @@ func AnalyzersWith(shared Shared) []*analysis.Analyzer {
 // AnalyzerWith runs every rule of the package, as Analyzer, following what shared names too.
 func AnalyzerWith(shared Shared) *analysis.Analyzer {
 	return &analysis.Analyzer{
-		Name:     "statelint",
-		Doc:      "checks the rules of the state package's AGENTS.md: that the objects stores hold aren't written, that DerivedFields read and write what they should, and that holds are handled",
-		URL:      "https://pkg.go.dev/github.com/awslabs/operatorpkg/state/lint",
-		Requires: []*analysis.Analyzer{inspect.Analyzer, buildssa.Analyzer},
-		Run:      func(pass *analysis.Pass) (any, error) { return nil, runRules(pass, shared, rules...) },
+		Name:       "statelint",
+		Doc:        "checks the rules of the state package's AGENTS.md: that the objects stores hold aren't written, that DerivedFields read and write what they should, and that holds are handled",
+		URL:        "https://pkg.go.dev/github.com/awslabs/operatorpkg/state/lint",
+		Requires:   []*analysis.Analyzer{inspect.Analyzer, buildssa.Analyzer},
+		ResultType: fieldReadsType,
+		Run:        func(pass *analysis.Pass) (any, error) { return runRules(pass, shared, rules...) },
 	}
 }
 
-func runRules(pass *analysis.Pass, shared Shared, rs ...rule) error {
+// fieldReadsType is the type of every analyzer's result: the package's FieldReads, of wakefilter, or nil.
+var fieldReadsType = reflect.TypeFor[*FieldReads]()
+
+// runRules runs rs on pass, and returns what wakefilter, if it's among them, finds of the package's derived fields for
+// UnreadFields, or nil.
+func runRules(pass *analysis.Pass, shared Shared, rs ...rule) (*FieldReads, error) {
 	in := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
 	h := newHeld(pass, shared)
+	var reads *FieldReads
 	for _, r := range rs {
-		r.check(&checker{pass: pass, in: in, h: h, rule: r.name})
+		c := &checker{pass: pass, in: in, h: h, rule: r.name}
+		if r.name == wakefilter {
+			reads = &FieldReads{}
+			c.reads = reads
+		}
+		r.check(c)
 	}
-	return nil
+	return reads, nil
 }
 
 // inState returns whether path is the state package or one of its subpackages.
@@ -329,7 +351,14 @@ func lineHas(pass *analysis.Pass, pos token.Pos, directive string) bool {
 // a Source, Synced or Close call, the store of a Subset a Source call is passed, or an assignment. Any other use reads
 // it: a Get or List, an Index's List of it, a HoldableField's Holds of it, which holds read and write, or passing it
 // anywhere else.
+//
+// It also collects, into c.reads, what UnreadFields needs to report a field of a +state:derived struct read only as a
+// source, by DerivedFields of fields read only so, or in tests, which only the reads of every package show: a field of
+// a store other stores also read, which the store check can't see.
 func checkWakeFilters(c *checker) {
+	if c.reads != nil {
+		collectFieldReads(c, c.reads)
+	}
 	pass := c.pass
 	targets := map[types.Object]*ast.CallExpr{}
 	c.in.WithStack([]ast.Node{(*ast.CallExpr)(nil)}, func(n ast.Node, push bool, stack []ast.Node) bool {

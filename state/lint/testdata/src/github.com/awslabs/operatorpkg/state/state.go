@@ -52,8 +52,11 @@ type Entry[O, D any] struct {
 
 type Reader[K comparable, O, D any] struct{}
 
-func (Reader[K, O, D]) Source(any) any { return nil }
-func (Reader[K, O, D]) Synced() bool   { return true }
+func (Reader[K, O, D]) Source(any, ...func(K) []K) any { return nil }
+
+// Wake folds its sources into one, calling count on each change.
+func Wake(count func(), sources ...any) any { return nil }
+func (Reader[K, O, D]) Synced() bool        { return true }
 func (Reader[K, O, D]) Get(K, ...ReadOption) (Entry[O, D], bool) {
 	return Entry[O, D]{}, false
 }
