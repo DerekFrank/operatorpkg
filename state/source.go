@@ -156,32 +156,6 @@ func (w wakes) WaitForSync(ctx context.Context) error {
 	return nil
 }
 
-// Merge starts each of sources on the controller's queue, and is synced once each is, for a controller that wakes on
-// several stores' Sources and reconciles the key each request names, such as a Pod controller woken by its pods and by
-// their PVCs, mapped to the pods that mount them. A request enqueued by more than one source is reconciled once, as
-// the workqueue folds it. Unlike a Wake, it keeps each request, so a Wake can't fold it.
-func Merge(sources ...source.SyncingSource) source.SyncingSource { return merged(sources) }
-
-type merged []source.SyncingSource
-
-func (m merged) Start(ctx context.Context, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
-	for _, src := range m {
-		if err := src.Start(ctx, queue); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (m merged) WaitForSync(ctx context.Context) error {
-	for _, src := range m {
-		if err := src.WaitForSync(ctx); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // Mapped starts src, such as a store's Source, on a queue that enqueues the requests to returns for each request src
 // enqueues, and is synced once src is, for a controller that wakes on another kind's store, such as a Pod controller
 // woken by a PVC's change, mapped to the pods that mount it. to runs on the goroutine that made the change, once the

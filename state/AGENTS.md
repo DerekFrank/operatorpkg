@@ -42,7 +42,7 @@ only.
   (of a persistent `Map`), the index descriptors (`IndexOn`, `LabelIndexOn`),
   the selectors (`GenericSelector`), the
   holds (`HoldableField`, `Holds`, `Hold`), the sources `Reader.Source`,
-  `Wake`, `Merge` and `Mapped`, the startup gate (`Gate`, `WithGate`), and
+  `Wake` and `Mapped`, the startup gate (`Gate`, `WithGate`), and
   the helpers over a `List`: `Objects` and `Where`.
 - **`state/statetest`** checks a `Contribution`'s laws
   (`ExpectContribution`, `ExpectContributionWith`), holds `Objects`, fake
@@ -873,9 +873,9 @@ controllerruntime.NewControllerManagedBy(m).
   a store. Work a change triggers runs in a controller that watches a source,
   and a `Source` that must enqueue other keys than the store's is
   `state.Mapped(src, to)`, which starts the store's `Source` on a queue that
-  maps each request to the requests `to` returns. `state.Merge(sources...)`
-  starts several sources on one queue, keeping each request, for a controller
-  woken by several stores. A `Wake` folds neither.
+  maps each request to the requests `to` returns, which a `Wake` can't fold.
+  A controller woken by several stores watches each one's source; the
+  workqueue folds a request more than one enqueues.
 
 ## Startup
 
