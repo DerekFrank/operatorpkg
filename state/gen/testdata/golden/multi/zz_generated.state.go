@@ -17,9 +17,6 @@ type NodeEntry = state.Entry[*corev1.Node, NodeDerived]
 // NodeReader reads the Node store.
 type NodeReader = state.Reader[string, *corev1.Node, NodeDerived]
 
-// NodeChange is a change of an entry of the Node store.
-type NodeChange = state.Change[string, *corev1.Node, NodeDerived]
-
 // NodeStore is the Node store and its writes.
 type NodeStore = state.Store[string, *corev1.Node, NodeDerived]
 
@@ -38,9 +35,6 @@ type PodEntry = state.Entry[*corev1.Pod, PodDerived]
 
 // PodReader reads the Pod store.
 type PodReader = state.Reader[types.NamespacedName, *corev1.Pod, PodDerived]
-
-// PodChange is a change of an entry of the Pod store.
-type PodChange = state.Change[types.NamespacedName, *corev1.Pod, PodDerived]
 
 // PodStore is the Pod store and its writes.
 type PodStore = state.Store[types.NamespacedName, *corev1.Pod, PodDerived]

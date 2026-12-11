@@ -296,7 +296,7 @@ func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contri
 	// nothing, and is applied comparing the slot with the committed record, so that the sweep has applied the key by the
 	// time the store reports synced even when the change that moved its subset is still being notified on another
 	// goroutine.
-	d.unsubscribe = src.store.subscribe(func(c Change[K1, O1, D1]) {
+	d.unsubscribe = src.store.subscribe(func(c entryChange[K1, O1, D1]) {
 		switch {
 		case c.touched:
 			applySubset(c.Key, true)

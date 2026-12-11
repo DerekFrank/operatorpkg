@@ -63,7 +63,7 @@ func (src storeSource[K, O, D]) Start(ctx context.Context, queue workqueue.Typed
 // done.
 func (src storeSource[K, O, D]) subscribe(ctx context.Context, fn func(K)) {
 	s := src.store
-	context.AfterFunc(ctx, s.subscribe(func(c Change[K, O, D]) {
+	context.AfterFunc(ctx, s.subscribe(func(c entryChange[K, O, D]) {
 		if src.changed(c) {
 			fn(c.Key)
 		}
@@ -77,7 +77,7 @@ func (src storeSource[K, O, D]) wake(ctx context.Context, fn func()) {
 	src.subscribe(ctx, func(K) { fn() })
 }
 
-func (src storeSource[K, O, D]) changed(c Change[K, O, D]) bool {
+func (src storeSource[K, O, D]) changed(c entryChange[K, O, D]) bool {
 	if src.subset == nil || c.Existed != c.Exists {
 		return true
 	}

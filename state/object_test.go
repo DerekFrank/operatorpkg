@@ -61,7 +61,7 @@ func namedNodeClaim(name string) *corev1.Node {
 // changes counts the changes the store notifies.
 func changes(store *objectNodeClaims) *atomic.Int64 {
 	var n atomic.Int64
-	store.subscribe(func(Change[types.NamespacedName, *corev1.Node, struct{}]) { n.Add(1) })
+	store.subscribe(func(entryChange[types.NamespacedName, *corev1.Node, struct{}]) { n.Add(1) })
 	return &n
 }
 
@@ -100,7 +100,7 @@ var _ = ginkgo.Describe("ObjectStore", func() {
 	})
 	ginkgo.It("should do nothing for a duplicate delivery", func() {
 		var changes, dispatched int
-		nodeClaims.subscribe(func(Change[types.NamespacedName, *corev1.Node, struct{}]) { changes++ })
+		nodeClaims.subscribe(func(entryChange[types.NamespacedName, *corev1.Node, struct{}]) { changes++ })
 		counts := NewStore[string, string, dispatchFields](WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, func(_ types.NamespacedName, e nodeClaimEntry) counted {
 			dispatched++
 			return counted{Name: e.Object.Name, CPU: e.Object.Status.Capacity.Cpu().Value()}
@@ -283,7 +283,7 @@ var _ = ginkgo.Describe("ObjectStore", func() {
 			return types.NamespacedName{Name: e.Object.Labels[poolLabel]}
 		}, usageOf, usageField)))
 		var notes int
-		byName.subscribe(func(Change[types.NamespacedName, *corev1.Node, poolFields]) { notes++ })
+		byName.subscribe(func(entryChange[types.NamespacedName, *corev1.Node, poolFields]) { notes++ })
 		put(nodeClaims, nodeClaim("a", "b", 1, "2"))
 		_, ok := byName.Get(types.NamespacedName{Name: "b"})
 		Expect(ok).To(BeFalse(), "b's entry exists before its object")
@@ -338,7 +338,7 @@ var _ = ginkgo.Describe("ObjectStore over the overlay", func() {
 	})
 	ginkgo.It("should do nothing when the informer delivers the version it holds again", func() {
 		var changes int
-		nodeClaims.subscribe(func(Change[types.NamespacedName, *corev1.Node, struct{}]) { changes++ })
+		nodeClaims.subscribe(func(entryChange[types.NamespacedName, *corev1.Node, struct{}]) { changes++ })
 		objects.Notify(nc)
 		Expect(changes).To(Equal(0))
 	})

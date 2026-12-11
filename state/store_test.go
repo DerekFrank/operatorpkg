@@ -266,7 +266,7 @@ var _ = ginkgo.Describe("Store", func() {
 			old, new int64
 		}
 		var notes []note
-		s.subscribe(func(c Change[string, string, poolFields]) {
+		s.subscribe(func(c entryChange[string, string, poolFields]) {
 			notes = append(notes, note{c.Key, c.Old.Derived.CPU, c.New.Derived.CPU})
 		})
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
@@ -276,14 +276,14 @@ var _ = ginkgo.Describe("Store", func() {
 	})
 	ginkgo.It("should notify an entry added or removed with zero fields", func() {
 		nodeClaims, s := newZeroStores()
-		var changes []Change[string, string, poolFields]
-		unsubscribe := s.subscribe(func(c Change[string, string, poolFields]) {
+		var changes []entryChange[string, string, poolFields]
+		unsubscribe := s.subscribe(func(c entryChange[string, string, poolFields]) {
 			// The slots the change replaced and stored are the store's own, so only what a subscriber reads is compared.
-			changes = append(changes, Change[string, string, poolFields]{Key: c.Key, Old: c.Old, New: c.New, Existed: c.Existed, Exists: c.Exists})
+			changes = append(changes, entryChange[string, string, poolFields]{Key: c.Key, Old: c.Old, New: c.New, Existed: c.Existed, Exists: c.Exists})
 		})
 		put(nodeClaims, nodeClaim("a", "x", 1, "0"))
 		remove(nodeClaims, types.NamespacedName{Name: "a"})
-		want := []Change[string, string, poolFields]{
+		want := []entryChange[string, string, poolFields]{
 			{Key: "x", Exists: true},
 			{Key: "x", Existed: true},
 		}
@@ -302,7 +302,7 @@ var _ = ginkgo.Describe("Store", func() {
 		s := newPools(WithDerived(DerivedFieldOf[string, string](EntrySubset(nodeClaims.Reader), poolOf, usageOf, usageField)))
 		var mu sync.Mutex
 		var changed []string
-		s.subscribe(func(c Change[string, string, poolFields]) {
+		s.subscribe(func(c entryChange[string, string, poolFields]) {
 			mu.Lock()
 			defer mu.Unlock()
 			changed = append(changed, c.Key)
@@ -441,7 +441,7 @@ var _ = ginkgo.Describe("DerivedField", func() {
 			return counted{Name: e.Object.Name, CPU: e.Object.Status.Capacity.Cpu().Value()}
 		}, dispatchesField)))
 		var notes int
-		s.subscribe(func(Change[string, string, dispatchFields]) { notes++ })
+		s.subscribe(func(entryChange[string, string, dispatchFields]) { notes++ })
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		Expect(fields(s, "x").dispatches).To(Equal(dispatches{Updates: 1, CPU: 2}), "x for a new object, want one Update")
 		put(nodeClaims, nodeClaim("a", "x", 2, "4"))
@@ -537,7 +537,7 @@ var _ = ginkgo.Describe("Close", func() {
 			func(_ string, e Entry[int64, struct{}]) Sum[int] { return Sum[int]{N: int(e.Object)} },
 			poolHandles.Claims)))
 		var notes int
-		note := func(Change[string, int64, struct{}]) { notes++ }
+		note := func(entryChange[string, int64, struct{}]) { notes++ }
 		cpus.subscribe(note)
 		cpus.Feed("a", 2)
 		Expect(fields(s, "x").Claims).To(Equal(2))
@@ -657,7 +657,7 @@ var _ = ginkgo.Describe("NewStore WithEqual", func() {
 		s := NewStore[string, lazy, struct{}](WithEqual(func(a, b lazy) bool { return a.v == b.v }))
 		ginkgo.DeferCleanup(s.Close)
 		var changes atomic.Int32
-		ginkgo.DeferCleanup(s.subscribe(func(Change[string, lazy, struct{}]) { changes.Add(1) }))
+		ginkgo.DeferCleanup(s.subscribe(func(entryChange[string, lazy, struct{}]) { changes.Add(1) }))
 		held := lazy{v: "a", cached: &atomic.Pointer[string]{}}
 		s.Feed("x", held)
 		Expect(changes.Load()).To(BeEquivalentTo(1))

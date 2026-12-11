@@ -65,12 +65,12 @@ func ObjectSubset[K comparable, O comparable, D any](store Reader[K, O, D]) *Sub
 type subset[K comparable, O, D any] interface {
 	reader() Reader[K, O, D]
 	// same returns whether a change of an entry that exists before and after it leaves the subset equal.
-	same(c Change[K, O, D]) bool
+	same(c entryChange[K, O, D]) bool
 }
 
 func (t *Subset[K, O, D, T]) reader() Reader[K, O, D] { return t.store }
 
-func (t *Subset[K, O, D, T]) same(c Change[K, O, D]) bool {
+func (t *Subset[K, O, D, T]) same(c entryChange[K, O, D]) bool {
 	return t.fn(c.Key, c.Old).Equal(t.fn(c.Key, c.New))
 }
 

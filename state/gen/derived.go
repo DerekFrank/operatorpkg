@@ -25,7 +25,6 @@ type kind struct {
 
 func (k *kind) entry() string  { return k.prefix + "Entry" }
 func (k *kind) reader() string { return k.prefix + "Reader" }
-func (k *kind) change() string { return k.prefix + "Change" }
 func (k *kind) fieldsVar() string {
 	return k.prefix + "Fields"
 }
@@ -177,7 +176,7 @@ func (g *pkgGen) resolveType(markerPos, pos token.Pos, marker, opt, expr string)
 // writeDerived writes the kind's aliases and Fields.
 func (g *pkgGen) writeDerived(w *bytes.Buffer, k *kind) {
 	pos := k.m.derived.pos
-	for _, name := range []string{k.entry(), k.reader(), k.change(), k.storeType(), k.fieldsVar()} {
+	for _, name := range []string{k.entry(), k.reader(), k.storeType(), k.fieldsVar()} {
 		if !g.declare(name, pos) {
 			return
 		}
@@ -189,8 +188,6 @@ func (g *pkgGen) writeDerived(w *bytes.Buffer, k *kind) {
 	fmt.Fprintf(w, "type %s = %s[%s, %s]\n\n", k.entry(), g.stateRef("Entry"), object, d)
 	fmt.Fprintf(w, "// %s reads %s.\n", k.reader(), k.what())
 	fmt.Fprintf(w, "type %s = %s[%s]\n\n", k.reader(), g.stateRef("Reader"), params)
-	fmt.Fprintf(w, "// %s is a change of an entry of %s.\n", k.change(), k.what())
-	fmt.Fprintf(w, "type %s = %s[%s]\n\n", k.change(), g.stateRef("Change"), params)
 	fmt.Fprintf(w, "// %s is %s and its writes.\n", k.storeType(), k.what())
 	fmt.Fprintf(w, "type %s = %s[%s]\n\n", k.storeType(), g.stateRef("Store"), params)
 

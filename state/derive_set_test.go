@@ -73,7 +73,7 @@ var _ = ginkgo.Describe("DerivedField keyed by a set", func() {
 
 		// Every change of the commit is in the store before the first notification of it.
 		var seen []map[string]dispatches
-		stop := s.subscribe(func(Change[string, string, dispatchFields]) {
+		stop := s.subscribe(func(entryChange[string, string, dispatchFields]) {
 			seen = append(seen, map[string]dispatches{"x": fields(s, "x").dispatches, "y": fields(s, "y").dispatches, "z": fields(s, "z").dispatches})
 		})
 		put(nodeClaims, pooledNodeClaim("a", "y,z", 2, "4"))

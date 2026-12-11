@@ -25,9 +25,6 @@ type Entry = state.Entry[*corev1.Node, NodeDerived]
 // Reader reads the store of NodeDerived.
 type Reader = state.Reader[string, *corev1.Node, NodeDerived]
 
-// Change is a change of an entry of the store of NodeDerived.
-type Change = state.Change[string, *corev1.Node, NodeDerived]
-
 // Store is the store of NodeDerived and its writes.
 type Store = state.Store[string, *corev1.Node, NodeDerived]
 

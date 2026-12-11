@@ -70,8 +70,8 @@ func EntrySubset[K comparable, O, D any](store Reader[K, O, D]) *Subset[K, O, D,
 	return t
 }
 
-// Change is a change of one key's entry. Existed and Exists say whether the entry existed before and after.
-type Change[K comparable, O, D any] struct {
+// entryChange is a change of one key's entry. Existed and Exists say whether the entry existed before and after.
+type entryChange[K comparable, O, D any] struct {
 	Key             K
 	Old, New        Entry[O, D]
 	Existed, Exists bool
@@ -102,13 +102,13 @@ type core[K comparable, O, D any] struct {
 	mu sync.Mutex
 	// refs counts each key's contributions, holds among them, under mu.
 	refs        map[K]int
-	subscribers []*func(Change[K, O, D])
+	subscribers []*func(entryChange[K, O, D])
 	// pending are the changes made under mu, notified once it's released.
-	pending []Change[K, O, D]
+	pending []entryChange[K, O, D]
 	// pendingBuf is the slice pending appends to, taken from pendingBufs, or nil for one allocated: the unlock clears
 	// it once notified and puts it back, so that a commit's changes reuse a slice an earlier commit notified from.
-	pendingBuf  *[]Change[K, O, D]
-	pendingBufs sync.Pool // of *[]Change[K, O, D]
+	pendingBuf  *[]entryChange[K, O, D]
+	pendingBufs sync.Pool // of *[]entryChange[K, O, D]
 	// writing is one more than the index in pending of the change of the write whose Terms the selector DerivedFields
 	// re-resolve (touchedLocked), or 0: what they contribute to the written key in the same commit merges into it.
 	writing int
@@ -324,7 +324,7 @@ func deepCopy[O any](obj O) O {
 // subscribe calls fn with each change of an entry that exists before or after it, and returns a func that stops it. fn
 // runs on the goroutine that made the change, after the store's lock is released, so it must be cheap and never block:
 // it updates a counter or enqueues. A closed store keeps no subscribers, so subscribe to one calls fn with nothing.
-func (r Reader[K, O, D]) subscribe(fn func(Change[K, O, D])) func() {
+func (r Reader[K, O, D]) subscribe(fn func(entryChange[K, O, D])) func() {
 	s := r.s
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -336,7 +336,7 @@ func (r Reader[K, O, D]) subscribe(fn func(Change[K, O, D])) func() {
 	return func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		s.subscribers = slices.DeleteFunc(slices.Clone(s.subscribers), func(other *func(Change[K, O, D])) bool { return other == sub })
+		s.subscribers = slices.DeleteFunc(slices.Clone(s.subscribers), func(other *func(entryChange[K, O, D])) bool { return other == sub })
 	}
 }
 
@@ -375,7 +375,7 @@ func (c *core[K, O, D]) touch(key K) {
 	}
 	next := *cur
 	c.slots.Store(key, &next)
-	c.appendChangeLocked(Change[K, O, D]{Key: key, Old: cur.entry, New: next.entry, Existed: true, Exists: true, touched: true})
+	c.appendChangeLocked(entryChange[K, O, D]{Key: key, Old: cur.entry, New: next.entry, Existed: true, Exists: true, touched: true})
 	c.unlock()
 }
 
@@ -505,7 +505,7 @@ func (c *core[K, O, D]) storeLocked(key K, cur, next *slot[O, D]) {
 	if !cur.exists && !next.exists {
 		return
 	}
-	change := Change[K, O, D]{Key: key, Existed: cur.exists, Exists: next.exists}
+	change := entryChange[K, O, D]{Key: key, Existed: cur.exists, Exists: next.exists}
 	if cur.exists {
 		change.Old = cur.entry
 	}
@@ -525,7 +525,7 @@ func (c *core[K, O, D]) storeLocked(key K, cur, next *slot[O, D]) {
 // same commit (touchedLocked) notify as one change, though the commit moves contributions off other keys between the
 // two, so that a subscriber never sees the entry without them. A change that deletes the entry, or one after it, isn't
 // merged, so that every deletion is notified.
-func (c *core[K, O, D]) appendPendingLocked(change Change[K, O, D]) int {
+func (c *core[K, O, D]) appendPendingLocked(change entryChange[K, O, D]) int {
 	merges := func(i int) bool {
 		prev := &c.pending[i]
 		if prev.Key != change.Key || !prev.Exists || !change.Existed || !change.Exists {
@@ -536,7 +536,7 @@ func (c *core[K, O, D]) appendPendingLocked(change Change[K, O, D]) int {
 	}
 	// The written key's change takes change only while it's the key's newest: the changes after it are the commit's
 	// moves off other keys, few.
-	if i := c.writing - 1; i >= 0 && c.pending[i].Key == change.Key && !slices.ContainsFunc(c.pending[i+1:], func(p Change[K, O, D]) bool { return p.Key == change.Key }) && merges(i) {
+	if i := c.writing - 1; i >= 0 && c.pending[i].Key == change.Key && !slices.ContainsFunc(c.pending[i+1:], func(p entryChange[K, O, D]) bool { return p.Key == change.Key }) && merges(i) {
 		return i
 	}
 	if n := len(c.pending); n > 0 && merges(n-1) {
@@ -550,9 +550,9 @@ func (c *core[K, O, D]) appendPendingLocked(change Change[K, O, D]) int {
 const pendingBufMax = 64
 
 // appendChangeLocked appends change to pending, starting it on a slice an earlier commit notified from if one is kept.
-func (c *core[K, O, D]) appendChangeLocked(change Change[K, O, D]) {
+func (c *core[K, O, D]) appendChangeLocked(change entryChange[K, O, D]) {
 	if c.pending == nil {
-		if buf, ok := c.pendingBufs.Get().(*[]Change[K, O, D]); ok {
+		if buf, ok := c.pendingBufs.Get().(*[]entryChange[K, O, D]); ok {
 			c.pendingBuf, c.pending = buf, (*buf)[:0]
 		}
 	}
@@ -561,13 +561,13 @@ func (c *core[K, O, D]) appendChangeLocked(change Change[K, O, D]) {
 
 // keepPending clears changed, the slice an unlock notified, and keeps it in pendingBufs for a later commit, in buf, the
 // pointer it was taken in, or a new one.
-func (c *core[K, O, D]) keepPending(changed []Change[K, O, D], buf *[]Change[K, O, D]) {
+func (c *core[K, O, D]) keepPending(changed []entryChange[K, O, D], buf *[]entryChange[K, O, D]) {
 	if cap(changed) == 0 || cap(changed) > pendingBufMax {
 		return
 	}
 	clear(changed)
 	if buf == nil {
-		buf = new([]Change[K, O, D])
+		buf = new([]entryChange[K, O, D])
 	}
 	*buf = changed[:0]
 	c.pendingBufs.Put(buf)
@@ -583,7 +583,7 @@ func (c *core[K, O, D]) touchedLocked(key K, touched []Term) {
 	}
 }
 
-func notify[K comparable, O, D any](subscribers []*func(Change[K, O, D]), changed []Change[K, O, D]) {
+func notify[K comparable, O, D any](subscribers []*func(entryChange[K, O, D]), changed []entryChange[K, O, D]) {
 	for _, c := range changed {
 		for _, subscriber := range subscribers {
 			(*subscriber)(c)
