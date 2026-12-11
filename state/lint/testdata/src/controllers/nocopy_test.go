@@ -28,9 +28,11 @@ func TestWritesHeldObjects(t *testing.T) {
 	shared, _ := pools.Get("a", client.UnsafeDisableDeepCopy)
 	shared.Object.Labels["a"] = "b"                   // want `shared.Object.Labels\["a"\] writes through an object a store holds`
 	shared.Object.StatusConditions().SetTrue("Ready") // want `shared.Object writes through an object a store holds`
-	copied, _ := pools.Get("a")
-	copied.Object.Labels["a"] = "b"
-	copied.Object.StatusConditions().SetTrue("Ready")
+	plain, _ := pools.Get("a")
+	plain.Object.Labels["a"] = "b" // want `plain.Object.Labels\["a"\] writes through an object a store holds`
+	copied := plain.Object.DeepCopy()
+	copied.Labels["a"] = "b"
+	copied.StatusConditions().SetTrue("Ready")
 }
 
 // A write of an entry's Derived is the Derived rule's, and only its.

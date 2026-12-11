@@ -42,7 +42,7 @@ func checkHeldWrites(c *checker) {
 	}
 	h := &held{pass: pass, defs: c.h.defs, shared: c.h.shared, assigns: assignments(pass)}
 	report := func(e ast.Expr) {
-		c.reportf(e.Pos(), "%s writes through an object a store holds, which every reader shares: change a DeepCopy, or an entry a read that copies returned", types.ExprString(e))
+		c.reportf(e.Pos(), "%s writes through an object a store holds, which every reader shares: change a DeepCopy", types.ExprString(e))
 	}
 	c.in.Preorder([]ast.Node{(*ast.AssignStmt)(nil), (*ast.IncDecStmt)(nil), (*ast.CallExpr)(nil)}, func(n ast.Node) {
 		var lhs []ast.Expr

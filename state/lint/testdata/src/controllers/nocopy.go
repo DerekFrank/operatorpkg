@@ -28,8 +28,8 @@ type Pools = state.Reader[string, *objects.Fleet, struct{}]
 
 type PoolEntry = state.Entry[*objects.Fleet, struct{}]
 
-// writeDirect writes parts of an object a read returned without a copy, which is the store's, and of one a read
-// returned with a copy, which is the caller's.
+// writeDirect writes parts of an object a read returned, which is the store's, with or without an option, and of a
+// DeepCopy of one, which is the caller's.
 func writeDirect(pools Pools) {
 	shared, _ := pools.Get("a", client.UnsafeDisableDeepCopy)
 	shared.Object.Conditions = nil           // want `shared.Object.Conditions writes through an object a store holds`
@@ -37,10 +37,13 @@ func writeDirect(pools Pools) {
 	shared.Object.Spec.Weights[1]++          // want `shared.Object.Spec.Weights\[1\] writes through an object a store holds`
 	*shared.Object.Spec.Replicas = 1         // want `\*shared.Object.Spec.Replicas writes through an object a store holds`
 	shared.Object.Spec = objects.FleetSpec{} // want `shared.Object.Spec writes through an object a store holds`
-	copied, _ := pools.Get("a")
-	copied.Object.Conditions = nil
-	copied.Object.Spec.Weights[0] = 1
-	*copied.Object.Spec.Replicas = 1
+	plain, _ := pools.Get("a")
+	plain.Object.Conditions = nil   // want `plain.Object.Conditions writes through an object a store holds`
+	*plain.Object.Spec.Replicas = 1 // want `\*plain.Object.Spec.Replicas writes through an object a store holds`
+	copied := shared.Object.DeepCopy()
+	copied.Conditions = nil
+	copied.Spec.Weights[0] = 1
+	*copied.Spec.Replicas = 1
 	// Replacing the entry's object changes only the local entry.
 	shared.Object = &objects.Fleet{}
 }
@@ -130,14 +133,15 @@ func writeMethods(pools Pools) {
 	controllerutil.AddFinalizer(copied, "a")
 }
 
-// writeSources writes the objects of each source of the store's own: a range over an uncopied List, and an entry the
-// function is passed; and a state method named Set*, which writes no object.
+// writeSources writes the objects of each source of the store's own: a range over a List, with or without an option,
+// and an entry the function is passed; and a state method named Set*, which writes no object.
 func writeSources(pools Pools, passed PoolEntry, h *state.Holds[string, string, string, Counts, int]) {
 	for _, e := range pools.List(client.UnsafeDisableDeepCopy) {
 		e.Object.Conditions = nil // want `e.Object.Conditions writes through an object a store holds`
 	}
 	for _, e := range pools.List() {
-		e.Object.Conditions = nil
+		e.Object.Conditions = nil // want `e.Object.Conditions writes through an object a store holds`
+		e.Object.DeepCopy().Conditions = nil
 	}
 	passed.Object.Conditions = nil // want `passed.Object.Conditions writes through an object a store holds`
 	passed.Object.DeepCopy().Conditions = nil

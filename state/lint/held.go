@@ -90,8 +90,7 @@ func definitions(pass *analysis.Pass) map[*types.Var]definition {
 	return defs
 }
 
-// Shared names what else hands out the objects a store holds, uncopied, besides a read of the state package that
-// disables the deep copy: a consumer's own package that wraps its stores, say, whose functions return the entries they
+// Shared names what else hands out the objects a store holds, uncopied, besides a read of the state package: a consumer's own package that wraps its stores, say, whose functions return the entries they
 // read, and whose values keep the objects of the entries they're built from. AnalyzersWith and AnalyzerWith follow it
 // in every rule that follows the objects a store holds: clientwrite, statusconditions and heldwrite. A nil func names
 // nothing.
@@ -136,8 +135,7 @@ func newHeld(pass *analysis.Pass, shared Shared) *held {
 	return &held{pass: pass, defs: definitions(pass), shared: shared}
 }
 
-// object returns whether e is an object a store holds: the Object of an entry a read returned without a copy, of an
-// entry a function was passed or a struct field holds, one Shared's Object names, a pointer a range over what a call
+// object returns whether e is an object a store holds: the Object of an entry a read returned, of an entry a function was passed or a struct field holds, one Shared's Object names, a pointer a range over what a call
 // Shared's Returns names yields, or a local variable holding one of those.
 func (h *held) object(e ast.Expr) bool { return h.objectDepth(e, 0) }
 
@@ -204,8 +202,8 @@ func (h *held) returned(e ast.Expr, depth int) bool {
 }
 
 // sharedEntry returns whether e is a state.Entry, or holds entries, whose objects are a store's own: one a read
-// returned with client.UnsafeDisableDeepCopy, or a call Shared's Returns names returned; a parameter, which a caller may pass from one; a field of a struct built
-// from shared reads; or an element of any of those. An entry a read returned as a copy is the caller's own.
+// returned, or a call Shared's Returns names returned; a parameter, which a caller may pass from one; a field of a
+// struct built from reads; or an element of any of those.
 func (h *held) sharedEntry(e ast.Expr, depth int) bool {
 	if depth > 8 {
 		return false
@@ -240,7 +238,8 @@ func (h *held) sharedEntry(e ast.Expr, depth int) bool {
 }
 
 // sharedRead returns whether a call returns entries whose objects are a store's own: a Get or List of the state
-// package, of a store, Reader or Index, passed client.UnsafeDisableDeepCopy, or a call Shared's Returns names.
+// package, of a store, Reader or Index, every one of which returns the store's objects, or a call Shared's Returns
+// names.
 func (h *held) sharedRead(call *ast.CallExpr) bool {
 	if h.shared.returns(h.pass, call) {
 		return true
@@ -249,35 +248,7 @@ func (h *held) sharedRead(call *ast.CallExpr) bool {
 	if !ok || fn.Pkg() == nil || fn.Pkg().Path() != statePkg {
 		return false
 	}
-	return (fn.Name() == "Get" || fn.Name() == "List") && h.disablesDeepCopy(call)
-}
-
-// disablesDeepCopy returns whether one of call's options is client.UnsafeDisableDeepCopy.
-func (h *held) disablesDeepCopy(call *ast.CallExpr) bool {
-	for _, arg := range options(h.pass, call) {
-		sel, ok := ast.Unparen(arg).(*ast.SelectorExpr)
-		if !ok || sel.Sel.Name != "UnsafeDisableDeepCopy" {
-			continue
-		}
-		if obj := h.pass.TypesInfo.ObjectOf(sel.Sel); obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == clientPkg {
-			return true
-		}
-	}
-	return false
-}
-
-// options returns the arguments of call that are its variadic options, such as a Get's or a List's: a store's or a
-// Reader's List(opts...) and Get(key, opts...), and an Index's List(store, v, opts...). A call that spreads a slice
-// into them, or of a func that takes none, has none.
-func options(pass *analysis.Pass, call *ast.CallExpr) []ast.Expr {
-	sig, ok := types.Unalias(pass.TypesInfo.TypeOf(call.Fun)).(*types.Signature)
-	if !ok || !sig.Variadic() || call.Ellipsis.IsValid() {
-		return nil
-	}
-	if first := sig.Params().Len() - 1; len(call.Args) > first {
-		return call.Args[first:]
-	}
-	return nil
+	return fn.Name() == "Get" || fn.Name() == "List"
 }
 
 // holdsEntry returns whether t is a state.Entry, or a pointer, slice, array or map of them.

@@ -44,8 +44,7 @@ limitations under the License.
 //     manager.Manager) error of operatorpkg's controller.Controller, or of a type of a package that depends on the
 //     state package, but such a Register method itself, which passes on the manager, and the gate, it was given.
 //
-// An object a store holds is the Object of an entry a Get or List of a store, Reader or Index returned with
-// client.UnsafeDisableDeepCopy, of an entry a function was passed or a struct field holds, or a local holding one;
+// An object a store holds is the Object of an entry a Get or List of a store, Reader or Index returned, of an entry a function was passed or a struct field holds, or a local holding one;
 // held.object says how it's followed. A consumer whose own package hands out a store's objects, such as a wrapper of its
 // stores, names what else holds one with a Shared, which AnalyzersWith and AnalyzerWith follow too.
 package lint

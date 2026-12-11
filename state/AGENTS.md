@@ -935,8 +935,8 @@ defer g.Close()
 `lint.Analyzers`, which `lint.Analyzer` (`statelint`) runs together and
 `state/lint/cmd` runs as a multichecker (`-<rule>=false` turns one off). An
 object a store holds is the `Object` of an entry a `Get` or `List` of a store,
-`Reader` or `Index` returned with `client.UnsafeDisableDeepCopy`, of an entry a
-function was passed or a struct field holds, or a local holding one. A
+`Reader` or `Index` returned, whatever its options, of an entry a function was
+passed or a struct field holds, or a local holding one. A
 consumer whose own package hands out a store's objects, such as a wrapper of
 its stores, names what else holds one in a `lint.Shared` (an expression that
 is one, a call that returns them, a `Set*` method that writes none), which
