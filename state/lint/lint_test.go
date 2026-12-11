@@ -72,7 +72,7 @@ var packages = []string{"controllers", "aliased", "plain", "gated", "github.com/
 
 // TestRules checks each rule with a passing and a failing case: client writes and StatusConditions() of held objects,
 // RequeueAfter without a deadline or a poll, Contributions without a law test,
-// unbounded collections in a store's fields, stores built WithDerived read only as a source, keys and values that read
+// stores built WithDerived read only as a source, keys and values that read
 // a store, Derived and held objects written, holds a path drops, and controllers registered outside the gate.
 func TestRules(t *testing.T) {
 	analysistest.Run(t, analysistest.TestData(), lint.Analyzer, packages...)

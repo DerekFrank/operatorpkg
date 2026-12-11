@@ -90,7 +90,7 @@ type slot[O, D any] struct {
 	fed bool
 	// gone are the UIDs an object store removed under the key while its source still holds them, so that a stale read
 	// of one is dropped.
-	gone []types.UID // bounded: objects removed under one name that the source still holds, normally 0-1
+	gone []types.UID
 }
 
 // core is a store's state, shared by its Reader and its Store.

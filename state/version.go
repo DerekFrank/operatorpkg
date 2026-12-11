@@ -39,10 +39,10 @@ var (
 // within it of each field, at its slot.
 type typeSlots struct {
 	probe  any
-	fields []any // bounded: one per Derived field of the type
+	fields []any
 	// changed are, by slot, the func(a, b *D) bool a FieldAt gives a field, which returns whether the field differs
 	// in b from a, nil for a field no FieldAt named.
-	changed []any // bounded: one per Derived field of the type
+	changed []any
 }
 
 // topLevelLocked returns the address field, a FieldAt's ptr, picks out of t's probe, and panics unless it's a top-level
@@ -83,7 +83,7 @@ func typeSlotsLocked[D any]() *typeSlots {
 // fieldVersions are an entry's Derived field versions, by slot: a slot past its end, or at 0, is a field no commit has
 // changed. A stored one is never modified, so that an entry holds its versions as it holds its Derived, shared and
 // unchanging, and two entries whose versions are one slice have every field at the same version.
-type fieldVersions []uint64 // bounded: one per Derived field of the type
+type fieldVersions []uint64
 
 // of returns the version of the field at slot.
 func (v fieldVersions) of(slot int) uint64 {

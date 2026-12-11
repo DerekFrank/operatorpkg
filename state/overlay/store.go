@@ -204,7 +204,7 @@ func (o *overlay) remove(obj client.Object) {
 // each object deleted since the informer's store last held none of them, so that one name deleted, recreated and
 // deleted again within the informer's lag hides each. It's replaced, never changed.
 type tombstone struct {
-	uids []types.UID // bounded: the objects of one name deleted within the informer's lag
+	uids []types.UID
 }
 
 // has returns whether the tombstone buries uid; a nil tombstone buries nothing.

@@ -102,7 +102,7 @@ type builtField[K1, K2 comparable, O2, D2, C any] struct {
 // copies.
 type record[K comparable, C any] struct {
 	key   K
-	keys  keySet[K] // bounded: the keys one source contributes to
+	keys  keySet[K]
 	set   bool
 	value C
 }

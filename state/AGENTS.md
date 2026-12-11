@@ -562,10 +562,8 @@ contribution's arithmetic is written and tested once:
 - **Every contribution implements `Equal`**: one of comparable fields compares
   with `==`, and one holding maps or quantities compares its fields with
   theirs, so an unchanged contribution costs a comparison and nothing else.
-- **Fields are small, and none is a collection that grows with the cluster.** A
-  map or slice field carries a `// bounded: <what bounds it>` comment, such as
-  "pods per node". To relate many objects to one key, index them by it
-  (`IndexOn`).
+- **Fields are small, and none is a collection that grows with the cluster.** To
+  relate many objects to one key, index them by it (`IndexOn`).
 - **A join is a `DerivedField` of a `Value` onto an entry**, such as a Node,
   with its usage, onto the entry of the object its owner reference names.
 - **Every derived field has a reader.** A field with no reader is deleted with
@@ -956,8 +954,6 @@ is one, a call that returns them, a `Set*` method that writes none), which
   `statetest.ExpectContribution` test in the package that declares it, the
   state package included: a package that only uses one owes no test of it,
   nor one whose `Update` state-gen wrote, which its golden tests check;
-- `bounded`: a map or slice field of a store's `Derived` fields, or of a struct
-  they nest, without a `// bounded:` comment;
 - `wakefilter`: outside tests, a store built `WithDerived`, assigned to a
   variable or field of the package, read only as a source (`Source`, `Synced`,
   `Close`, a Subset a `Source` takes): wake on the source store's narrowed

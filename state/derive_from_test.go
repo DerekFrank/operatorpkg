@@ -43,7 +43,7 @@ type testVolumes = Store[types.NamespacedName, testVolume, struct{}]
 // podVolumes is what a pod's entry carries of the PVCs it mounts: the size of each, by its key, which a DerivedField from the
 // PVCs contributes through a selector of the pods that mount it.
 type podVolumes struct {
-	Sizes Map[types.NamespacedName, volumeSize] // bounded: the PVCs a pod mounts
+	Sizes Map[types.NamespacedName, volumeSize]
 }
 
 type volumeSize int64

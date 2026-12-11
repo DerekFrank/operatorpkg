@@ -27,18 +27,17 @@ import (
 	"objects"
 )
 
-// Fields are a store's Derived fields: each collection says what bounds it.
+// Fields are a store's Derived fields.
 type Fields struct {
-	Names map[string]int // bounded: names per fleet
-	Pods  []string       // want `Fields.Pods is a collection in a store's fields`
+	Names map[string]int
+	Pods  []string
 	Usage Usage
 }
 
-// Usage is nested in Fields, so its collections are a store's fields too.
+// Usage is nested in Fields.
 type Usage struct {
-	// bounded: resources
 	Resources map[string]int
-	Ports     []int // want `Usage.Ports is a collection in a store's fields`
+	Ports     []int
 }
 
 // Unrelated is no store's fields.

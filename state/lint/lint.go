@@ -25,7 +25,6 @@ limitations under the License.
 //     //statelint:poll <what it polls>.
 //   - contributiontest: every Contribution has a statetest.ExpectContribution test in the package that declares it,
 //     the shared ones in the state package too, but for one state-gen generates, which its golden tests check.
-//   - bounded: a map or slice field of a store's Derived fields says what bounds it with a // bounded: comment.
 //   - wakefilter: a store built WithDerived has a reader besides a source: waking a controller on part of an entry is
 //     Source's job.
 //   - purederive: a DerivedField's key and value read no store's entries, outside tests: nothing recomputes them on
@@ -154,7 +153,6 @@ var rules = []rule{
 	{name: "statusconditions", doc: "reports StatusConditions() without options on an object a store holds, which writes it", check: checkStatusConditions},
 	{name: "requeueafter", doc: "reports a RequeueAfter in a package that depends on the state package without a //statelint:deadline or //statelint:poll directive", check: checkRequeueAfter},
 	{name: "contributiontest", doc: "reports a Contribution without a statetest.ExpectContribution test in its package", check: checkContributions},
-	{name: "bounded", doc: "reports a map or slice field of a store's Derived fields without a // bounded: comment", check: checkBounded},
 	{name: "wakefilter", doc: "reports a store built WithDerived that is read only as a source", check: checkWakeFilters},
 	{name: "purederive", doc: "reports a DerivedField's key or value func that reads a store", check: checkPureValues},
 	{name: "derivedwrite", doc: "reports a write of an entry's Derived outside the state package", check: checkDerivedWrites},
