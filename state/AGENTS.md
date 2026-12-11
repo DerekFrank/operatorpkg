@@ -894,8 +894,8 @@ controllerruntime.NewControllerManagedBy(m).
    kind, such as an interface or a type named `Object`.
 2. **It adds each object store to the manager, once,** as a runnable.
 3. **What fills the state from outside the stores' sources joins the gate
-   with a hook,** `g.Await(name, hydrated)` or `g.AwaitPending(name,
-   pending)`: a feed's first pass, such as a PVC driver feed's first List, or
+   with a hook,** `g.Await(name, pending)`, where `pending` returns what of
+   `name` it still waits on, or `""` once hydrated: a feed's first pass, such as a PVC driver feed's first List, or
    a source that isn't an informer. The feeds are registered with
    `g.RegisterHydrators`, which the gate doesn't hold, since it waits on them.
 4. **Every controller that reads the state is registered with
@@ -923,7 +923,7 @@ controllerruntime.NewControllerManagedBy(m).
 g := state.NewGate()
 pods := state.NewObjectStore[types.NamespacedName, *corev1.Pod, PodFields](podSource, g)
 nodes := state.NewObjectStore[string, *corev1.Node, NodeFields](nodeSource, g, state.WithDerived(nodeUsage))
-g.Await("PVC drivers", pvcFeed.Listed)
+g.Await("PVC drivers", pvcFeed.Pending)
 _ = m.Add(pods)
 _ = m.Add(nodes)
 _ = g.RegisterHydrators(ctx, m, pvcFeed)

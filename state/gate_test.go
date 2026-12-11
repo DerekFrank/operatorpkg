@@ -220,7 +220,7 @@ var _ = ginkgo.Describe("Gate", func() {
 	ginkgo.It("should start no controller until a hook says it's hydrated", func() {
 		nodeStore(statetest.NewObjects(), g)
 		listed := atomic.Bool{}
-		g.Await("PVC drivers", listed.Load)
+		g.Await("PVC drivers", pendingUnless("PVC drivers", listed.Load))
 		Expect(g.Register(started, m, c)).To(Succeed())
 		m.start(started)
 		gate := m.gate(started)
@@ -238,7 +238,7 @@ var _ = ginkgo.Describe("Gate", func() {
 		pods := podStore(unsynced, g)
 		pending := atomic.Pointer[string]{}
 		pending.Store(lo.ToPtr("PVC default/data"))
-		g.AwaitPending("PVC drivers", func() string { return *pending.Load() })
+		g.Await("PVC drivers", func() string { return *pending.Load() })
 		Expect(g.Register(started, m, c)).To(Succeed())
 		gate := m.gate(started)
 		go func() { _ = pods.Start(started) }()
@@ -262,7 +262,7 @@ var _ = ginkgo.Describe("Gate", func() {
 	})
 	ginkgo.It("should fail, naming the hook, once a hook hasn't hydrated within the CacheSyncTimeout", func() {
 		nodeStore(statetest.NewObjects(), g)
-		g.AwaitPending("PVC drivers", func() string { return "PVC default/data" })
+		g.Await("PVC drivers", func() string { return "PVC default/data" })
 		m.cacheSyncTimeout = 200 * time.Millisecond
 		Expect(g.Register(started, m, c)).To(Succeed())
 		Eventually(m.gate(started), "5s").Should(Receive(MatchError(And(ContainSubstring("waiting-on=PVC drivers"), ContainSubstring("pending=PVC default/data")))))
@@ -271,10 +271,10 @@ var _ = ginkgo.Describe("Gate", func() {
 	ginkgo.It("should stay open, and Hydrated, once it opens", func() {
 		listed := atomic.Bool{}
 		listed.Store(true)
-		g.Await("PVC drivers", listed.Load)
+		g.Await("PVC drivers", pendingUnless("PVC drivers", listed.Load))
 		Expect(g.Hydrated()).To(BeTrue())
 		listed.Store(false)
-		g.Await("Predictions", func() bool { return false })
+		g.Await("Predictions", func() string { return "Predictions" })
 		Expect(g.Hydrated()).To(BeTrue())
 		Expect(g.Register(started, m, c)).To(Succeed())
 		m.start(started)
@@ -417,3 +417,13 @@ var _ = ginkgo.Describe("Gate", func() {
 type registered func(context.Context, manager.Manager) error
 
 func (r registered) Register(ctx context.Context, m manager.Manager) error { return r(ctx, m) }
+
+// pendingUnless returns a gate hook that waits on name until hydrated returns true.
+func pendingUnless(name string, hydrated func() bool) func() string {
+	return func() string {
+		if hydrated() {
+			return ""
+		}
+		return name
+	}
+}

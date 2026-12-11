@@ -46,7 +46,7 @@ const (
 // Start until the state is hydrated, so that none acts on state that is still filling.
 //
 // The state is hydrated once everything that joined the gate is: each store built WithGate, or with a DerivedField from
-// one, once it's Synced, and each hook Await or AwaitPending adds, such as a feed's first pass over what it feeds, once
+// one, once it's Synced, and each hook Await adds, such as a feed's first pass over what it feeds, once
 // it says so. The gate checks them in the order they joined, which is the order the stores were built in, so it waits on,
 // and names, the first that isn't hydrated. Hydration is bounded by the manager's CacheSyncTimeout, as an informer's sync
 // is: a store or hook that isn't hydrated within it fails the manager with an error naming it, so that a replica that
@@ -60,7 +60,7 @@ const (
 //	nodes := state.NewObjectStore[string, *corev1.Node, NodeFields](nodeSource, g,
 //		state.WithDerived(nodeUsage))
 //	// The PVC driver feed fills a NewStore of each PVC's driver, which joins the gate through its first List.
-//	g.Await("PVC drivers", pvcFeed.Listed)
+//	g.Await("PVC drivers", pvcFeed.Pending)
 //	_ = m.Add(pods)
 //	_ = m.Add(nodes)
 //	_ = g.RegisterHydrators(ctx, m, pvcFeed)
@@ -88,7 +88,7 @@ type gateCheck struct {
 	pending func() string
 }
 
-// NewGate returns a gate that waits on nothing yet: build the stores WithGate, and add hooks with Await and AwaitPending.
+// NewGate returns a gate that waits on nothing yet: build the stores WithGate, and add hooks with Await.
 func NewGate() *Gate { return &Gate{done: make(chan struct{})} }
 
 type gateOption struct{ gate *Gate }
@@ -115,23 +115,13 @@ func (nameOption) storeOption() {}
 // storeName).
 func WithName(name string) StoreOption { return nameOption{name: name} }
 
-// Await makes g wait until hydrated returns true, for what fills the state from outside the stores' sources, such as a
-// feed's first pass, or a source that isn't an informer: name is what g logs while it waits, and fails with once the
-// CacheSyncTimeout passes. hydrated is called from the gate's poll, every 50ms until the gate opens, so it's cheap and
-// never blocks.
-func (g *Gate) Await(name string, hydrated func() bool) {
-	g.AwaitPending(name, func() string {
-		if hydrated() {
-			return ""
-		}
-		return name
-	})
-}
-
-// AwaitPending makes g wait until pending returns "", as Await does: pending says what of name it still waits on, such
-// as which PVC a driver feed hasn't resolved yet, which g logs with name. g logs again whenever the
-// first check it waits on changes, not on each change of what pending returns.
-func (g *Gate) AwaitPending(name string, pending func() string) {
+// Await makes g wait until pending returns "", for what fills the state from outside the stores' sources, such as a
+// feed's first pass, or a source that isn't an informer. pending says what of name it still waits on, such as which PVC
+// a driver feed hasn't resolved yet, or name itself for a hook with nothing more to say. g logs it with name while it
+// waits, and fails with both once the CacheSyncTimeout passes; it logs again whenever the first check it waits on
+// changes, not on each change of what pending returns. pending is called from the gate's poll, every 50ms until the
+// gate opens, so it's cheap and never blocks.
+func (g *Gate) Await(name string, pending func() string) {
 	g.join(gateCheck{name: name, pending: pending})
 }
 
@@ -152,7 +142,7 @@ func (g *Gate) join(c gateCheck) {
 }
 
 // Pending returns the first check, in the order they joined, that isn't hydrated: its name, the store's or the hook's,
-// and what it says it waits on, which is the name for a store or an Await. It returns "", "" once every check is
+// and what it says it waits on, which is the name for a store. It returns "", "" once every check is
 // hydrated.
 func (g *Gate) Pending() (name, detail string) {
 	name, detail, _ = g.pending()
