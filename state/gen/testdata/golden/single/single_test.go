@@ -10,8 +10,10 @@ import (
 )
 
 func TestFields(t *testing.T) {
-	if got := []int{Fields.Linked.Slot(), Fields.Pods.Slot(), Fields.Requests.Slot()}; !slices.Equal(got, []int{0, 1, 5}) {
-		t.Errorf("got slots %v", got)
+	// An entry keeps each field's version at its slot.
+	e := state.NewEntry[*corev1.Node](nil, NodeDerived{}, 1, 2, 3, 4, 5, 6)
+	if got := []uint64{state.VersionOf(e, Fields.Linked), state.VersionOf(e, Fields.Pods), state.VersionOf(e, Fields.Requests)}; !slices.Equal(got, []uint64{1, 2, 6}) {
+		t.Errorf("got versions %v", got)
 	}
 }
 

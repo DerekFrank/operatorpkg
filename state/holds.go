@@ -48,7 +48,7 @@ func HoldableFieldAt[KS, K comparable, O, D any, F Contribution[F, F]](slot int,
 // the object Set sees; one of another KS panics, as no source binds its holds.
 func (f HoldableField[KS, K, O, D, F]) Holds(s *Store[K, O, D]) *Holds[KS, K, O, D, F] {
 	c := s.s
-	slot := f.Slot()
+	slot := f.slot
 	c.mu.Lock()
 	if c.holds[slot] {
 		c.mu.Unlock()

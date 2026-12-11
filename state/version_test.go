@@ -124,14 +124,14 @@ var _ = ginkgo.Describe("Field versions", func() {
 		put(nodeClaims, nodeClaim("a", "x", 1, "1"))
 		same := func(a, b poolUsage) bool { return a == b }
 		ptr := func(f *poolFields) *poolUsage { return &f.poolUsage }
-		usage := FieldAt(usageVersion.Slot(), "poolUsage", ptr, same)
+		usage := FieldAt(usageVersion.slot, "poolUsage", ptr, same)
 		Expect(usage.name).To(Equal("poolUsage"))
 		e, _ := s.Get("x")
 		Expect(*usage.at(&e.Derived)).To(Equal(poolUsage{CPU: 1, Count: 1}))
 		Expect(VersionOf(e, usage)).To(Equal(VersionOf(e, usageVersion)))
-		Expect(func() { FieldAt(usageVersion.Slot()+1, "poolUsage", ptr, same) }).To(Panic(), "a field at another slot")
+		Expect(func() { FieldAt(usageVersion.slot+1, "poolUsage", ptr, same) }).To(Panic(), "a field at another slot")
 		Expect(func() {
-			FieldAt(usageVersion.Slot(), "Reserved", func(f *poolFields) *int { return &f.Reserved }, func(a, b int) bool { return a == b })
+			FieldAt(usageVersion.slot, "Reserved", func(f *poolFields) *int { return &f.Reserved }, func(a, b int) bool { return a == b })
 		}).To(Panic(), "a slot of another field")
 	})
 	ginkgo.It("should panic on a field that isn't a top-level field of its Derived", func() {
@@ -149,7 +149,7 @@ var _ = ginkgo.Describe("Field versions", func() {
 	ginkgo.It("should compare a field with the equal FieldAt gives it", func() {
 		parity := FieldAt(0, "nested.Parity", func(f *nestedFields) *int { return &f.Parity }, func(a, b int) bool { return a%2 == b%2 })
 		f := newRegisteredField(parity)
-		Expect(f.slot).To(Equal(parity.Slot()))
+		Expect(f.slot).To(Equal(parity.slot))
 		Expect(f.changed(&nestedFields{Parity: 1}, &nestedFields{Parity: 3})).To(BeFalse(), "equal by the FieldAt's equal")
 		Expect(f.changed(&nestedFields{Parity: 1}, &nestedFields{Parity: 2})).To(BeTrue())
 	})
