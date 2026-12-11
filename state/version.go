@@ -210,12 +210,6 @@ func (f Field[D, F]) Slot() int { return f.slot }
 // Name returns the field's name.
 func (f Field[D, F]) Name() string { return f.name }
 
-// Get returns the field's value in d.
-func (f Field[D, F]) Get(d *D) F { return *f.at(d) }
-
-// Get returns the field f of e's Derived fields: Field.Get of an entry, a function since a method can't take Entry's O.
-func Get[O, D, F any](f Field[D, F], e Entry[O, D]) F { return *f.at(&e.Derived) }
-
 // VersionedOf returns f in e with its version.
 func VersionedOf[O, D, F any](f Field[D, F], e Entry[O, D]) Versioned[F] {
 	return Versioned[F]{Version: e.versions.of(f.slot), Value: *f.at(&e.Derived)}

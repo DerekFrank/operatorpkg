@@ -16,9 +16,6 @@ func TestFields(t *testing.T) {
 	if got := Fields.Capacity.Name(); got != "single.NodeDerived.Capacity" {
 		t.Errorf("got name %s", got)
 	}
-	if got := state.Get(Fields.Pods, state.NewEntry[*corev1.Node](nil, NodeDerived{Pods: 3})); got != 3 {
-		t.Errorf("got %d pods", got)
-	}
 }
 
 func TestVersionedEqual(t *testing.T) {

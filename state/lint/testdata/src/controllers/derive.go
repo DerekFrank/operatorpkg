@@ -56,11 +56,8 @@ func writeDerived(e FleetEntry, p *FleetEntry) {
 	e.Object = nil
 }
 
-// readField reads a field of the entry in hand with state.Get, which reads no store.
-var readField = func(_ string, e state.Entry[struct{}, Counts]) int { return state.Get(activeField, e) }
-
-// activeField is the handle of Counts' Active.
-var activeField state.Field[Counts, int]
+// readField reads a field of the entry in hand, which reads no store.
+var readField = func(_ string, e state.Entry[struct{}, Counts]) int { return e.Derived.Active }
 
 // impureValue is a package-level func a DerivedField's value is, which reads a store.
 var impureValue = func(k string, _ FleetEntry) int {
@@ -76,5 +73,5 @@ func derivePackageFuncs(fleets *Fleets) {
 	state.DerivedFieldOf[string, struct{}](state.EntrySubset(fleets.Reader), func(string, FleetEntry) string { return "" }, impureValue, usageField)
 	state.DeriveFromSelf(func(string, state.Entry[struct{}, Counts]) int { return 0 }, nil, readField, usageField)
 	state.DeriveFromSelf(func(string, state.Entry[struct{}, Counts]) int { return 0 }, nil,
-		func(_ string, e state.Entry[struct{}, Counts]) int { return state.Get(activeField, e) }, usageField)
+		func(_ string, e state.Entry[struct{}, Counts]) int { return e.Derived.Active }, usageField)
 }

@@ -29,9 +29,6 @@ func TestHolds(t *testing.T) {
 	if got := state.VersionedOf(Fields.Nominations.Field, e); got.Version != 5 || got.Value != 2 {
 		t.Errorf("got %+v", got)
 	}
-	if got := state.Get(Fields.Usage.Field, e); got.Pods != 1 {
-		t.Errorf("got %+v", got)
-	}
 	u := Usage{Pods: 1, CPU: 1000}
 	if got := u.Update(Usage{}, Usage{}); !got.Equal(u) {
 		t.Errorf("got %+v, want %+v", got, u)

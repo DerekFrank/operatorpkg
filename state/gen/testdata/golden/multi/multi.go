@@ -46,8 +46,8 @@ func podKey(p *corev1.Pod) types.NamespacedName {
 	return types.NamespacedName{Namespace: p.Namespace, Name: p.Name}
 }
 
-// boundOf reads a Pod's Bound field through its Fields, which the generated file declares.
-func boundOf(e PodEntry) string { return state.Get(PodFields.Bound, e) }
+// boundOf reads a Pod's Bound field, which the generated file declares a handle of in PodFields.
+func boundOf(e PodEntry) string { _ = PodFields.Bound; return e.Derived.Bound }
 
 var (
 	_ = podKey

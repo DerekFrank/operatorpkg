@@ -127,9 +127,8 @@ var _ = ginkgo.Describe("Field versions", func() {
 		usage := FieldAt(usageVersion.Slot(), "poolUsage", ptr, same)
 		Expect(usage.Name()).To(Equal("poolUsage"))
 		e, _ := s.Get("x")
-		Expect(usage.Get(&e.Derived)).To(Equal(poolUsage{CPU: 1, Count: 1}))
+		Expect(*usage.at(&e.Derived)).To(Equal(poolUsage{CPU: 1, Count: 1}))
 		Expect(VersionedOf(usage, e)).To(Equal(Versioned[poolUsage]{Version: VersionOf(e, usageVersion), Value: e.Derived.poolUsage}))
-		Expect(Get(usage, e)).To(Equal(poolUsage{CPU: 1, Count: 1}))
 		Expect(func() { FieldAt(usageVersion.Slot()+1, "poolUsage", ptr, same) }).To(Panic(), "a field at another slot")
 		Expect(func() {
 			FieldAt(usageVersion.Slot(), "Reserved", func(f *poolFields) *int { return &f.Reserved }, func(a, b int) bool { return a == b })
