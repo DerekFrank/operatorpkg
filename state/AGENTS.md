@@ -946,7 +946,12 @@ _ = g.Register(ctx, m, controllers...)
 `state/lint/cmd` runs as a multichecker (`-<rule>=false` turns one off). An
 object a store holds is the `Object` of an entry a `Get` or `List` of a store,
 `Reader` or `Index` returned with `client.UnsafeDisableDeepCopy`, of an entry a
-function was passed or a struct field holds, or a local holding one.
+function was passed or a struct field holds, or a local holding one. A
+consumer whose own package hands out a store's objects, such as a wrapper of
+its stores, names what else holds one in a `lint.Shared` (an expression that
+is one, a call that returns them, a `Set*` method that writes none), which
+`lint.AnalyzersWith` and `lint.AnalyzerWith` follow in `clientwrite`,
+`statusconditions` and `heldwrite` too.
 
 - `clientwrite`: outside tests, a client write of an object a store holds,
   which overwrites the informer cache's object: write a `DeepCopy`;

@@ -47,7 +47,8 @@ limitations under the License.
 //
 // An object a store holds is the Object of an entry a Get or List of a store, Reader or Index returned with
 // client.UnsafeDisableDeepCopy, of an entry a function was passed or a struct field holds, or a local holding one;
-// held.object says how it's followed.
+// held.object says how it's followed. A consumer whose own package hands out a store's objects, such as a wrapper of its
+// stores, names what else holds one with a Shared, which AnalyzersWith and AnalyzerWith follow too.
 package lint
 
 import (
@@ -163,7 +164,13 @@ var rules = []rule{
 }
 
 // Analyzers are the package's rules, an analyzer each.
-var Analyzers = func() []*analysis.Analyzer {
+var Analyzers = AnalyzersWith(Shared{})
+
+// Analyzer runs every rule of the package.
+var Analyzer = AnalyzerWith(Shared{})
+
+// AnalyzersWith are the package's rules, an analyzer each, as Analyzers, following what shared names too.
+func AnalyzersWith(shared Shared) []*analysis.Analyzer {
 	out := make([]*analysis.Analyzer, len(rules))
 	for i, r := range rules {
 		requires := []*analysis.Analyzer{inspect.Analyzer}
@@ -175,24 +182,26 @@ var Analyzers = func() []*analysis.Analyzer {
 			Doc:      r.doc,
 			URL:      "https://pkg.go.dev/github.com/awslabs/operatorpkg/state/lint",
 			Requires: requires,
-			Run:      func(pass *analysis.Pass) (any, error) { return nil, runRules(pass, r) },
+			Run:      func(pass *analysis.Pass) (any, error) { return nil, runRules(pass, shared, r) },
 		}
 	}
 	return out
-}()
-
-// Analyzer runs every rule of the package.
-var Analyzer = &analysis.Analyzer{
-	Name:     "statelint",
-	Doc:      "checks the rules of the state package's AGENTS.md: that the objects stores hold aren't written, that DerivedFields read and write what they should, and that holds are handled",
-	URL:      "https://pkg.go.dev/github.com/awslabs/operatorpkg/state/lint",
-	Requires: []*analysis.Analyzer{inspect.Analyzer, buildssa.Analyzer},
-	Run:      func(pass *analysis.Pass) (any, error) { return nil, runRules(pass, rules...) },
 }
 
-func runRules(pass *analysis.Pass, rs ...rule) error {
+// AnalyzerWith runs every rule of the package, as Analyzer, following what shared names too.
+func AnalyzerWith(shared Shared) *analysis.Analyzer {
+	return &analysis.Analyzer{
+		Name:     "statelint",
+		Doc:      "checks the rules of the state package's AGENTS.md: that the objects stores hold aren't written, that DerivedFields read and write what they should, and that holds are handled",
+		URL:      "https://pkg.go.dev/github.com/awslabs/operatorpkg/state/lint",
+		Requires: []*analysis.Analyzer{inspect.Analyzer, buildssa.Analyzer},
+		Run:      func(pass *analysis.Pass) (any, error) { return nil, runRules(pass, shared, rules...) },
+	}
+}
+
+func runRules(pass *analysis.Pass, shared Shared, rs ...rule) error {
 	in := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
-	h := newHeld(pass)
+	h := newHeld(pass, shared)
 	for _, r := range rs {
 		r.check(&checker{pass: pass, in: in, h: h, rule: r.name})
 	}

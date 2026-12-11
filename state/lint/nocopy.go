@@ -40,7 +40,7 @@ func checkHeldWrites(c *checker) {
 	if inState(pass.Pkg.Path()) {
 		return
 	}
-	h := &held{pass: pass, defs: c.h.defs, assigns: assignments(pass)}
+	h := &held{pass: pass, defs: c.h.defs, shared: c.h.shared, assigns: assignments(pass)}
 	report := func(e ast.Expr) {
 		c.reportf(e.Pos(), "%s writes through an object a store holds, which every reader shares: change a DeepCopy, or an entry a read that copies returned", types.ExprString(e))
 	}
@@ -69,7 +69,8 @@ func checkHeldWrites(c *checker) {
 // mutatedByCall returns what call changes, if it changes an object a store holds: the map delete or clear is passed,
 // the receiver of a pointer-receiver Set* method, the object whose StatusConditions() a Set* is called on, outside
 // tests only where StatusConditions() has options, since conditionsOfHeldObject reports one without, or the object
-// controllerutil's AddFinalizer or RemoveFinalizer is passed.
+// controllerutil's AddFinalizer or RemoveFinalizer is passed. A Set* method of the state package's, or one Shared's
+// Exempt names, writes none.
 func (h *held) mutatedByCall(call *ast.CallExpr) (ast.Expr, bool) {
 	if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok {
 		if b, ok := h.pass.TypesInfo.Uses[id].(*types.Builtin); ok && (b.Name() == "delete" || b.Name() == "clear") && len(call.Args) > 0 {
@@ -89,7 +90,7 @@ func (h *held) mutatedByCall(call *ast.CallExpr) (ast.Expr, bool) {
 		return nil, false
 	}
 	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if !ok || !strings.HasPrefix(fn.Name(), "Set") || inState(fn.Pkg().Path()) {
+	if !ok || !strings.HasPrefix(fn.Name(), "Set") || inState(fn.Pkg().Path()) || h.shared.exempt(h.pass, fn) {
 		return nil, false
 	}
 	if conditions, ok := ast.Unparen(sel.X).(*ast.CallExpr); ok {
@@ -158,6 +159,9 @@ func (h *held) value(e ast.Expr, depth int) bool {
 		}
 		if !ok || d.param || d.rhs == nil || (!d.ranged && d.index != 0) {
 			return false
+		}
+		if d.ranged && h.rangedObject(v, d, 0) {
+			return true
 		}
 		// A range's element is what it ranges over holds.
 		return h.value(d.rhs, depth+1)

@@ -18,14 +18,51 @@ package lint_test
 
 import (
 	"fmt"
+	"go/ast"
+	"go/types"
 	"sort"
+	"strings"
 	"testing"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/analysistest"
+	"golang.org/x/tools/go/types/typeutil"
 
 	"github.com/awslabs/operatorpkg/state/lint"
 )
+
+// wrapped names what the testdata package wrapped hands out of the stores it wraps: outside it, a field of its values
+// and its View's Fleet(); the results of its functions; and none of its Set* methods writes a store's object.
+var wrapped = lint.Shared{
+	Object: func(pass *analysis.Pass, e ast.Expr) bool {
+		switch e := e.(type) {
+		case *ast.SelectorExpr:
+			s, ok := pass.TypesInfo.Selections[e]
+			return ok && s.Kind() == types.FieldVal && pass.Pkg.Path() != "wrapped" && fromWrapped(s.Obj())
+		case *ast.CallExpr:
+			fn, ok := typeutil.Callee(pass.TypesInfo, e).(*types.Func)
+			return ok && fromWrapped(fn) && strings.HasSuffix(fn.FullName(), "View).Fleet")
+		}
+		return false
+	},
+	Returns: func(pass *analysis.Pass, call *ast.CallExpr) bool {
+		return fromWrapped(typeutil.Callee(pass.TypesInfo, call))
+	},
+	Exempt: func(_ *analysis.Pass, fn *types.Func) bool { return fromWrapped(fn) },
+}
+
+func fromWrapped(obj types.Object) bool {
+	return obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == "wrapped"
+}
+
+// TestShared checks that the rules that follow a store's objects follow what a Shared names too, and that, without
+// one, they report none of it.
+func TestShared(t *testing.T) {
+	analysistest.Run(t, analysistest.TestData(), lint.AnalyzerWith(wrapped), "sharing", "wrapped")
+	if got := diagnostics(analysistest.Run(ignore{}, analysistest.TestData(), lint.Analyzer, "sharing", "wrapped")); len(got) != 0 {
+		t.Errorf("Analyzer reports, without a Shared,\n%v", got)
+	}
+}
 
 // packages are the testdata packages: a controller that breaks and keeps each rule, one that reads a store through
 // another package's alias of it, a package that reads no stores, one that registers controllers through the gate and
