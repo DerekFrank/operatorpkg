@@ -189,14 +189,14 @@ var _ = ginkgo.Describe("Gate", func() {
 		name, _ := g.Pending()
 		Expect(name).To(Equal("Pod"))
 	})
-	ginkgo.It("should hold an object store built with a DerivedField from an unsynced store until that one syncs", func() {
+	ginkgo.It("should hold an object store built with a Deriver from an unsynced store until that one syncs", func() {
 		unsynced := statetest.NewUnsyncedObjects()
 		pods := podStore(unsynced, g)
-		count := DerivedFieldOf[string, *corev1.Node](pods.Reader, func(_ types.NamespacedName, e Entry[*corev1.Pod, struct{}]) string {
+		count := DeriverOf[string, *corev1.Node](pods.Reader, func(_ types.NamespacedName, e Entry[*corev1.Pod, struct{}]) string {
 			return e.Object.Spec.NodeName
 		}, func(types.NamespacedName, Entry[*corev1.Pod, struct{}]) Sum[int] { return Sum[int]{N: 1} }, nodePodsFields.Pods)
 		// The Node store's own source has synced.
-		nodes := nodeStore(statetest.NewObjects(), g, WithDerived(count))
+		nodes := nodeStore(statetest.NewObjects(), g, WithDeriver(count))
 		Expect(nodes.Synced()).To(BeFalse())
 		g.mu.Lock()
 		names := lo.Map(g.checks, func(c gateCheck, _ int) string { return c.name })
@@ -205,10 +205,10 @@ var _ = ginkgo.Describe("Gate", func() {
 	})
 	ginkgo.It("should name a store WithName", func() {
 		pods := objectStoreOf[types.NamespacedName, *corev1.Pod, struct{}](statetest.NewUnsyncedObjects(), WithGate(g), WithName("Workload"))
-		count := DerivedFieldOf[string, *corev1.Node](pods.Reader, func(_ types.NamespacedName, e Entry[*corev1.Pod, struct{}]) string {
+		count := DeriverOf[string, *corev1.Node](pods.Reader, func(_ types.NamespacedName, e Entry[*corev1.Pod, struct{}]) string {
 			return e.Object.Spec.NodeName
 		}, func(types.NamespacedName, Entry[*corev1.Pod, struct{}]) Sum[int] { return Sum[int]{N: 1} }, nodePodsFields.Pods)
-		objectStoreOf[string, *corev1.Node, nodePods](statetest.NewObjects(), WithGate(g), WithDerived(count), WithName("Host"))
+		objectStoreOf[string, *corev1.Node, nodePods](statetest.NewObjects(), WithGate(g), WithDeriver(count), WithName("Host"))
 		NewStore[string, int, struct{}](WithGate(g), WithName("Count"))
 		g.mu.Lock()
 		names := lo.Map(g.checks, func(c gateCheck, _ int) string { return c.name })
@@ -299,14 +299,14 @@ var _ = ginkgo.Describe("Gate", func() {
 	})
 	ginkgo.It("should close every store that joined it", func() {
 		nodeClaims := objectStoreOf[types.NamespacedName, *corev1.Node, struct{}](statetest.NewObjects(), WithGate(g))
-		// The pools join the gate as the store their DerivedField is from did.
-		s := newPools(WithDerived(DerivedFieldOf(nodeClaims.Reader, poolOf, usageOf, usageField)))
+		// The pools join the gate as the store their Deriver is from did.
+		s := newPools(WithDeriver(DeriverOf(nodeClaims.Reader, poolOf, usageOf, usageField)))
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		g.Close()
 		put(nodeClaims, nodeClaim("b", "x", 2, "4"))
 		_, ok := nodeClaims.Get(types.NamespacedName{Name: "b"})
 		Expect(ok).To(BeFalse(), "an object store followed its source once the gate closed")
-		Expect(fields(s, "x")).To(cpuAndCount(2, 1), "a DerivedField followed its source once the gate closed")
+		Expect(fields(s, "x")).To(cpuAndCount(2, 1), "a Deriver followed its source once the gate closed")
 		g.Close()
 	})
 	ginkgo.It("should start a hydrator at once, without its warmup", func() {

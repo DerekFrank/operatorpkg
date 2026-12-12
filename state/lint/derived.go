@@ -25,7 +25,7 @@ import (
 // checkDerivedWrites reports, outside the state package, tests included, an assignment to an entry's Derived or a part
 // of it, or a delete or clear of one: e.Derived, e.Derived.X, through a pointer to the entry, through a local defined
 // as &e.Derived or &e.Derived.X, or through a map or slice of a local copy of either, which shares the entry's. Only
-// the DerivedFields the state package runs write Derived.
+// the Derivers the state package runs write Derived.
 func checkDerivedWrites(c *checker) {
 	if inState(c.pass.Pkg.Path()) {
 		return
@@ -45,14 +45,14 @@ func checkDerivedWrites(c *checker) {
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok && len(n.Args) > 0 {
 				if b, ok := c.pass.TypesInfo.Uses[id].(*types.Builtin); ok && (b.Name() == "delete" || b.Name() == "clear") {
 					if _, _, ok := h.entryPartRef(n.Args[0], "Derived", 0, true); ok {
-						c.reportf(n.Pos(), "%s writes an entry's Derived: only DerivedFields write Derived", types.ExprString(n))
+						c.reportf(n.Pos(), "%s writes an entry's Derived: only Derivers write Derived", types.ExprString(n))
 					}
 				}
 			}
 		}
 		for _, l := range lhs {
 			if _, _, ok := h.entryPartWrite(l, "Derived", 0); ok {
-				c.reportf(l.Pos(), "%s writes an entry's Derived: only DerivedFields write Derived", types.ExprString(l))
+				c.reportf(l.Pos(), "%s writes an entry's Derived: only Derivers write Derived", types.ExprString(l))
 			}
 		}
 	})

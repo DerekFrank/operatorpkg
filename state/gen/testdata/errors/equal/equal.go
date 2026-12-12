@@ -51,10 +51,10 @@ func notAType() {}
 type WithField struct {
 	// +state:equal
 	X int
-	Y int // +state:holds=x
+	Y int // +state:permits=x
 }
 
-// +state:holds
-type HoldsOnType struct{}
+// +state:notes
+type NotesOnType struct{}
 
 var _ = notAType

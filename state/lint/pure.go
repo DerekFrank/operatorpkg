@@ -23,9 +23,9 @@ import (
 	"golang.org/x/tools/go/analysis"
 )
 
-// checkPureValues reports a builder's key or value func, DerivedFieldOf's or DeriveFromSelf's key or contribution, that
+// checkPureValues reports a builder's key or value func, DeriverOf's or SelfDeriverOf's key or contribution, that
 // reads a store's entries through a method of a store, Reader or Index: a value reads only its source, and nothing
-// recomputes it when another store changes, so what it needs of another store a DerivedField of that store carries
+// recomputes it when another store changes, so what it needs of another store a Deriver of that store carries
 // onto the source's own entry. It skips tests, and a func it can't resolve to a func literal or a declared func,
 // directly or through a variable, local or package-level, defined as one and assigned nothing else.
 func checkPureValues(c *checker) {
@@ -60,7 +60,7 @@ func checkPureValues(c *checker) {
 				// field of the entry in hand, read no store.
 				if fn, ok := pass.TypesInfo.Uses[sel.Sel].(*types.Func); ok && fn.Pkg() != nil && fn.Pkg().Path() == statePkg &&
 					fn.Type().(*types.Signature).Recv() != nil {
-					c.reportf(read.Pos(), "a key or value of state.%s reads a store through %s: read only the source entry, and carry what it needs of another store onto it with a DerivedField of that store", name, types.ExprString(read.Fun))
+					c.reportf(read.Pos(), "a key or value of state.%s reads a store through %s: read only the source entry, and carry what it needs of another store onto it with a Deriver of that store", name, types.ExprString(read.Fun))
 				}
 				return true
 			})

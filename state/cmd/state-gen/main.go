@@ -10,10 +10,13 @@
 // on a Derived struct generates the aliases of its store's types, Entry, Reader, Change and Store, and its
 // Fields, by slot, store= being needed, and prefixing them, only in a package of more than one;
 //
-//	// +state:holds[,source=<KeyType>]
+//	// +state:permits[,source=<KeyType>]
+//	// +state:notes[,source=<KeyType>]
 //
 // on a field of a +state:derived struct, one whose type is its own state.Contribution, makes its handle in Fields a
-// state.HoldableField, which has Holds, of sources keyed by the store's key, or by the KeyType source= names; and
+// state.PermitField, whose one Issuer issues permits on it, or a state.NoteField, whose one Notetaker writes notes on
+// it, of sources keyed by the store's key, or by the KeyType source= names; any other field's handle is a
+// state.DerivedField, which only Derivers write; and
 //
 //	// +state:contribution=sum|value|latest[,into=F]
 //

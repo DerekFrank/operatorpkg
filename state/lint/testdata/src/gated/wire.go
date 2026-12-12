@@ -21,13 +21,13 @@ func (Indexer) Register(context.Context, manager.Manager) error {
 func wireStores(m manager.Manager) {
 	s := stores.New()
 	_ = m.Add(s)                                             // want `s is a store: a Gate's RegisterHydrators adds it to the manager`
-	_ = stores.IndexByPolicy(func(int) string { return "" }) // want `stores.IndexByPolicy is a builder of a store, a DerivedField or an index: call it from a controller's Register`
+	_ = stores.IndexByPolicy(func(int) string { return "" }) // want `stores.IndexByPolicy is a builder of a store, a Deriver or an index: call it from a controller's Register`
 }
 
 // NewIndexer builds its index outside its Register, and a store besides: it's told to call the builder from its
 // Register, not to mark itself a builder.
 func NewIndexer() Indexer {
-	_ = stores.IndexByPolicy(func(int) string { return "" }) // want `stores.IndexByPolicy is a builder of a store, a DerivedField or an index: call it from a controller's Register`
+	_ = stores.IndexByPolicy(func(int) string { return "" }) // want `stores.IndexByPolicy is a builder of a store, a Deriver or an index: call it from a controller's Register`
 	_ = state.NewStore[string, int, struct{}]()
 	return Indexer{}
 }

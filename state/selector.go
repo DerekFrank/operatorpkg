@@ -33,7 +33,7 @@ type term struct {
 type anyValue struct{}
 
 // GenericSelector is a source's reference to the entries of a target store: the keys it names now, resolved through
-// the target store's indexes. A DerivedField whose key returns one contributes to each key it resolves to, and keeps
+// the target store's indexes. A Deriver whose key returns one contributes to each key it resolves to, and keeps
 // that set current as the source changes its selector and as the target's entries change the index values it reads.
 // Containing and MatchingLabels make one; there is no other kind.
 type GenericSelector[K comparable] interface {
@@ -53,7 +53,7 @@ type GenericSelector[K comparable] interface {
 // in place of a whole resolve, which a selector without it runs on every touch of one of its terms. The re-check moves
 // the key into or out of the source's keys by a set lookup of the key, O(1) however many keys the selector resolves to,
 // so a write costs one matchesKey per source the key's terms register; a source that holds a hold also moves the
-// hold's keys, in time linear in them. matchesKey agrees with resolve, or the DerivedField's keys drift from resolve's.
+// hold's keys, in time linear in them. matchesKey agrees with resolve, or the Deriver's keys drift from resolve's.
 type keyMatcher[K comparable] interface {
 	matchesKey(l lookup[K], key K) bool
 }
@@ -182,7 +182,7 @@ func (c containing[K, O, D, V]) equal(o GenericSelector[K]) bool {
 	return ok && other.idx == c.idx && other.v == c.v
 }
 
-// termListener is a DerivedField keyed by selectors onto a store, which a write that moves an entry's index values
+// termListener is a Deriver keyed by selectors onto a store, which a write that moves an entry's index values
 // tells, under the store's lock, once the entry is stored.
 type termListener[K comparable] interface {
 	touchedLocked(key K, terms []term)
@@ -207,7 +207,7 @@ func (c *core[K, O, D]) removeListenerLocked(l termListener[K]) {
 	c.listeners = slices.DeleteFunc(slices.Clone(c.listeners), func(o termListener[K]) bool { return o == l })
 }
 
-// selections is a selector DerivedField's state, under the target's lock: each contributing source's selector, and the
+// selections is a selector Deriver's state, under the target's lock: each contributing source's selector, and the
 // sources registered on each term.
 type selections[K1, K2 comparable] struct {
 	of     map[K1]GenericSelector[K2]
@@ -420,7 +420,7 @@ func (d *builtField[K1, K2, O2, D2, C]) shareKeyLocked(s *sourceSlot[K2, C], sel
 
 // moveHoldLocked moves s's hold to keys, what its source's selector resolves to now, taking it out of the keys it
 // leaves and putting it into those it joins: a hold applies to whatever its source's selector resolves to, not to the
-// keys Reserve resolved. This is the one place a hold moves, and it isn't admitted again at its new keys, as the write
+// keys Issue resolved. This is the one place a hold moves, and it isn't admitted again at its new keys, as the write
 // that moves it, such as a relabel, isn't.
 func (d *builtField[K1, K2, O2, D2, C]) moveHoldLocked(s *sourceSlot[K2, C], keys keySet[K2]) {
 	prev := s.held.record

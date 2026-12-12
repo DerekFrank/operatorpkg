@@ -45,7 +45,7 @@ const (
 // Gate is the one startup gate of a consumer's controllers: every controller registered through Register holds its
 // Start until the state is hydrated, so that none acts on state that is still filling.
 //
-// The state is hydrated once everything that joined the gate is: each store built WithGate, or with a DerivedField from
+// The state is hydrated once everything that joined the gate is: each store built WithGate, or with a Deriver from
 // one, once it's Synced, and each hook Await adds, such as a feed's first pass over what it feeds, once
 // it says so. The gate checks them in the order they joined, which is the order the stores were built in, so it waits on,
 // and names, the first that isn't hydrated. Hydration is bounded by the manager's CacheSyncTimeout, as an informer's sync
@@ -61,7 +61,7 @@ const (
 //	g := state.NewGate()
 //	pods := state.NewObjectStore[types.NamespacedName, *corev1.Pod, PodFields](podSource, g)
 //	nodes := state.NewObjectStore[string, *corev1.Node, NodeFields](nodeSource, g,
-//		state.WithDerived(nodeUsage))
+//		state.WithDeriver(nodeUsage))
 //	// The PVC driver feed fills a NewStore of each PVC's driver, which joins the gate through its first List.
 //	g.Await("PVC drivers", pvcFeed.Pending)
 //	_ = g.RegisterHydrators(ctx, m, pvcFeed) // adds pods and nodes to m
@@ -108,7 +108,7 @@ type gateOption struct{ gate *Gate }
 
 func (gateOption) storeOption() {}
 
-// WithGate makes the store join g as it's built: g waits for it to be Synced. A store built with a DerivedField from a
+// WithGate makes the store join g as it's built: g waits for it to be Synced. A store built with a Deriver from a
 // store that joined a gate joins it too, without WithGate. A store's sync is one-way, so once synced it holds the gate
 // no more.
 func WithGate(g *Gate) StoreOption {
@@ -359,12 +359,12 @@ func (g gatedRunnable) NeedLeaderElection() bool {
 	return true
 }
 
-// gated is a store's core as a DerivedField into another store reads it: the gate the store joined, or nil.
+// gated is a store's core as a Deriver into another store reads it: the gate the store joined, or nil.
 type gated interface{ joined() *Gate }
 
 func (c *core[K, O, D]) joined() *Gate { return c.gate }
 
-// joinGate makes the store s, built of opts' gate, or else the gate of a store a DerivedField into it is from, join
+// joinGate makes the store s, built of opts' gate, or else the gate of a store a Deriver into it is from, join
 // that gate, if there's one, as name, or else as storeName names it.
 func joinGate[K comparable, O, D any](s *Store[K, O, D], explicit *Gate, name string) {
 	c := s.s

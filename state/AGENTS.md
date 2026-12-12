@@ -7,23 +7,26 @@ describes one object:
 ```go
 type Entry[O, D any] struct {
     Object  O // what the entry is about
-    Derived D // fields computed from other stores, and the holds among them
+    Derived D // fields computed from other stores, and the permits and notes among them
 }
 ```
 
 | | Object | Derived |
 |---|---|---|
-| What | an API object, or a Go type the consumer defines | values computed from other stores, such as the pod requests on a Node; and what the consumer decided and is still doing, held on them, such as a node marked for deletion |
-| Written by | the informer and the overlay; a feed; nothing, for an entry of a key alone | the `DerivedField`s built into the store, and the holds `Reserve`, `Set` and `SetAt` make on them |
+| What | an API object, or a Go type the consumer defines | values computed from other stores, such as the pod requests on a Node; and what the consumer decided and is still doing, a permit or a note on them, such as a node marked for deletion |
+| Written by | the informer and the overlay; a feed; nothing, for an entry of a key alone | the `Deriver`s built into the store, the permits its `Issuer`s issue (`Issue`, `IssueEach`) and the notes its `Notetaker`s write (`Jot`, `JotAt`) |
 | Consistency | an entry reads as one version | each field may lag the object and other stores, and converges; each has a version that moves when a commit changes it |
 
 A decision that completes with one write, such as a taint, is a fact: it's
 written to the object, and the overlay serves it as soon as the write returns.
 A decision that takes a while to come true, and that other decisions count
-meanwhile, is a hold: a provisional contribution in `Derived`, in place of the
-one its object will make. See [Holds](#holds). A record of a decision that
-nothing admits against is a held-only field, or the object of a plain
-`NewStore` store fed by its one writer. See [Handles](#handles).
+meanwhile, is a permit: a provisional contribution in `Derived`, in place of the
+one its object will make, which the object's real contribution covers. See
+[Permits and notes](#permits-and-notes). A record of a decision that nothing real
+covers is a note on a note field, or the object of a plain `NewStore` store fed
+by its one writer. See [Handles](#handles).
+
+A Deriver's value is a function of the stores' facts: rebuilding the store from its objects gives the same value. A value that fails this is a permit or a note.
 
 The package knows no object kinds: outside its `_test` files, it and its
 subpackages import no kind's API types, such as `k8s.io/api/core/v1`. Its
@@ -33,14 +36,15 @@ only.
 ## Layout
 
 - **`state`** holds the primitives: `Entry`, `Store` and `Reader`
-  (`NewObjectStore`, `NewStore` and their options), the `DerivedField`s
-  (`DerivedFieldOf`, `DeriveFromSelf`, `Contribution`) of a `Subset`
+  (`NewObjectStore`, `NewStore` and their options), the `Deriver`s
+  (`DeriverOf`, `SelfDeriverOf`, `Contribution`) of a `Subset`
   (`SubsetOf`, `ObjectSubset`, or the source's `Reader` for the whole entry),
   the field
-  handles and versions (`Field`, `VersionOf`), the shared contributions `Sum`, `Value`, `Resources` and `Keyed`
+  handles and versions (`DerivedField`, `PermitField`, `NoteField`, the
+  `Field` each embeds, `VersionOf`), the shared contributions `Sum`, `Value`, `Resources` and `Keyed`
   (of a persistent `Map`), the index descriptors (`IndexOn`, `LabelIndexOn`),
-  the selectors (`GenericSelector`), the holds (`HoldableField`, `Holds`,
-  `Hold`), the sources `Reader.Source` and `Wake`, the startup gate (`Gate`,
+  the selectors (`GenericSelector`), the writers of permits and notes
+  (`Issuer`, `Permit`, `Notetaker`), the sources `Reader.Source` and `WakeSource`, the startup gate (`Gate`,
   `WithGate`), and the helpers over a `List`: `Objects` and `Where`.
 - **`state/statetest`** checks a `Contribution`'s laws
   (`ExpectContribution`, `ExpectContributionWith`), holds `Objects`, fake
@@ -67,22 +71,24 @@ There are two kinds of store. They differ only in where the object comes from:
 
 | Store | Made with | Object | Written by |
 |---|---|---|---|
-| object store | `NewObjectStore[K, S, D](from, g, opts...)`, joining the gate `g` (nil panics), with `WithFilter(func(S) bool)`, `WithClock(clk)`, `WithIndex(idx)` and `WithDerived(df)` | the newest version of each object of kind `S` that `from` holds, keyed by its name for a `string` `K`, and by its namespaced name for a `types.NamespacedName` `K`; any other `K` panics | `from`: the overlay client's `*overlay.Source` for the kind, or nil for a kind the client doesn't overlay, which holds nothing and is synced; in a spec or a benchmark, `statetest.Objects`' |
-| store | `NewStore[K, O, D](opts...)`, with `WithClock(clk)`, `WithEqual(func(a, b O) bool)`, `WithIndex(idx)` and `WithDerived(df)` | a Go type a feed reports, or the zero `O` for an entry that exists only by its contributions | `Feed`, and the `DerivedField`s built into it, whose contributions, holds among them, keep an entry |
+| object store | `NewObjectStore[K, S, D](from, g, opts...)`, joining the gate `g` (nil panics), with `WithFilter(func(S) bool)`, `WithClock(clk)`, `WithIndex(idx)`, `WithDeriver(df)`, `WithIssuer(iss)` and `WithNotetaker(n)` | the newest version of each object of kind `S` that `from` holds, keyed by its name for a `string` `K`, and by its namespaced name for a `types.NamespacedName` `K`; any other `K` panics | `from`: the overlay client's `*overlay.Source` for the kind, or nil for a kind the client doesn't overlay, which holds nothing and is synced; in a spec or a benchmark, `statetest.Objects`' |
+| store | `NewStore[K, O, D](opts...)`, with `WithClock(clk)`, `WithEqual(func(a, b O) bool)`, `WithIndex(idx)`, `WithDeriver(df)`, `WithIssuer(iss)` and `WithNotetaker(n)` | a Go type a feed reports, or the zero `O` for an entry that exists only by its contributions | `Feed`, and the `Deriver`s, `Issuer`s and `Notetaker`s built into it, whose contributions, permits and notes among them, keep an entry |
 
-- **A store is complete once built.** Its indexes (`WithIndex`) and
-  `DerivedField`s (`WithDerived`) are built in with it, indexes first, so
-  nothing attaches later or is backfilled. Each holds no state, so it can be
-  built into many stores, into each once.
+- **A store is complete once built.** Its indexes (`WithIndex`),
+  `Deriver`s (`WithDeriver`) and writers (`WithIssuer`, `WithNotetaker`) are
+  built in with it, indexes first and writers last, so nothing attaches later or
+  is backfilled. An index or a `Deriver` holds no state, so it can be built into
+  many stores, into each once; an `Issuer` or a `Notetaker` is attached to one
+  store. See [Permits and notes](#permits-and-notes).
 - **An entry exists while it has an object, or, in a `NewStore` store, a
   contribution.** An object store's entry drops when the informer deletes the
   object, or a new UID replaces it under the same name. A `NewStore` store's
-  entry exists while a feed reports its object or a `DerivedField` or a hold
-  contributes to it, and drops once neither does. An entry of a key alone,
+  entry exists while a feed reports its object or a `Deriver`, a permit or a
+  note contributes to it, and drops once neither does. An entry of a key alone,
   such as a synthetic cluster-wide entry, has the zero object, so its store's
   `O` is `struct{}` and its readers read its key.
-- **Holds drop with their target entry.** A new object under an old name
-  starts with no holds. See [Holds](#holds).
+- **Permits and notes drop with their target entry.** A new object under an
+  old name starts with none. See [Permits and notes](#permits-and-notes).
 - **`Derived` waits for its object.** Contributions to a key whose entry
   doesn't exist, such as the pods bound to a Node the store hasn't seen yet,
   are kept, and the entry has them once its object arrives. `Get` returns
@@ -115,7 +121,7 @@ There are two kinds of store. They differ only in where the object comes from:
   client (`overlay.New`, `Client.Overlay`). An object store holds the
   informer's own objects, or the overlay's copy of a write until the informer
   delivers its own.
-- **A store holds every object of its kind.** A `DerivedField`'s zero key does
+- **A store holds every object of its kind.** A `Deriver`'s zero key does
   the filtering. `WithFilter` is for a kind whose readers would all have to
   filter, or whose objects cost memory to hold, measured first.
 - **An object store is a manager runnable.** `Start` waits for its source to
@@ -132,31 +138,32 @@ There are two kinds of store. They differ only in where the object comes from:
   `Source`, a controller's one way to follow a store. A consumer exports
   Readers. See [Reading](#reading) and [Reacting](#reacting).
 - **`Synced`** is true once an object store's source has synced and it has
-  applied every key the source held then, and every `DerivedField` built into a
-  store has applied its source. A `NewStore` store no `DerivedField` writes is
+  applied every key the source held then, and every `Deriver` built into a
+  store has applied its source. A `NewStore` store no `Deriver` writes is
   synced from the start.
 - **`Source` is the only way to follow a store.** A store notifies each change,
   `Change{Key, Old, New, Existed, Exists}`, once its lock is released, to what
-  follows it inside the state package: the `DerivedField`s from it and each
+  follows it inside the state package: the `Deriver`s from it and each
   `Source` a controller starts. The subscription under them is unexported. A
-  controller wakes on a `Source`, and a record about an object is a held-only
-  field of its entry (a `HoldableField` no `DerivedField` writes), which goes
+  controller wakes on a `Source`, and a record about an object is a note
+  field of its entry (a `NoteField` its one `Notetaker` writes), which goes
   with the entry, so nothing drops it: a writer that read-modify-writes one
-  under concurrent writers sets it at the version it read (`SetAt`). A spec
+  under concurrent writers jots it at the version it read (`JotAt`). A spec
   outside the state package that counts or checks a store's changes follows its
   `Source` with `statetest.Notified` and reads the entry each request names, or
-  a `Wake` of it for a store keyed by neither a name nor a
+  a `WakeSource` of it for a store keyed by neither a name nor a
   `types.NamespacedName`.
 - **`Close`** stops what keeps a store current or holds a timer on it, and
   everything that follows it: an object store stops following its source, each
-  `DerivedField` built into the store stops following its source, after which
-  the holds against it don't expire, and the store's expiry timer stops. It
-  drops every subscriber, so each `DerivedField` from the store and each
+  `Deriver` built into the store stops following its source, after which
+  the permits and notes against it don't expire, and the store's expiry timer
+  stops. It
+  drops every subscriber, so each `Deriver` from the store and each
   `Source` a controller started sees no change from it again, wherever it was
   built, and a `Source` started on a closed store sees none. The entries stay
   as they were. It's idempotent. The consumer closes every store it built once
   its manager stops.
-- **Only a change of a key's entry makes the `DerivedField`s from a store
+- **Only a change of a key's entry makes the `Deriver`s from a store
   recompute it**: a value never reads another store, so nothing else moves it.
   See [Keeping values pure](#keeping-values-pure).
 
@@ -179,7 +186,7 @@ There are two kinds of store. They differ only in where the object comes from:
   `ByNode.List(pods, name)` is the pods bound to the Node `name`. It reads
   `v`'s keys without a lock, as each value's keys are replaced, never changed,
   on a write, then `Get`s each, so it skips a key whose entry has since gone.
-  It takes `state.WithoutHolds()`, as a Reader's `List` does, and returns the
+  It takes `state.WithoutPermits()`, as a Reader's `List` does, and returns the
   store's own objects, as it does. An entry that changed since the keys were read may no longer return
   `v`, so a reader re-checks it.
 - **A reader that wants an order sorts.** An index keeps no order of its
@@ -211,36 +218,41 @@ Each part of an entry has one kind of writer:
 
 - **`Object`**: the informer and the overlay, for object stores; the feed, for
   `NewStore` stores.
-- **`Derived`**: the `DerivedField`s built into the store, and the holds
-  `Reserve`, `Set` and `SetAt` make on them, and nothing else.
+- **`Derived`**: the `Deriver`s built into the store, the permits its
+  `Issuer`s issue and the notes its `Notetaker`s write, and nothing else. Each
+  field has one kind of writer: Derivers only; Derivers plus one Issuer; or one
+  Notetaker, which the store checks as it's built.
 
 Data read with I/O lives in its own store, keyed by its own object, and drops
 with that object: such as a PVC's resolved driver in a `NewStore` store a
 controller feeds (`Feed`, and `Feed` of the zero object once the PVC is gone),
-with the I/O outside the store. A `DerivedField` carries it to the stores that
+with the I/O outside the store. A `Deriver` carries it to the stores that
 use it.
 
-## DerivedField
+## Deriver
 
-`state.DerivedFieldOf(source, key, contribution, field, opts...)`
-returns a `*DerivedField` that keeps one field of a store's `Derived` fields up
+`state.DeriverOf(source, key, contribution, field)`
+returns a `*Deriver` that keeps one field of a store's `Derived` fields up
 to date from the subsets of another store's entries: each source entry
 contributes `contribution(k, t)`, of its subset `t`, to `field` in the
 `Derived` fields of each key `key(k, t)` returns in the store
-`state.WithDerived(df)` builds it into, whose key and object types `field`
-names. `field` is the field's generated handle, a `state.Field` or a
-`state.HoldableField` (a `state.FieldHandle[K, O, D, F]`): `Fields.Pods`. `source` is the part of the
+`state.WithDeriver(df)` builds it into, whose key and object types `field`
+names. `field` is the field's generated handle, a `state.DerivedField`, a
+`state.PermitField` or a `state.NoteField` (each a
+`state.FieldHandle[K, O, D, F]`): `Fields.Pods`. `source` is the part of the
 source entry the key and contribution read (see [Subsets](#subsets)):
 `state.ObjectSubset(store)` for the object alone, a `SubsetOf` for less, and
 the store's `Reader` itself for the whole
-entry. `state.DeriveFromSelf(subset, key, contribution, field, opts...)` is the
+entry. `state.SelfDeriverOf(subset, key, contribution, field)` is the
 same of the store it's built into, of what its `subset`, a `func(K, Entry) T`,
-picks out of its entries. `opts` is `OnExpire`.
+picks out of its entries. A `Deriver` takes no options. A Deriver's value is a
+function of the stores' facts: rebuilding the store from its objects gives the
+same value.
 
-**One field per `DerivedField`.** `field` names one top-level field of the
+**One field per `Deriver`.** `field` names one top-level field of the
 `Derived` fields, never the fields themselves nor a field nested in another,
-as a handle can only: each field has its own `DerivedField`, so each
-recomputes, compares and ends holds on its own, and one that reads only the
+as a handle can only: each field has its own `Deriver`, so each
+recomputes, compares and ends permits on its own, and one that reads only the
 object is of `state.ObjectSubset` though another field of the same source
 isn't. A single cluster-wide value is a named field of a synthetic entry's
 `Derived`, never a store of its own. Values one contribution computes together
@@ -255,7 +267,7 @@ stay one struct field. The contribution is a type `C` that implements
   holding the receiver or `other`, so that a recompute that changed nothing
   costs a comparison and no write. A false equal loses an update; a false
   unequal only costs a write.
-- `Covers(provisional)`, for holds: see [Holds](#holds). All three are required.
+- `Covers(provisional)`, for permits: see [Permits and notes](#permits-and-notes). All three are required.
 
 **`key` returns one key or a set of keys** (`state.KeysOf`): a `func(K1, T)
 K2`, a `func(K1, T) []K2`, whose keys count once each however often it returns
@@ -263,7 +275,7 @@ them, or a `func(K1, T) GenericSelector[K2]` (see
 [GenericSelector](#genericselector)). A single key is a set of one, and the
 zero key the empty set.
 
-**A `DerivedField` dispatches every change to `Update`:**
+**A `Deriver` dispatches every change to `Update`:**
 
 - a source new to a key gets `next.Update(field, zero)`;
 - a changed contribution to the same key gets `next.Update(field, prev)`;
@@ -282,14 +294,14 @@ zero key the empty set.
 **The zero key contributes to nothing**, such as an object being deleted that
 stops counting. A singleton entry keys by a non-zero value.
 
-**A `DerivedField` whose key and contribution read only the source's object is
+**A `Deriver` whose key and contribution read only the source's object is
 of `state.ObjectSubset(store)`**, such as a Node's labels: it recomputes only
 when the object changes, so a change of the entry's `Derived`, such as a pod
 binding to the Node, costs a comparison. The source's object type is
 comparable, as a pointer to an API object is.
 
-**A `DerivedField` whose key or contribution reads the entry's `Derived` fields
-is of the store's `Reader`**, the whole entry, which a `DerivedField`
+**A `Deriver` whose key or contribution reads the entry's `Derived` fields
+is of the store's `Reader`**, the whole entry, which a `Deriver`
 doesn't compare: it recomputes the source on every change and touch, as an
 entry moves on nearly every change, and keeping a committed record to compare
 with costs more than the recomputes it saves. Every derived field still names
@@ -303,18 +315,18 @@ without comparing any object or field.
 A **Subset** is the part of one store's entries that a reader depends on:
 `state.SubsetOf(store, fn)`, whose `fn(k, entry)` returns a `T` with an
 `Equal(T) bool`. It's tied to its store by type. A sketch, of pods onto their
-Node's usage, reading the sizes of the PVCs they mount, which a `DerivedField`
+Node's usage, reading the sizes of the PVCs they mount, which a `Deriver`
 of the PVCs carries onto each pod's own entry:
 
 ```go
 type podSubset struct {                                    // what the key and the contribution read of a pod
 	Node  string
-	Sizes state.Map[types.NamespacedName, volumeSize]    // carried by the PVCs' DerivedField onto the pod
+	Sizes state.Map[types.NamespacedName, volumeSize]    // carried by the PVCs' Deriver onto the pod
 }
 func (p podSubset) Equal(o podSubset) bool { return p.Node == o.Node && p.Sizes.Equal(o.Sizes, volumeSize.Equal) }
 
 pods := state.SubsetOf(podStore.Reader, func(_ types.NamespacedName, e PodEntry) podSubset { ... })
-volumes := state.DerivedFieldOf(pods,
+volumes := state.DeriverOf(pods,
 	func(_ types.NamespacedName, p podSubset) string { return p.Node }, // key, of the source subset
 	func(_ types.NamespacedName, p podSubset) volumeUsage {             // contribution, of the source subset
 		var u volumeUsage
@@ -324,17 +336,17 @@ volumes := state.DerivedFieldOf(pods,
 		return u
 	},
 	Fields.Usage)
-nodes := state.NewObjectStore[string, *corev1.Node, NodeDerived](from, g, state.WithDerived(volumes))
+nodes := state.NewObjectStore[string, *corev1.Node, NodeDerived](from, g, state.WithDeriver(volumes))
 ```
 
 - **`key(k, subset)` and `contribution(k, subset)` see only the source
   subset**: `key` is a `state.KeysOf`, one key, a set or a `GenericSelector`.
-  Everything the `DerivedField` commits follows from the subset.
+  Everything the `Deriver` commits follows from the subset.
 - **A subset that reads a `Derived` field reads it as it is**, `e.Derived.X`,
   which a `+state:equal` struct compares by the field's own rule: a persistent
   `Map` by identity, so a write of the entry's other fields compares a word.
 - **A subset reads no other store.** What a source needs of another store's
-  entries a `DerivedField` of that store carries onto the source's own entry,
+  entries a `Deriver` of that store carries onto the source's own entry,
   keyed by a `GenericSelector` of the sources that read it, as the PVCs' sizes
   above, so the other store's change reaches the source as a change of its own
   entry, one hop later. A relation of a source to entries it can't name is a
@@ -350,7 +362,7 @@ nodes := state.NewObjectStore[string, *corev1.Node, NodeDerived](from, g, state.
   rechecks the slot once it has stored what it compared against, so a change
   that compared against the record before it is applied again. The committed
   record is the subset it was computed from, kept under the target's lock for
-  a source the target keeps a slot for, a real record or a hold, so a commit
+  a source the target keeps a slot for, a real record, a permit or a note, so a commit
   allocates nothing, a source that contributes nothing, such as a terminal pod,
   keeps nothing, and no version of a source entry outlives the store's
   replacing it, whichever of its fields a change moves. An unequal
@@ -364,57 +376,23 @@ nodes := state.NewObjectStore[string, *corev1.Node, NodeDerived](from, g, state.
   `state.Object[O]`, compared by identity, so a change of the entry's
   `Derived`, or a touch a sweep makes, is equal.
 - **A store's `Reader` is the source of the whole entry**, which a
-  `DerivedField` recomputes on every change and touch without comparing.
-- **Holds are a field's, in one store.** A `+state:holds[,source=<KeyType>]`
-  field's handle is a `state.HoldableField[KS, K, O, D, F]`, whose type `F` is
-  its own `Contribution[F, F]` and whose `KS` is its holds' source key type,
-  the store's own `K` unless `source=` names another, such as pods' names for
-  holds on a Node's entry. `field.Holds(store)` returns its
-  `*state.Holds[KS, K, O, D, F]` in that `*Store`, for writes: `Reserve`,
-  `ReserveEach`, `Set`, `SetAt` and `Release`, each of a source of
-  key type `KS`. The field has one claimant per store: a second `Holds` of it
-  panics. Its writer claims it once, in its controller's `Register`, and builds
-  the handle it writes through over the claimed `Holds`; a field with several
-  writers is claimed once where the consumer builds its stores, and handed to
-  each. Any number of `DerivedField`s may also write it. A hold counts in
-  place of its source's real contribution from the first of them, in
-  construction order, from a source keyed by `KS` contributing an `F`, which
-  covers it and whose source object it binds to by UID; with none, a field of
-  the store's own `K` is held-only for its holds, and one of another `KS`
-  panics. A source's hold is checked on each commit of it: a change that leaves
+  `Deriver` recomputes on every change and touch without comparing.
+- **A permit is checked on each commit of its source**: a change that leaves
   its subset Equal moves no contribution, so it is skipped as any is, while its
-  touch or redone commit skips the comparison and commits, and the hold ends
-  on the commit whose real contribution covers it or when its object goes.
-- **A field no `DerivedField` writes is held-only**: only what's `Set` under
-  the entry's own key sets it. A record about an object lives in one, such as
-  what a metrics controller has seen of a pod: it goes with the entry, or
-  another UID, with no subscriber, mutex or UID check of its writer's. A
-  writer whose next value reads the current one is the field's one writer per
-  key, such as a reconcile of the object, or writes it with `SetAt`.
-- **`Set(source, keys, value, ttl, admit) (refused, ok)`** admits and holds as
-  `Reserve` does but returns no `Hold`: it ends by `Release(source)`, its TTL,
-  or with the source object it was `Set` for, never passing to one that appears
-  or replaces it, where a `Reserve` binds to the first object that appears. Its
-  writer ends it by its source, so values that replace each other need no
-  handles, and statelint's `holds` rule has no `Hold` to follow.
-- **`SetAt(version, source, keys, value, ttl, admit) (refused, ok, err)` is a
-  read-modify-write**: `Set` of a value computed from the field as read at
-  `version`, `state.VersionOf(e, field.Field)`. If the field's version in the
-  entry of any of `keys` has moved since, it's rejected with a
-  `*state.Conflict`, holding nothing; it doesn't retry. The caller rereads and
-  decides: recompute and `SetAt` again, such as to append to a record, or drop
-  the write, when the other writer already made its effect.
+  touch or redone commit skips the comparison and commits, and the permit ends
+  on the commit whose real contribution covers it or when its object goes. See
+  [Permits and notes](#permits-and-notes).
 
 ### Versions
 
 Every top-level `Derived` field has a version, which the store stamps on the
-commit that changes it, whoever wrote it: a `DerivedField`'s contribution, or a
-`Reserve`, `Set`, `SetAt` or `Release`. Every write of a field goes through the
-store, so the version is exact.
+commit that changes it, whoever wrote it: a `Deriver`'s contribution, a permit
+issued or ended, or a note jotted or ended. Every write of a field goes through
+the store, so the version is exact.
 
 - **A field's version moves exactly when a commit changes it.** A contribution
   `Equal` to the one before writes nothing, so it moves nothing; a commit that
-  writes a field moves it only if the field's `FieldAt` `equal` says it
+  writes a field moves it only if the field's `equal` says it
   changed. A write of the entry's object, or of its other fields, leaves it. A
   `FieldAt` of a nested or promoted field panics: a field that needs a version
   is top-level.
@@ -422,15 +400,21 @@ store, so the version is exact.
   and coming back: the store's one counter gives each object it applies, and
   each field a commit changes, the next. A field no commit has changed reads
   version 0.
-- **A field is named by a package-level handle**, a `state.Field[K, O, D, F]`
-  of the store of `K` and `O` whose `Derived` fields are a `D`:
-  `FieldAt[K, O](slot, name, ptr, equal)`, which state-gen emits in a
-  `+state:derived` struct's `Fields`, `equal` from the `+state:equal` rules
-  rather than reflection. It's the one way to name a field: a `DerivedFieldOf`
-  or `DeriveFromSelf` takes it, and a held field's `HoldableField` embeds one.
-  Read the field itself from `e.Derived`.
-- **Read a version with `state.VersionOf(e, field)`**, and a held field's with
-  `state.VersionOf(e, held.Field)`. A read allocates nothing.
+- **A field is named by a package-level handle of its kind**, of the store of
+  `K` and `O` whose `Derived` fields are a `D`, which state-gen emits in a
+  `+state:derived` struct's `Fields`: a `state.DerivedField[K, O, D, F]`
+  (`DerivedFieldAt[K, O](slot, name, ptr, equal)`, `equal` from the
+  `+state:equal` rules rather than reflection) for a field only `Deriver`s
+  write; a `state.PermitField[KS, K, O, D, F]` (`PermitFieldAt`) for a
+  `+state:permits` field; and a `state.NoteField[KS, K, O, D, F]`
+  (`NoteFieldAt`) for a `+state:notes` field, the last two compared with `F`'s
+  own `Equal`. Each embeds a `state.Field[K, O, D, F]` (`FieldAt`), the base a
+  reader of any kind names. It's the one way to name a field: a `DeriverOf` or
+  `SelfDeriverOf` takes it, `IssuerOf` a `PermitField` and `NotetakerOf` a
+  `NoteField`. Read the field itself from `e.Derived`.
+- **Read a version with `state.VersionOf(e, Fields.X.Field)`**, of the `Field`
+  the handle embeds: a handle boxed in an interface would allocate, and a read
+  allocates nothing.
 - **The versions live beside `Derived`, in the entry**, an unexported slice
   indexed by each field's slot, shared and never changed as `Derived` is, so a
   read of one is an index, and a commit that changes one copies the slice. A
@@ -442,7 +426,7 @@ A **GenericSelector** is a source's reference to target entries resolved
 through the target store's indexes, for a relation decided by a predicate
 rather than by a key, such as a DaemonSet's Nodes. `Containing` and
 `MatchingLabels` make one, and there is no other kind: its methods are the
-package's own. A `DerivedField`'s key may return one,
+package's own. A `Deriver`'s key may return one,
 `func(K1, T) GenericSelector[K2]`; a nil selector contributes nothing. A key or
 a key set stays the fast path, with no registry.
 
@@ -450,14 +434,14 @@ a key set stays the fast path, with no registry.
   target store: a `Containing` on its value, a `MatchingLabels` on its labels'
   keys and values and on every value of each index its filter `Reads`.
 - **The selector resolves at commit**, under the target's lock, and the
-  `DerivedField` registers the source on its terms. A source whose selector
+  `Deriver` registers the source on its terms. A source whose selector
   stays equal keeps its keys; one that changes resolves anew, and its old and
   new keys are dispatched as a set key's are.
 - **A target write that moves an entry into or out of a term** re-checks the
   written key alone for each source registered on it, O(1) per source, in the
   same commit as the write, so a new target is counted the moment it's stored.
 - **A write builds the terms of only the indexes a selector registers on.** The
-  store counts the terms its selector `DerivedField`s register, by index, so a
+  store counts the terms its selector `Deriver`s register, by index, so a
   write that moves an entry under an index no selector reads touches nothing
   and allocates no terms.
 - **A `Containing` source's record shares its index's keys.** Its keys are
@@ -474,10 +458,10 @@ a key set stays the fast path, with no registry.
 - **A `LabelIndexOn` index** keeps postings only for the label keys a
   registered selector references, built on the first reference and dropped with
   the last.
-- **A hold follows its source's selector**: a source edit or a target write
-  that changes what a held source resolves to moves the hold from the keys it
-  leaves to those it joins, without admitting it again. A hold for a source
-  not yet in its store keeps the keys `Reserve` was given until the source
+- **A permit follows its source's selector**: a source edit or a target write
+  that changes what a permitted source resolves to moves the permit from the
+  keys it leaves to those it joins, without admitting it again. A permit for a
+  source not yet in its store keeps the keys `Issue` was given until the source
   appears, when its selector takes over.
 
 ### Shared contributions
@@ -493,8 +477,8 @@ contribution's arithmetic is written and tested once:
 | `state.Keyed[K, V]` | `state.Map[K, V]`, one key per source | `f` with `Key` set to `Value` | `f` without `prev`'s key |
 
 - **A `Sum` adds into one field from many sources**, such as each Node, a
-  `state.Sum[int]{N: 1}`, into a cluster-wide count: `state.CountOne` is that
-  contribution, of any key and subset, and `state.CountIf(flag)` is the count
+  `state.Sum[int]{N: 1}`, into a cluster-wide count: `state.One` is that
+  contribution, of any key and subset, and `state.OneIf(flag)` is the count
   of a flag. `N` is any integer or float type.
 - **A `Resources` adds a resource list into one from many sources**, such as
   each pod's requests into its Node's, by quantity: a resource that sums to
@@ -520,23 +504,23 @@ contribution's arithmetic is written and tested once:
 - **A contribution to one field is a shared contribution** and needs no type
   of its own.
 - **A contribution to a struct field is a named type over its struct**, which
-  its `DerivedField`'s `field` names. Its `Update` writes each field of the
+  its `Deriver`'s `field` names. Its `Update` writes each field of the
   struct through a shared contribution: `f.Pods = p.pods.Update(f.Pods,
   prev.pods)`, so its zero value removes `prev` part by part. A contribution
   can carry what isn't in its field for its `Covers`, beside what it writes. It
-  stays small, since a `DerivedField` keeps one per source in a map, which
+  stays small, since a `Deriver` keeps one per source in a map, which
   holds a record over 128 bytes in an allocation of its own: keep flags, and
-  turn them into a `state.CountIf` as you write them.
+  turn them into a `state.OneIf` as you write them.
 - **A standard contribution is generated**: state-gen writes the methods of a
-  struct marked `+state:contribution=sum|value|latest`. A held field, whose
+  struct marked `+state:contribution=sum|value|latest`. A permit or note field, whose
   type is its own contribution, is a generated `sum` or `value` struct, since
   a shared contribution's `Update` folds into another type.
 - **A custom fold is kept only where neither fits**, with the reason in its
   comment.
 - **`Update` is correct on a zero receiver.** A contribution carries only its
-  value; the `DerivedField`'s `key` supplies the key it counts at. Whatever
+  value; the `Deriver`'s `key` supplies the key it counts at. Whatever
   `Update` needs to take `prev`'s part out stays in the contribution's value
-  and is read from `prev`, never from the receiver or the `DerivedField`'s
+  and is read from `prev`, never from the receiver or the `Deriver`'s
   source key: a pod's contribution holds its pod's key, and takes `prev`'s part
   out by `prev`'s key and puts the receiver's in by its own.
 - **Every contribution satisfies the laws:** `zero.Update(field, zero)` is
@@ -564,13 +548,13 @@ contribution's arithmetic is written and tested once:
   theirs, so an unchanged contribution costs a comparison and nothing else.
 - **Fields are small, and none is a collection that grows with the cluster.** To
   relate many objects to one key, index them by it (`IndexOn`).
-- **A join is a `DerivedField` of a `Value` onto an entry**, such as a Node,
+- **A join is a `Deriver` of a `Value` onto an entry**, such as a Node,
   with its usage, onto the entry of the object its owner reference names.
 - **Every derived field has a reader.** A field with no reader is deleted with
-  its `DerivedField`. A `DerivedField` computes a field a reader reads; waking
+  its `Deriver`. A `Deriver` computes a field a reader reads; waking
   a controller on part of an entry is a narrowed `Source`'s job, which wakes on
-  a held field's held and unheld values alike, so no field duplicates a held
-  one without holds to be woken on.
+  a permit field's value with and without permits alike, so no field duplicates
+  a permit field without permits to be woken on.
 
 ### Keeping values pure
 
@@ -580,9 +564,9 @@ with no request behind them.
 - **They read the source subset**, and configuration captured at
   construction.
 - **A value that depends on another store's entries** reads them from its own
-  entry, where a `DerivedField` from that store, keyed by a selector that
+  entry, where a `Deriver` from that store, keyed by a selector that
   resolves to the sources that read it, carries them: a pod's volume usage
-  reads its PVCs' drivers from its own `Derived`, which a `DerivedField` from
+  reads its PVCs' drivers from its own `Derived`, which a `Deriver` from
   the PVC store carries to the pods whose mounted claims contain each PVC
   (`Containing`), one hop before the pod's usage reaches its Node. Each field's
   `Equal` stops a change that moves nothing it reads from writing it. A value
@@ -596,15 +580,15 @@ with no request behind them.
 
 `state/cmd/state-gen` runs `gen.Generate` on the packages it's given and writes
 `zz_generated.state.go` in each, from the `+state:` markers in type doc
-comments (and `+state:holds` on a field). Its bytes depend only on the
+comments (and `+state:permits` or `+state:notes` on a field). Its bytes depend only on the
 package's source and its dependencies', so a verify step can diff a rerun.
 `state/gen/testdata/golden` shows each marker; `state/gen/testdata/errors` each
 error.
 
 - **A run reads another package's markers, never its generated file.** A field
   of a type marked in another package, `+state:equal` or
-  `+state:contribution`, compares by its generated `Equal`, and a held field of
-  one's `+state:contribution` into itself is its own `Contribution`, whether
+  `+state:contribution`, compares by its generated `Equal`, and a permit or
+  note field of one's `+state:contribution` into itself is its own `Contribution`, whether
   that package is in the same run or a dependency whose generated file is
   missing or stale. So one run of many packages writes what a run of each
   writes, in any order.
@@ -614,14 +598,16 @@ error.
   `Equal`, or a collection's elements by theirs.
 - **`+state:derived:key=K,object=O[,store=Name]`** on a `Derived` struct
   generates the aliases of its store's types, `Entry`, `Reader` and
-  `Store`, and its `Fields`, a `state.Field` per field by slot
-  (`FieldAt`), compared as `+state:equal` compares. `store=` is needed only in
+  `Store`, and its `Fields`, a handle per field by slot: a `state.DerivedField`
+  (`DerivedFieldAt`), compared as `+state:equal` compares, for a field with no
+  writer marker. `store=` is needed only in
   a package of more than one, and prefixes the names (`NodeEntry`,
   `NodeFields`).
-- **`+state:holds[,source=<KeyType>]`** on a field of a `+state:derived`
-  struct, whose type is its own `state.Contribution`, makes its handle in
-  `Fields` a `state.HoldableField` (`HoldableFieldAt`), whose `Holds` are of
-  sources keyed by the store's key, or by the `source=` type.
+- **`+state:permits[,source=<KeyType>]`** or **`+state:notes[,source=<KeyType>]`**
+  on a field of a `+state:derived` struct, whose type is its own
+  `state.Contribution`, makes its handle in `Fields` a `state.PermitField`
+  (`PermitFieldAt`) or a `state.NoteField` (`NoteFieldAt`), of sources keyed
+  by the store's key, or by the `source=` type. A field takes one of them.
 - **`+state:contribution=<kind>[,into=F]`** on a struct generates its
   `Update(f F, prev T) F`, `Equal` and `Covers`, `F` being the struct itself
   unless `into=` names it. A type with its own `Covers` keeps it:
@@ -638,119 +624,164 @@ error.
 ## Handles
 
 ```go
-hold, refused, ok := holds.Reserve(source, keys, value, ttl, nil, admit) // admitted under the target store's lock
-defer hold.Release()                                                      // unless the write it was for succeeds
+permit, refused, ok := issuer.Issue(source, keys, value, ttl, nil, admit) // admitted under the store's lock
+defer permit.Surrender()                                                  // unless the write it was for succeeds
+notetaker.Jot(source, keys, value, ttl, admit)                            // a note, which ends on its own
 store.Feed(key, obj)                                                      // a plain store's object, fed by its one writer
 ```
 
-What a consumer decided and is still doing is either a hold or a plain store's
-object, and each has a handle, a type its one writer holds over the
-`*state.Holds` or `*Store` it writes. A controller without the handle can't
-write it.
+What a consumer decided and is still doing is a permit, a note or a plain
+store's object, and each has a handle, a type its one writer holds over the
+`*state.Issuer`, `*state.Notetaker` or `*Store` it writes. A controller without
+the handle can't write it.
 
-- **A decision other decisions count, or that a reader admits against, is a
-  hold** on a field of the entry it's about: a self-derived field its object
-  covers, or a held-only field nothing else sets. Its `admit` checks, under the
-  target's lock, what the decision depends on, such as a value it was computed
-  from still being held, so of two writers deciding from the same read only
-  one holds: a compare-and-swap. See [Holds](#holds).
-- **A record nothing admits against is a held-only field of the entry it's
-  about** (a `+state:holds` field no `DerivedField` writes), which its handle
-  `Set`s and `Release`s through the field's `Holds`, so it goes with the entry,
-  and an object recreated under the name never reads its predecessor's. A
-  writer `Set`s values that read no other field, or is the field's one writer
-  per key: values with different writers, or that a writer writes apart, go in
-  different fields. A record whose writers read-modify-write it concurrently
-  reads it with its version and writes it with `SetAt`, with no mutex and no
-  subscriber.
+- **A decision other decisions count, or that a reader admits against, and
+  that the object it's for will record, is a permit** on a field of the entry
+  it's about, which the object's real contribution covers. Its `admit` checks,
+  under the target's lock, what the decision depends on, such as a value it was
+  computed from still being held, so of two writers deciding from the same read
+  only one is issued a permit: a compare-and-swap. See
+  [Permits and notes](#permits-and-notes).
+- **A record nothing real covers is a note on a note field of the entry it's
+  about** (a `+state:notes` field), which its handle `Jot`s and `Discard`s
+  through the field's `Notetaker`, so it goes with the entry, and an object
+  recreated under the name never reads its predecessor's. A writer `Jot`s
+  values that read no other field, or is the field's one writer per key: values
+  with different writers, or that a writer writes apart, go in different
+  fields. A record whose writers read-modify-write it concurrently reads it
+  with its version and writes it with `JotAt`, with no mutex and no subscriber.
+  A note's `admit` refuses as a permit's does.
 - **A write for an entry the store doesn't hold writes nothing**, since a
-  decision about an object the store doesn't hold would outlive it: a hold's
-  `admit` refuses it, and its handle skips it or returns `NotFound`.
+  decision about an object the store doesn't hold would outlive it: an `admit`
+  refuses it, and its handle skips it or returns `NotFound`.
 
-## Holds
+## Permits and notes
 
-A hold is a provisional contribution a field's `Holds` count for a source in
-place of its real one, for a decision whose object will record it, such as an
-object about to be created against a limit, so a decision counts what is
-already on its way. Each source's record in the `DerivedField` that writes the
-field is a slot: its real record and an optional hold. The field counts the
-hold while there is one, and the real record otherwise, so the field moves from
-one to the other in one commit: never both, never neither. Admission and the
+A permit is a provisional contribution a field's `Issuer` counts for a source
+in place of its real one, for a decision whose object will record it, such as
+an object about to be created against a limit, so a decision counts what is
+already on its way, until the real one covers it. A note is a value a field's
+`Notetaker` writes for a source that nothing real covers, such as a back-off
+level, until its TTL, `Discard` or its object ends it. A Deriver's value is a
+function of the stores' facts: rebuilding the store from its objects gives the
+same value. A value that fails this is a permit or a note.
+
+Each source's record in the `Deriver` that writes the field is a slot: its
+real record and an optional permit or note. The field counts the permit or note
+while there is one, and the real record otherwise, so the field moves from one
+to the other in one commit: never both, never neither. Admission and the
 handoff happen under the target store's one lock.
 
-- **`holds.Reserve(source, keys, value, ttl, replacing, admit) (hold, refused,
-  ok)`** holds `value(real, exists)` as `source`'s contribution to every one of
-  `keys`, all or none: one key for a field whose `DerivedField` is keyed by
-  one, a set for one keyed by a set. `admit(key, e)` sees each key's entry with
-  the hold counted in `e.Derived`: the source's current contribution and what
+- **Each writer is attached as its store is built.** `state.IssuerOf(Fields.X,
+  opts...)` returns the `*state.Issuer` of a `PermitField`, and
+  `state.NotetakerOf(Fields.X)` the `*state.Notetaker` of a `NoteField`; the
+  store's builder takes them with `state.WithIssuer(iss)` and
+  `state.WithNotetaker(n)`, after its `Deriver`s, and hands them to the
+  controllers that write through them. Each is attached to one store: a second
+  store panics, and an `Issuer` or `Notetaker` used before it's attached panics
+  naming `WithIssuer` or `WithNotetaker`. `OnExpire(fn)` is the one
+  `IssuerOption`.
+- **A field has one kind of writer: Derivers only; Derivers plus one Issuer;
+  or one Notetaker.** The store checks it as it's built, and panics on a second
+  `Issuer` or `Notetaker` of a field. A permit field needs a covering
+  `Deriver`: the first, in construction order, from a source keyed by its `KS`
+  contributing an `F`, whose real contributions cover the permits and whose
+  source objects they bind to by UID; without one the build panics. A note
+  field of the store's own key is written by its `Notetaker` alone, which binds
+  each note to the object its source holds, and a `Deriver` of it panics the
+  build. A note field of another key type (`source=<KeyType>`), such as the
+  pods a NodeClaim is nominated for, needs a `Deriver` from that store, which
+  contributes nothing and binds the notes to their sources' objects; without one
+  the build panics.
+- **`issuer.Issue(source, keys, value, ttl, replacing, admit) (permit, refused,
+  ok)`** counts `value(real, exists)` as `source`'s contribution to every one
+  of `keys`, all or none: one key for a field whose `Deriver` is keyed by one,
+  a set for one keyed by a set. `admit(key, e)` sees each key's entry with the
+  permit counted in `e.Derived`: the source's current contribution and what
   `replacing` contribute, each credited once, taken out, and `value` put in. A
-  refusal holds nothing, leaves a hold the source had as it was, and returns
+  refusal issues nothing, leaves a permit the source had as it was, and returns
   the key that refused. `admit` reads the entry's object too, under the lock;
-  it's pure, cheap and never blocks. `ReserveEach(sources, keys, value, ttl,
-  replacing, admit)` reserves for each source an iterator yields, under one
-  hold of the lock, until one is refused, for a decision for several objects at
-  once.
+  it's pure, cheap and never blocks. `IssueEach(sources, keys, value, ttl,
+  replacing, admit)` issues for each source an iterator yields, under one hold
+  of the lock, until one is refused, for a decision for several objects at
+  once. There is no revoke by source: a permit ends by its receipt, its cover,
+  its TTL or its object.
 - **A source is named before its object exists.** Choose the name on the
-  client, in the shape `generateName` gives, so the hold is for the source it
-  will be; a create that returns `AlreadyExists` releases its holds and fails.
+  client, in the shape `generateName` gives, so the permit is for the source it
+  will be; a create that returns `AlreadyExists` surrenders its permits and
+  fails.
 - **`Contribution.Covers(provisional)`** says whether a real record counts what
-  the hold counted, so the commit that counts it ends the hold. The shared
+  the permit counted, so the commit that counts it ends the permit. The shared
   contributions cover once the real one contributes anything: a `Sum` that
   isn't zero, a `Value` that isn't the zero `V`, a `Resources` that isn't
-  empty, a `Keyed` that sets its key. A held field's type is its contribution, so one whose holds need
-  more has its own `Covers`. A real record that doesn't cover the hold changes
-  nothing the field counts.
-- **A real record counts what its hold counted, as soon as it can,** so the
-  commit that counts the object ends the hold: an object about to launch
-  counts the capacity its hold held, computed from its own entry, before its
+  empty, a `Keyed` that sets its key. A permit field's type is its
+  contribution, so one whose permits need more has its own `Covers`. A real
+  record that doesn't cover the permit changes nothing the field counts.
+- **A real record counts what its permit counted, as soon as it can,** so the
+  commit that counts the object ends the permit: an object about to launch
+  counts the capacity it was permitted, computed from its own entry, before its
   status reports one.
 - **A source whose real record already covers `value`** is counted already, so
-  `Reserve` holds nothing and succeeds with an empty `Hold`. So does a
-  `Reserve` or `Set` of no keys, which holds on none. Either ends a hold the
-  source had.
-- **A `Reserve` for a source that holds replaces its hold**, all or none, as
-  one move of the field. One that holds what the hold holds, to the same keys,
-  only moves its expiry, and writes and notifies nothing. The hold it replaced
-  is ended, so its stale `Release` does nothing. A `Set` over what `Reserve`
-  holds, or a `Reserve` over what `Set` holds, binds as its own write does,
-  whatever the two hold.
-- **Every hold ends**, at the first of: its source's real record covering it;
-  `Release`, for a write that definitely failed (an ambiguous failure leaves it
-  to expire); its TTL on the store's clock, a deadline in the store's expiry
-  heap, counted by `OnExpire`, an option of the `DerivedField` that writes the
-  field; the source object it's for going, or another UID replacing it, the
-  object being the one the source held at `Reserve`, or the first to appear for
-  a source that didn't exist yet; and a target entry's object going, which ends
-  the hold on that key, and the hold once it holds no key. A TTL that isn't
-  positive never expires, nor does any hold once its store closes.
-  `Release` is
-  idempotent, and safe on a nil or empty `Hold`.
-- **A store expires holds on its clock** (`state.WithClock`): one timer per
-  store fires at the head of its expiry heap. An expiry ends the hold and
-  notifies the entry. A hold that ends or is replaced drops its deadline, and
-  `Close` stops the timer.
-- **A suite steps its fake clock to expire holds.** The timer fires through the
+  `Issue` issues nothing and succeeds with an empty `Permit`. So does an
+  `Issue` of no keys. Either ends a permit the source had.
+- **An `Issue` for a source that has a permit replaces it**, all or none, as
+  one move of the field. One of what the permit counts, to the same keys, only
+  moves its expiry, and writes and notifies nothing. The permit it replaced is
+  ended, so its stale `Surrender` does nothing.
+- **Every permit ends**, at the first of: its source's real record covering it;
+  `Surrender`, for a write that definitely failed (an ambiguous failure leaves
+  it to expire); its TTL on the store's clock, a deadline in the store's expiry
+  heap, counted by its `Issuer`'s `OnExpire`; the source object it's for going,
+  or another UID replacing it, the object being the one the source held at
+  `Issue`, or the first to appear for a source that didn't exist yet; and a
+  target entry's object going, which ends the permit on that key, and the
+  permit once it's on no key. A TTL that isn't positive never expires, nor does
+  any permit once its store closes. `Surrender` is idempotent, and safe on a
+  nil or empty `Permit`.
+- **`notetaker.Jot(source, keys, value, ttl, admit) (refused, ok)`** admits
+  and counts as `Issue` does but returns no receipt: a note ends by
+  `Discard(source)`, its TTL, or with the source object it was jotted for,
+  never passing to one that appears or replaces it, where a permit binds to the
+  first object that appears; and a target entry's object going. A note running
+  out its TTL is normal, so nothing counts it. Its writer ends it by its source,
+  so values that replace each other need no receipts. A `Jot` for a source that
+  has a note replaces it; one of the same value to the same keys only moves its
+  expiry. A `Jot` of no keys ends the source's note.
+- **`notetaker.JotAt(version, source, keys, value, ttl, admit) (refused, ok,
+  err)` is a read-modify-write**: `Jot` of a value computed from the field as
+  read at `version`, `state.VersionOf(e, Fields.X.Field)`. If the field's
+  version in the entry of any of `keys` has moved since, it's rejected with an
+  error, writing nothing; it doesn't retry. The caller rereads and decides:
+  recompute and `JotAt` again, such as to append to a record, or drop the
+  write, when the other writer already made its effect.
+- **A store expires permits and notes on its clock** (`state.WithClock`): one
+  timer per store fires at the head of its expiry heap. An expiry ends the
+  permit or note and notifies the entry. One that ends or is replaced drops its
+  deadline, and `Close` stops the timer.
+- **A suite steps its fake clock to expire them.** The timer fires through the
   clock's `AfterFunc`, which a fake clock runs in the `Step` that passes it, so
-  once `Step` returns, the holds due have expired and their notifications have
-  run. A fake clock runs an `AfterFunc` under its own lock, so nothing calls the
-  clock under a store's lock, and the timer re-arms at the next deadline after
-  it fires on a goroutine: a spec that steps past one deadline and then another
-  waits for the clock to hold the re-armed timer before the second `Step`.
-- **A held-only field has one lifetime: values that end at different times go
-  in different fields**, such as a back-off level held until it's reset, and
-  its window, held until its end.
-- **A field a decision admits against counts holds; a reader of what exists
+  once `Step` returns, the permits and notes due have expired and their
+  notifications have run. A fake clock runs an `AfterFunc` under its own lock,
+  so nothing calls the clock under a store's lock, and the timer re-arms at the
+  next deadline after it fires on a goroutine: a spec that steps past one
+  deadline and then another waits for the clock to hold the re-armed timer
+  before the second `Step`.
+- **A note field has one lifetime: values that end at different times go in
+  different fields**, such as a back-off level noted until it's reset, and its
+  window, noted until its end.
+- **A field a decision admits against counts permits; a reader of what exists
   reads it without them.** A status writer, or a controller that acts on
-  existing objects, reads the held field `WithoutHolds()` and wakes on a
+  existing objects, reads the permit field `WithoutPermits()` and wakes on a
   `Source` narrowed to it, which fires when either value moves. No field
-  duplicates a held one without holds.
-- **A hold travels with its work**: every path that drops the work before its
-  write releases it.
+  duplicates a permit field without permits. A note is a fact of its own, so
+  `WithoutPermits()` keeps it.
+- **A permit travels with its work**: every path that drops the work before
+  its write surrenders it.
 - **Fields an `admit` reads share an entry.** Fields share a store only when a
   reader, an `admit` above all, needs them consistent.
-- **All-or-nothing across keys is one `Reserve`.** Holds in different stores
-  are reserved one store at a time, and a refusal releases what the others
-  hold.
+- **All-or-nothing across keys is one `Issue`.** Permits in different stores
+  are issued one store at a time, and a refusal surrenders what the others
+  were issued.
 
 ## Reading
 
@@ -769,14 +800,16 @@ node := e.Object.DeepCopy()     // a copy to change and write
 - **Every read returns the store's own object**, which every reader shares,
   `Derived` included: a caller never changes it, and changes a `DeepCopy`
   instead, such as one it writes through the client. A read never copies.
-- **`state.WithoutHolds()` is the one read option**: it reads the fields
-  without what's held, each held field as its sources' real records alone make
-  it, as though no hold were, such as a published usage that counts only what
-  exists. It's the one read of a field without its holds, so no field
-  duplicates a held one without holds. Each entry keeps its fields without
-  holds beside `Derived`, set apart from the commit that holds something, or
-  moves a real record a hold counts in place of, until the one that brings them
-  together, so such a read takes no lock and is of the entry's own moment. A
+- **`state.WithoutPermits()` is the one read option**: it reads the fields
+  without their permits, each permit field as its sources' real records alone
+  make it, as though no permit were, such as a published usage that counts only
+  what exists, and each note field as its notes make it, since nothing real
+  covers a note. It's the one read of a field without its permits, so no field
+  duplicates a permit field without them. Each entry keeps its fields without
+  permits beside `Derived`, set apart from the commit that issues a permit, or
+  moves a real record a permit counts in place of, until the one that brings
+  them together, so such a read takes no lock and is of the entry's own moment.
+  Only permit fields pay for the copy: a note writes both alike. A
   `Get`, a `List` and an Index's `List` take it, and nothing else: matching a
   field is an [Index](#index)'s `List`.
 - **A `List` is collected with the helpers**, a Reader's or an Index's alike,
@@ -826,18 +859,18 @@ controllerruntime.NewControllerManagedBy(m).
 
 - **Wake on what you read.** A controller narrows its `Source` to the fields
   it reads, with a `SubsetOf` that picks them out of the entry, never the whole
-  entry, and reads them as it wakes on them: a reader of a held field without
-  its holds reads `Get(key, state.WithoutHolds())`.
+  entry, and reads them as it wakes on them: a reader of a permit field without
+  its permits reads `Get(key, state.WithoutPermits())`.
 - **`Source(subset)`** enqueues every key the store holds, then each key that
   appears, disappears, or whose subset of `Old` and of `New` differ, by the
-  subset's `Equal`, read as the entry counts its holds or as it is without
-  them: a subset of a held field fires when its held value or its unheld value
-  moves, such as a hold's object being created, which leaves the held count as
-  it was and raises the unheld one. The subset is the store's own, or `Source`
-  panics, so a controller's wake and a `DerivedField` can share one. A subset's
+  subset's `Equal`, read as the entry counts its permits or as it is without
+  them: a subset of a permit field fires when its value with or without permits
+  moves, such as a permitted object being created, which leaves the count with
+  permits as it was and raises the one without. The subset is the store's own, or `Source`
+  panics, so a controller's wake and a `Deriver` can share one. A subset's
   value is a comparable scalar or a `+state:equal` type, whose `Equal` state-gen
   generates. The subset runs twice on every change, and twice more on one of an
-  entry whose fields without holds differ from its `Derived` before or after
+  entry whose fields without permits differ from its `Derived` before or after
   it. `Source(nil)` enqueues every change, of either.
 - **A `Source` waits for its store to sync.** Its `WaitForSync` returns once
   the store is `Synced`, so a controller watching it never acts on partial
@@ -848,12 +881,12 @@ controllerruntime.NewControllerManagedBy(m).
   carries them.
 - **A store keyed by name or `types.NamespacedName` names its requests.** One
   keyed by anything else, such as a synthetic cluster-wide key, is a source
-  only under `Wake`.
-- **`state.Wake(count, sources...)`** folds every change of its sources, each
-  a store's `Source` or another `Wake`, into one empty request, for a
+  only under `WakeSource`.
+- **`state.WakeSource(count, sources...)`** folds every change of its sources, each
+  a store's `Source` or another `WakeSource`, into one empty request, for a
   controller that reconciles the whole cluster at once. `count`, if it isn't
   nil, is called for each change before it's enqueued, for a controller that
-  skips work while nothing it wakes on changed. A `Wake` waits for every
+  skips work while nothing it wakes on changed. A `WakeSource` waits for every
   source it folds to sync.
 - **Metrics are built at scrape time, not reconciled.** A metrics controller
   registers a collector whose collect reads its stores on each scrape, and
@@ -861,8 +894,8 @@ controllerruntime.NewControllerManagedBy(m).
   is observed once by the first reconcile that sees it end, woken by a
   `Source` narrowed to what ends it, and measured from the object's own
   timestamps, so a reconcile that coalesces changes observes what one per
-  change would. What it has seen of the object is held on the object's entry,
-  in a held-only field.
+  change would. What it has seen of the object is a note on the object's
+  entry, in a note field.
 - **`RequeueAfter` is for wall-clock deadlines only,** such as a TTL or a
   timeout, marked `//statelint:deadline <reason>`. A controller reacting to
   state wakes through a source. A controller that must poll something no store
@@ -871,7 +904,7 @@ controllerruntime.NewControllerManagedBy(m).
   a store. Work a change triggers runs in a controller that watches a source,
   and a `Source` that must enqueue other keys than the store's takes a
   `mapTo`, `store.Source(subset, mapTo)`, which enqueues the requests `mapTo`
-  returns for each request, once the store's lock is released; a `Wake` can't
+  returns for each request, once the store's lock is released; a `WakeSource` can't
   fold it.
   A controller woken by several stores watches each one's source; the
   workqueue folds a request more than one enqueues.
@@ -879,11 +912,12 @@ controllerruntime.NewControllerManagedBy(m).
 ## Startup
 
 1. **The consumer builds one `Gate` and its stores once,** with their
-   indexes, `DerivedField`s and handles, over the overlay client, whatever its
+   indexes, `Deriver`s, `Issuer`s, `Notetaker`s and handles, over the
+   overlay client, whatever its
    feature gates: a store a gate turns off is never started, holds nothing,
-   and its `DerivedField`s count nothing. Each object store takes
+   and its `Deriver`s count nothing. Each object store takes
    `g` as `NewObjectStore`'s argument, and joins the gate as it's built; a
-   `NewStore` joins it `WithGate(g)`, and one built with a `DerivedField` from
+   `NewStore` joins it `WithGate(g)`, and one built with a `Deriver` from
    a store that joined joins it too. The gate waits on them in the
    order they were built, so there's no list of stores to keep. It names a
    store after its type, or `WithName(kind)` for a type that doesn't say its
@@ -908,8 +942,9 @@ controllerruntime.NewControllerManagedBy(m).
    what it waits on changes, and every 10s, and `stores-synced-after` once it
    opens. `g.Hydrated()` is the one-way signal a metric reads.
 5. **A controller's `Register`** declares its sources, each a store's `Source`
-   or a `Wake` of them, claims the `Holds` of each field it writes, building
-   its handle over them, and passes its policy to any builder of the
+   or a `WakeSource` of them, takes the `Issuer`s and `Notetaker`s of the fields
+   it writes from where the consumer built its stores, building its handle over
+   them, and passes its policy to any builder of the
    consumer's that needs one, which builds its field once: a second call
    panics. Its workers also wait on its sources' `WaitForSync`, which the gate
    has already met.
@@ -920,7 +955,7 @@ controllerruntime.NewControllerManagedBy(m).
 ```go
 g := state.NewGate()
 pods := state.NewObjectStore[types.NamespacedName, *corev1.Pod, PodFields](podSource, g)
-nodes := state.NewObjectStore[string, *corev1.Node, NodeFields](nodeSource, g, state.WithDerived(nodeUsage))
+nodes := state.NewObjectStore[string, *corev1.Node, NodeFields](nodeSource, g, state.WithDeriver(nodeUsage))
 g.Await("PVC drivers", pvcFeed.Pending)
 _ = g.RegisterHydrators(ctx, m, pvcFeed) // adds pods and nodes to m
 _ = g.Register(ctx, m, controllers...)
@@ -930,8 +965,8 @@ defer g.Close()
 - **An unbounded condition is waited on in `Reconcile`, and woken on.** A
   condition that may never hold, such as "nothing is launching", is checked in
   the reconcile, which returns without a `RequeueAfter` and wakes on a `Source`
-  narrowed to the derived field that tells it, held or unheld as the reconcile
-  reads it, which moves once the field holds the change; a wake on the source
+  narrowed to the derived field that tells it, with or without permits as the
+  reconcile reads it, which moves once the field holds the change; a wake on the source
   store can come before it does.
 - **Every kind a store follows reads through the overlay.** The consumer
   overlays each kind on the client it builds its stores over, then reads each
@@ -979,12 +1014,12 @@ follow in `readonly` too.
   - an assignment to an entry's `Derived` or a part of it, even of a copy
     (`e.Derived`, `e.Derived.X`, `p.Derived.X` through a pointer to the entry,
     or through a local defined as `&e.Derived` or `&e.Derived.X`): only
-    `DerivedField`s, and the holds on them, write `Derived`.
+    `Deriver`s, and the permits and notes on them, write `Derived`.
 - `derived`: a derived value is exactly a function of its source, and
   something reads it:
-  - outside tests, a `DerivedFieldOf`'s or `DeriveFromSelf`'s `key` or
+  - outside tests, a `DeriverOf`'s or `SelfDeriverOf`'s `key` or
     contribution that calls `Get`, `List` or `Keys` of a store, `Reader` or
-    `Index`: nothing recomputes it when that store changes, so a `DerivedField`
+    `Index`: nothing recomputes it when that store changes, so a `Deriver`
     from the store carries what it needs onto the source's own entry. It
     resolves a func literal, a function the package declares, or a variable
     defined as one, and doesn't follow calls out of them;
@@ -997,17 +1032,17 @@ follow in `readonly` too.
     laws in the package that declares it, the state package included: a
     package that only uses one owes no test of it, nor one whose `Update`
     state-gen wrote, which its golden tests check;
-  - outside tests, a store built `WithDerived`, assigned to a variable or
+  - outside tests, a store built `WithDeriver`, assigned to a variable or
     field of the package, read only as a source (`Source`, `Synced`, `Close`,
     a Subset a `Source` takes): wake on the source store's narrowed `Source`
     instead;
   - through `lint.UnreadFields` of every package's `lint.FieldReads`, the
     analyzer's result, a field of a `+state:derived` struct without a reader:
     a read outside tests that's outside a `Source`'s subset or `mapTo` and a
-    `Wake`'s count, and is no `DerivedField`'s input (its source, subset, key
+    `WakeSource`'s count, and is no `Deriver`'s input (its source, subset, key
     or contribution), or is an input of a field that has one, followed through
     any chain of them, a cycle having none. Delete such a field with the
-    `DerivedField` that computes it: waking on what it's derived from is
+    `Deriver` that computes it: waking on what it's derived from is
     `Source`'s job. A read is in the function or func literal it's written in,
     which runs as what calls it, or takes it, does, followed through
     parameters, variables, fields, results and `SubsetOf`s, across packages; a
@@ -1017,20 +1052,25 @@ follow in `readonly` too.
     func stored where it doesn't follow: a function called only so is a
     reader, but one also called from a source runs only as a source. A read of
     a whole `Derived`, and a generated file's read, reads no field.
-- `holds`: outside tests, a `Reserve*` call returning holds (a `*state.Hold`,
-  a slice of them, or a struct holding one), such as a `Holds`' `Reserve` or
-  `ReserveEach`, from which a path reaches a return, or the call again around
-  a loop, without the holds being released, returned, stored on a field or
-  passed on. It's a flow check on the function's SSA, and approximate: the
-  holds are followed through locals, conversions, slicing and indexing; any
-  call they're passed to, `append` among them, takes them over; a branch on
-  whether there are none (`c == nil`, `len(c) == 0`) holds none on its empty
-  side; a branch on how many there are, such as a loop over them, counts as
-  handling them; a path that panics drops nothing. So it misses holds dropped
-  inside a loop that handles only some of them, or by whatever they're passed
-  to, and it can't see that a refusal means nothing was granted: such a path
-  releases what it was given all the same. Whether a read gates a `Reserve`
-  whose `admit` doesn't check it again isn't checked.
+- `writers`: a field has one kind of writer, Derivers only; Derivers plus one
+  Issuer; or one Notetaker, which the store's builder checks as it attaches
+  each `Issuer` and `Notetaker`; and, outside tests, the permits an `Issue*`
+  call returns aren't lost: an `Issue*` call returning permits (a
+  `*state.Permit`, a slice of them, or a struct holding one), such as an
+  `Issuer`'s `Issue` or `IssueEach`, from which a path reaches a return, or the
+  call again around a loop, without the permits being surrendered, returned,
+  stored on a field or passed on, is reported. It's a flow check on the
+  function's SSA, and approximate: the permits are followed through locals,
+  conversions, slicing and indexing; any call they're passed to, `append` among
+  them, takes them over; a branch on whether there are none (`c == nil`,
+  `len(c) == 0`) has none on its empty side; a branch on how many there are,
+  such as a loop over them, counts as handling them; a path that panics drops
+  nothing. So it misses permits dropped inside a loop that handles only some of
+  them, or by whatever they're passed to, and it can't see that a refusal means
+  nothing was issued: such a path surrenders what it was given all the same.
+  Whether a read gates an `Issue` whose `admit` doesn't check it again isn't
+  checked. A store built with a `WithIssuer` or `WithNotetaker` is read by its
+  writer, so `derived` doesn't report it as read only as a source.
 - `wakes`: outside tests, a `RequeueAfter` in a package that depends on the
   state package, directly or through a package it imports, such as one of the
   consumer's typed aliases of its stores, unless the line carries
@@ -1049,7 +1089,7 @@ follow in `readonly` too.
   - a manager's `Add` of a store: `Gate.RegisterHydrators` adds the stores
     that joined the gate;
   - a call of another package's builder, a function marked
-    `//statelint:builder` that builds a store, a `DerivedField` or an index by
+    `//statelint:builder` that builds a store, a `Deriver` or an index by
     a controller's policy, anywhere but a `Register`, another builder, or a
     function marked `//statelint:wiring`, which builds the state once where the
     operator is wired; and an exported function that calls a state builder, or
@@ -1065,7 +1105,7 @@ and who may write them, are the consumer's own lint.
 
 1. Find the source: an API object (an object store), a Go type a feed reports
    or a key alone (a `NewStore` store), or another store's entries (a
-   `DerivedField` onto an entry).
+   `Deriver` onto an entry).
 2. Put the fields on the entry of the object they describe, and comment each
    with what it holds, which store feeds it, and when a source stops counting.
 3. Pick the shared contribution for each field (`state.Sum`, `state.Value` for
@@ -1074,12 +1114,14 @@ and who may write them, are the consumer's own lint.
    them one struct field and write a contribution type over it whose `Update`
    writes each of its fields through a shared one, correct on a zero receiver,
    and, for maps, `Equal`; a custom fold only where none fits, saying why.
-4. Mark the `Derived` struct `+state:derived` (and a held field `+state:holds`,
-   with `source=<KeyType>` for holds of another store's sources) for
-   state-gen, make each field's `DerivedFieldOf` or `DeriveFromSelf` on its
+4. Mark the `Derived` struct `+state:derived` (and a permit field
+   `+state:permits` or a note field `+state:notes`, with `source=<KeyType>` for
+   the permits or notes of another store's sources) for state-gen, make each field's `DeriverOf` or `SelfDeriverOf` on its
    own, of the subset its key and contribution read, naming the field it writes
-   by its handle (`Fields.X`), build it in with `WithDerived`, and check a contribution type's
-   laws with `statetest`.
+   by its handle (`Fields.X`), build it in with `WithDeriver`, attach a permit
+   field's `IssuerOf` with `WithIssuer` or a note field's `NotetakerOf` with
+   `WithNotetaker` in the same builder, and check a contribution type's laws
+   with `statetest`.
 5. Read it through its store's `Reader`.
 
 ## Testing
@@ -1100,7 +1142,7 @@ Tests are Ginkgo specs, one `RunSpecs` suite per package.
   produce, such as a stale version arriving late, a UID kept across a
   recreation, or sources that never sync, and for benchmarks.
 - **What follows from a write settles asynchronously**: derived fields,
-  indexes, counts, wakes and the ends of holds. A spec asserts it with
+  indexes, counts, wakes and the ends of permits and notes. A spec asserts it with
   `Eventually(func(g Gomega) {...}).Should(Succeed())` or
   `Eventually(...).Should(matcher)`. Every `Eventually` asserts. `Eventually`
   polls real time and never steps a fake clock, so a spec that needs time to
@@ -1109,30 +1151,33 @@ Tests are Ginkgo specs, one `RunSpecs` suite per package.
   method exists only so a spec can swap or fail a dependency.
 - Drive an object store through its source, then assert on the target's `Get`,
   as `store_test.go` does.
-- Cover moving between keys ("DerivedField should move contributions between
+- Cover moving between keys ("Deriver should move contributions between
   keys"), an older version arriving after a newer one ("ObjectStore should keep
   the newer version when an older read commits late"), the dispatch
-  ("DerivedField should dispatch Update, removing with the zero contribution"),
+  ("Deriver should dispatch Update, removing with the zero contribution"),
   and `Derived`
   waiting for its object ("ObjectStore should hold Derived for a key until its
   object arrives").
 - Check a field against a recount of its sources after many concurrent changes,
-  as "DerivedField should converge under concurrent changes" does.
+  as "Deriver should converge under concurrent changes" does.
 - Check each contribution's laws with `statetest.ExpectContribution(GinkgoT(), ...)`.
 - Check a closed store follows nothing and waits on no clock ("Close should
-  stop following the source, the DerivedFields into the store and its timers,
+  stop following the source, the Derivers into the store and its timers,
   and leave its entries"; "Close should drop every subscriber, so a
-  DerivedField from it into another store stops updating").
-- Test a held-only field as the "Hold Set" specs do, such as "Hold Set should
-  expire at its TTL, notifying the target's subscribers", and a `NewStore`
+  Deriver from it into another store stops updating").
+- Test a note field as the note specs of `provisional_test.go` and
+  `writers_test.go` do, such as "should expire at its TTL, notifying the
+  target's subscribers", and its wiring as "Issuer and Notetaker" does, and a
+  `NewStore`
   store as "Store should hold an entry while it's fed or contributed to" does.
 - Test reads as "Reader should return the store's own object from every
   read" does.
 - Start a source on a workqueue and assert on what it queues, as "Store Source
   should enqueue only keys that appear, disappear, or whose narrowed fields
   change" does, or follow it with `statetest.Notified`.
-- Test holds as `hold_test.go` does: race reservers that create and delete
-  objects against a recount of what objects and live holds count, and check
+- Test permits as `provisional_test.go` does: race issuers that create and
+  delete objects against a recount of what objects and live permits count, and
+  check
   that what the field counts stays within the limit and counts each source
   once. Collect a goroutine's failures and assert on them after it joins; a
   Gomega failure inside a goroutine holding a lock can hang the spec.

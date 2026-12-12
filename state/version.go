@@ -107,13 +107,17 @@ func (v fieldVersions) same(o fieldVersions) bool {
 	return len(v) == len(o) && (len(v) == 0 || &v[0] == &o[0])
 }
 
-// registeredField is one field of a store's Derived fields that some DerivedField writes, registered with the store
-// once, however many DerivedFields write it: what a commit that writes the field compares and versions.
+// registeredField is one field of a store's Derived fields that some Deriver writes, registered with the store
+// once, however many Derivers write it: what a commit that writes the field compares and versions.
 type registeredField[D any] struct {
 	slot int
 	// changed returns whether the field differs in b from a, by the equal FieldAt gave its slot: a false unequal costs
 	// only a version.
 	changed func(a, b *D) bool
+	// permits is whether an Issuer issues permits on the field, which the entry's fields without permits (Entry.unheld)
+	// leave out, and notes whether a Notetaker writes it, whose notes they keep: each is set once, as the store is
+	// built, under its lock.
+	permits, notes bool
 }
 
 // newRegisteredField returns the registeredField of f, which compares it with the equal FieldAt gave it.
@@ -123,7 +127,7 @@ func newRegisteredField[K comparable, O, D, F any](f Field[K, O, D, F]) *registe
 	return &registeredField[D]{slot: f.slot, changed: typeSlotsLocked[D]().changed[f.slot].(func(a, b *D) bool)}
 }
 
-// fieldLocked returns the store's registered field of f's slot, registering f if none is: every DerivedField of one
+// fieldLocked returns the store's registered field of f's slot, registering f if none is: every Deriver of one
 // field versions it as one.
 func (c *core[K, O, D]) fieldLocked(f *registeredField[D]) *registeredField[D] {
 	for _, g := range c.fields {
@@ -146,8 +150,9 @@ func (c *core[K, O, D]) versionLocked(f *registeredField[D], cur, next *Entry[O,
 }
 
 // Field is a handle on one top-level field of the Derived type D of a store of K and O: its slot, its name and its
-// address in a D. K and O name the store, so that a DerivedFieldOf infers its target from the handle it writes. Make
-// one with FieldAt, as a generated handle does, as a package-level value.
+// address in a D. K and O name the store, so that a DeriverOf infers its target from the handle it writes. It's the
+// base the three kinds of field handle embed, DerivedField, PermitField and NoteField, which a reader of any of them
+// names, as VersionOf does. Make one with FieldAt, as a generated handle does, as a package-level value.
 type Field[K comparable, O, D, F any] struct {
 	slot int
 	name string
@@ -189,8 +194,8 @@ func FieldAt[K comparable, O, D, F any](slot int, name string, ptr func(*D) *F, 
 	return f
 }
 
-// FieldHandle is a field's handle, a Field or a HoldableField, the generated one in its Fields: what DerivedFieldOf and
-// DeriveFromSelf name the field they write by.
+// FieldHandle is a field's handle, a DerivedField, a PermitField or a NoteField, the generated one in its Fields, or
+// the Field they embed: what DeriverOf and SelfDeriverOf name the field they write by.
 type FieldHandle[K comparable, O, D, F any] interface {
 	field() Field[K, O, D, F]
 }
@@ -201,16 +206,17 @@ func (f Field[K, O, D, F]) field() Field[K, O, D, F] { return f }
 func handleOf[K comparable, O, D, F any](h FieldHandle[K, O, D, F]) Field[K, O, D, F] {
 	f := h.field()
 	if f.ptr == nil {
-		panic(fmt.Sprintf("a DerivedField of the zero Field of %s: name the field by its handle in the generated Fields", reflect.TypeFor[D]()))
+		panic(fmt.Sprintf("a Deriver of the zero Field of %s: name the field by its handle in the generated Fields", reflect.TypeFor[D]()))
 	}
 	return f
 }
 
-// VersionOf returns the version of f in e: it moves on every commit that writes f to a value the equal its FieldAt
-// was given says differs from the one before, whoever wrote it: a DerivedField's contribution, a Reserve, a Set or a
-// Release. A commit whose contribution is Equal to the one before writes nothing,
-// so it moves nothing. A field no commit has changed is at version 0, and a field's version never repeats within its
-// store, nor moves with writes of the entry's object or its other fields. It doesn't allocate.
+// VersionOf returns the version of f, the Field a handle embeds, in e: it moves on every commit that writes f to a value the
+// equal its FieldAt was given says differs from the one before, whoever wrote it: a Deriver's contribution, a permit
+// Issue issued or one that ended, or a note Jot wrote or one that ended. A commit whose contribution is Equal to the
+// one before writes nothing, so it moves nothing. A field no commit has changed is at version 0, and a field's
+// version never repeats within its store, nor moves with writes of the entry's object or its other fields. It doesn't
+// allocate, which a handle boxed in an interface would: so it takes a handle's Field, Fields.X.Field.
 func VersionOf[K comparable, O, D, F any](e Entry[O, D], f Field[K, O, D, F]) uint64 {
 	return e.versions.of(f.slot)
 }

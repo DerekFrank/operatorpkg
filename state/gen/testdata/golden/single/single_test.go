@@ -9,10 +9,10 @@ import (
 	"github.com/awslabs/operatorpkg/state"
 )
 
-// source is an entry of the store a field's DerivedField reads.
+// source is an entry of the store a field's Deriver reads.
 type source = state.Entry[int, struct{}]
 
-// onto returns a DerivedField's key: "n" for the source named name, nothing for another.
+// onto returns a Deriver's key: "n" for the source named name, nothing for another.
 func onto(name string) func(string, source) string {
 	return func(k string, _ source) string {
 		if k == name {
@@ -26,20 +26,20 @@ func TestFields(t *testing.T) {
 	// A write of one field moves its version alone: an entry keeps each field's version at its own slot.
 	sources := state.NewStore[string, int, struct{}]()
 	store := state.NewObjectStore[string, *corev1.Node, NodeDerived](nil, state.NewGate(),
-		state.WithDerived(state.DerivedFieldOf[string, *corev1.Node](sources.Reader, onto("linked"),
+		state.WithDeriver(state.DeriverOf[string, *corev1.Node](sources.Reader, onto("linked"),
 			func(_ string, e source) state.Value[Linked] {
 				return state.Value[Linked]{V: Linked{Usage: Usage{Pods: e.Object}}}
 			},
 			Fields.Linked)),
-		state.WithDerived(state.DerivedFieldOf[string, *corev1.Node](sources.Reader, onto("pods"),
+		state.WithDeriver(state.DeriverOf[string, *corev1.Node](sources.Reader, onto("pods"),
 			func(_ string, e source) state.Sum[int] { return state.Sum[int]{N: e.Object} }, Fields.Pods)),
-		state.WithDerived(state.DerivedFieldOf[string, *corev1.Node](sources.Reader, onto("requests"),
+		state.WithDeriver(state.DeriverOf[string, *corev1.Node](sources.Reader, onto("requests"),
 			func(_ string, e source) state.Value[map[string]int] {
 				return state.Value[map[string]int]{V: map[string]int{"cpu": e.Object}}
 			}, Fields.Requests)))
 	versions := func() []uint64 {
 		e, _ := store.Get("n")
-		return []uint64{state.VersionOf(e, Fields.Linked), state.VersionOf(e, Fields.Pods), state.VersionOf(e, Fields.Requests)}
+		return []uint64{state.VersionOf(e, Fields.Linked.Field), state.VersionOf(e, Fields.Pods.Field), state.VersionOf(e, Fields.Requests.Field)}
 	}
 	prev := versions()
 	if !slices.Equal(prev, []uint64{0, 0, 0}) {

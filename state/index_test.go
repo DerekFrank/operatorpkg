@@ -227,7 +227,7 @@ var _ = ginkgo.Describe("Index", func() {
 		cpu := IndexOn(func(_ types.NamespacedName, e Entry[*corev1.Node, poolFields]) []int64 {
 			return []int64{e.Derived.CPU}
 		})
-		nodes := objectStore[types.NamespacedName, *corev1.Node, poolFields](WithIndex(cpu), WithDerived(DerivedFieldOf[types.NamespacedName, *corev1.Node](nodeClaims.Reader, func(types.NamespacedName, nodeClaimEntry) types.NamespacedName {
+		nodes := objectStore[types.NamespacedName, *corev1.Node, poolFields](WithIndex(cpu), WithDeriver(DeriverOf[types.NamespacedName, *corev1.Node](nodeClaims.Reader, func(types.NamespacedName, nodeClaimEntry) types.NamespacedName {
 			return types.NamespacedName{Name: "n"}
 		}, usageOf, usageOn[types.NamespacedName]())))
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
@@ -267,7 +267,7 @@ var _ = ginkgo.Describe("Index", func() {
 			return names
 		}
 		Expect(list()).To(ConsistOf("a", "b"))
-		Expect(list(WithoutHolds())).To(ConsistOf("a", "b"))
+		Expect(list(WithoutPermits())).To(ConsistOf("a", "b"))
 		remove(nodeClaims, types.NamespacedName{Name: "a"})
 		Expect(list()).To(ConsistOf("b"), "once a is gone")
 	})
@@ -321,17 +321,17 @@ var _ = ginkgo.Describe("Index", func() {
 	})
 })
 
-var _ = ginkgo.Describe("DerivedFieldOf ObjectSubset", func() {
+var _ = ginkgo.Describe("DeriverOf ObjectSubset", func() {
 	ginkgo.It("should recompute a source only on a change of its object, and a Reader's on every change", func() {
 		nodeClaims := newNodeClaims()
 		var byObject, plain atomic.Int64
-		newPools(WithDerived(DerivedFieldOf[string, string](ObjectSubset(nodeClaims.Reader), func(k types.NamespacedName, o Object[*corev1.Node]) string {
+		newPools(WithDeriver(DeriverOf[string, string](ObjectSubset(nodeClaims.Reader), func(k types.NamespacedName, o Object[*corev1.Node]) string {
 			return poolOf(k, nodeClaimEntry{Object: o.Object})
 		}, func(k types.NamespacedName, o Object[*corev1.Node]) usage {
 			byObject.Add(1)
 			return usageOf(k, nodeClaimEntry{Object: o.Object})
 		}, usageField)))
-		newPools(WithDerived(DerivedFieldOf[string, string](nodeClaims.Reader, poolOf, func(k types.NamespacedName, e nodeClaimEntry) usage {
+		newPools(WithDeriver(DeriverOf[string, string](nodeClaims.Reader, poolOf, func(k types.NamespacedName, e nodeClaimEntry) usage {
 			plain.Add(1)
 			return usageOf(k, e)
 		}, usageField)))

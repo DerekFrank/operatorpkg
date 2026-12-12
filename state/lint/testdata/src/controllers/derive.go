@@ -14,27 +14,27 @@ var otherByName = state.IndexOn(func(string, state.Entry[int, struct{}]) []strin
 func deriveImpure(fleets *Fleets, other *state.Store[string, int, struct{}]) {
 	source := fleets.Reader
 	key := func(string, FleetEntry) string { return "" }
-	state.DerivedFieldOf[string, struct{}](source, key, func(_ string, e FleetEntry) int { return len(e.Object.Labels) }, usageField)
-	state.DerivedFieldOf[string, struct{}](source, key, func(k string, _ FleetEntry) int {
-		e, _ := other.Get(k) // want `a key or value of state.DerivedFieldOf reads a store through other.Get`
+	state.DeriverOf[string, struct{}](source, key, func(_ string, e FleetEntry) int { return len(e.Object.Labels) }, usageField)
+	state.DeriverOf[string, struct{}](source, key, func(k string, _ FleetEntry) int {
+		e, _ := other.Get(k) // want `a key or value of state.DeriverOf reads a store through other.Get`
 		return e.Object
 	}, usageField)
-	state.DerivedFieldOf[string, struct{}](source, func(string, FleetEntry) string {
-		for k := range other.List() { // want `a key or value of state.DerivedFieldOf reads a store through other.List`
+	state.DeriverOf[string, struct{}](source, func(string, FleetEntry) string {
+		for k := range other.List() { // want `a key or value of state.DeriverOf reads a store through other.List`
 			return k
 		}
 		return ""
 	}, nil, usageField)
 	subset := func(string, state.Entry[struct{}, Counts]) int { return 0 }
-	state.DeriveFromSelf(subset, func(k string, _ int) string { return k }, func(string, int) int { return 1 }, usageField)
-	state.DeriveFromSelf(subset, nil, func(k string, _ int) int {
-		for range otherByName.List(other.Reader, k) { // want `a key or value of state.DeriveFromSelf reads a store through otherByName.List`
+	state.SelfDeriverOf(subset, func(k string, _ int) string { return k }, func(string, int) int { return 1 }, usageField)
+	state.SelfDeriverOf(subset, nil, func(k string, _ int) int {
+		for range otherByName.List(other.Reader, k) { // want `a key or value of state.SelfDeriverOf reads a store through otherByName.List`
 		}
 		return 1
 	}, usageField)
 }
 
-// writeDerived writes an entry's Derived, which only DerivedFields write, and a value of the Derived's type, which is
+// writeDerived writes an entry's Derived, which only Derivers write, and a value of the Derived's type, which is
 // the caller's.
 func writeDerived(e FleetEntry, p *FleetEntry) {
 	e.Derived = Fields{}                 // want `e.Derived writes an entry's Derived`
@@ -59,9 +59,9 @@ func writeDerived(e FleetEntry, p *FleetEntry) {
 // readField reads a field of the entry in hand, which reads no store.
 var readField = func(_ string, e state.Entry[struct{}, Counts]) int { return e.Derived.Active }
 
-// impureValue is a package-level func a DerivedField's value is, which reads a store.
+// impureValue is a package-level func a Deriver's value is, which reads a store.
 var impureValue = func(k string, _ FleetEntry) int {
-	e, _ := otherStore.Get(k) // want `a key or value of state.DerivedFieldOf reads a store through otherStore.Get`
+	e, _ := otherStore.Get(k) // want `a key or value of state.DeriverOf reads a store through otherStore.Get`
 	return e.Object
 }
 
@@ -70,8 +70,8 @@ var otherStore *state.Store[string, int, struct{}]
 
 // derivePackageFuncs derives with package-level funcs.
 func derivePackageFuncs(fleets *Fleets) {
-	state.DerivedFieldOf[string, struct{}](fleets.Reader, func(string, FleetEntry) string { return "" }, impureValue, usageField)
-	state.DeriveFromSelf(func(string, state.Entry[struct{}, Counts]) int { return 0 }, nil, readField, usageField)
-	state.DeriveFromSelf(func(string, state.Entry[struct{}, Counts]) int { return 0 }, nil,
+	state.DeriverOf[string, struct{}](fleets.Reader, func(string, FleetEntry) string { return "" }, impureValue, usageField)
+	state.SelfDeriverOf(func(string, state.Entry[struct{}, Counts]) int { return 0 }, nil, readField, usageField)
+	state.SelfDeriverOf(func(string, state.Entry[struct{}, Counts]) int { return 0 }, nil,
 		func(_ string, e state.Entry[struct{}, Counts]) int { return e.Derived.Active }, usageField)
 }

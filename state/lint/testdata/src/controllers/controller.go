@@ -43,7 +43,7 @@ type Usage struct {
 // Unrelated is no store's fields.
 type Unrelated struct{ Pods []string }
 
-// Counts are a store's Derived fields that one DerivedField each writes a field of.
+// Counts are a store's Derived fields that one Deriver each writes a field of.
 type Counts struct {
 	Active int
 	Usage  Usage
@@ -55,37 +55,38 @@ type Fleets = state.Store[string, *objects.Fleet, Fields]
 
 type Controller struct {
 	fleets *Fleets
-	// wakes is a store built WithDerived read only as a source.
+	// wakes is a store built WithDeriver read only as a source.
 	wakes *state.Store[string, string, Counts]
-	// read is a store built WithDerived the controller reads.
+	// read is a store built WithDeriver the controller reads.
 	read *state.Store[string, string, Counts]
-	// held is a store built WithDerived whose holds the controller takes, which read and write it.
-	held  *state.Store[string, string, Counts]
-	holds *state.Holds[string, string, string, Counts, int]
+	// held is a store built WithDeriver with an Issuer of permits the controller issues, which read and write it.
+	held *state.Store[string, string, Counts]
 }
 
 // active is the handle of Counts' Active.
 var active state.Field[Counts, int]
 
-// activeHolds is the holdable field active writes.
-var activeHolds state.HoldableField[string, string, string, Counts, int]
+// activePermits is the permit field active writes.
+var activePermits state.PermitField[string, string, string, Counts, int]
+
+// activeIssuer issues the permits on activePermits.
+var activeIssuer = state.IssuerOf(activePermits)
 
 // byName is an index of stores of Counts.
 var byName = state.IndexOn(func(string, state.Entry[string, Counts]) []string { return nil })
 
-// selfDerived is a package-level store built WithDerived, read only as a source.
-var selfDerived = state.NewStore[string, string, Counts](state.WithDerived(state.DeriveFromSelf(func(string, state.Entry[string, Counts]) int { return 0 }, nil, nil, active))) // want `selfDerived is read only as a source`
+// selfDerived is a package-level store built WithDeriver, read only as a source.
+var selfDerived = state.NewStore[string, string, Counts](state.WithDeriver(state.SelfDeriverOf(func(string, state.Entry[string, Counts]) int { return 0 }, nil, nil, active))) // want `selfDerived is read only as a source`
 
 // Build builds the stores derived from the fleets.
 //
 //statelint:builder
 func (c *Controller) Build() { // want Build:"builds"
-	df := state.DerivedFieldOf[string, string](c.fleets.Reader, nil, nil, active)
-	c.wakes = state.NewStore[string, string, Counts](state.WithDerived(df)) // want `wakes is read only as a source`
-	c.read = state.NewStore[string, string, Counts](state.WithDerived(state.DerivedFieldOf[string, string](c.fleets.Reader, nil, nil, active)))
-	c.held = state.NewStore[string, string, Counts](state.WithDerived(df))
-	c.holds = activeHolds.Holds(c.held)
-	indexed := state.NewStore[string, string, Counts](state.WithIndex(byName), state.WithDerived(df))
+	df := state.DeriverOf[string, string](c.fleets.Reader, nil, nil, active)
+	c.wakes = state.NewStore[string, string, Counts](state.WithDeriver(df)) // want `wakes is read only as a source`
+	c.read = state.NewStore[string, string, Counts](state.WithDeriver(state.DeriverOf[string, string](c.fleets.Reader, nil, nil, active)))
+	c.held = state.NewStore[string, string, Counts](state.WithDeriver(df), state.WithIssuer(activeIssuer))
+	indexed := state.NewStore[string, string, Counts](state.WithIndex(byName), state.WithDeriver(df))
 	for range byName.List(indexed.Reader, "a") {
 	}
 	plain := state.NewStore[string, string, Counts](state.WithIndex(byName))
@@ -97,16 +98,16 @@ func (c *Controller) Build() { // want Build:"builds"
 	_ = selfDerived.Source(nil)
 }
 
-// sources are stores built WithDerived in a composite literal, one read only as a source.
+// sources are stores built WithDeriver in a composite literal, one read only as a source.
 type sources struct {
 	only, used *state.Store[string, string, Counts]
 }
 
 func newSources(fleets *Fleets) sources {
-	df := state.DerivedFieldOf[string, string](fleets.Reader, nil, nil, active)
+	df := state.DeriverOf[string, string](fleets.Reader, nil, nil, active)
 	return sources{
-		only: state.NewStore[string, string, Counts](state.WithDerived(df)), // want `only is read only as a source`
-		used: state.NewStore[string, string, Counts](state.WithDerived(df)),
+		only: state.NewStore[string, string, Counts](state.WithDeriver(df)), // want `only is read only as a source`
+		used: state.NewStore[string, string, Counts](state.WithDeriver(df)),
 	}
 }
 
@@ -180,13 +181,13 @@ func writeEntries(ctx context.Context, kubeClient client.Writer, fleets *Fleets,
 	_ = fleet.StatusConditions(true)
 	_ = fleet.DeepCopy().StatusConditions()
 	_ = copied.StatusConditions()
-	for _, e := range fleets.List(state.WithoutHolds()) {
+	for _, e := range fleets.List(state.WithoutPermits()) {
 		_ = kubeClient.Patch(ctx, e.Object, nil) // want `e.Object is the informer cache's object, which a client write overwrites`
 	}
 	for _, e := range fleets.List() {
 		_ = kubeClient.Patch(ctx, e.Object, nil) // want `e.Object is the informer cache's object, which a client write overwrites`
 	}
-	for _, e := range idx.List(fleets.Reader, "x", state.WithoutHolds()) {
+	for _, e := range idx.List(fleets.Reader, "x", state.WithoutPermits()) {
 		_ = e.Object.StatusConditions() // want `e.Object is the informer cache's object, which StatusConditions\(\) writes`
 	}
 	for _, e := range idx.List(fleets.Reader, "x") {

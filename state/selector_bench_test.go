@@ -23,7 +23,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 )
 
-// viewFilter is a LabelFilter of a value, as a DerivedField's key builds one of the source entry it reads, such as the
+// viewFilter is a LabelFilter of a value, as a Deriver's key builds one of the source entry it reads, such as the
 // quotas whose enforced quota selects a node's view.
 type viewFilter struct {
 	view   *corev1.Node
@@ -45,7 +45,7 @@ func matchingOne[F LabelFilter[string, *corev1.Node, poolFields, F]](idx *LabelI
 	return MatchingLabels(idx, f, labels.Everything())
 }
 
-// BenchmarkMatchingLabels builds the selector of one labels.Selector, as a DerivedField's key does on every change of a
+// BenchmarkMatchingLabels builds the selector of one labels.Selector, as a Deriver's key does on every change of a
 // source, unfiltered and filtered by a value.
 func BenchmarkMatchingLabels(b *testing.B) {
 	idx := LabelIndexOn[string, *corev1.Node, poolFields]()

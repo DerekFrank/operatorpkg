@@ -1,6 +1,7 @@
 // Package gen generates the code a package of state stores repeats by hand: the Equal of a struct, field by field
-// (+state:equal); a Derived struct's aliases of its store's types and its Fields, each FieldAt compared as
-// +state:equal compares, a held field's a HoldableField (+state:derived, +state:holds); and a contribution's Update,
+// (+state:equal); a Derived struct's aliases of its store's types and its Fields, each a DerivedFieldAt compared as
+// +state:equal compares, a permit field's a PermitField and a note field's a NoteField (+state:derived,
+// +state:permits, +state:notes); and a contribution's Update,
 // Equal and Covers, of a standard kind (+state:contribution). It loads packages with go/packages and writes one file per package, zz_generated.state.go by
 // default, whose bytes depend only on the package's source and its dependencies', so that verify can diff a rerun.
 package gen
@@ -85,7 +86,7 @@ func (e Errors) Error() string {
 // A package's output depends on its source and its dependencies' source, never on which packages a run is given nor
 // on whether any generated file exists yet: a type of another package marked to have a generated Equal (+state:equal
 // or +state:contribution), as a field's type, compares by its Equal, and one marked
-// +state:contribution into itself is its own Contribution, as a held field's type, whether that package is in the run,
+// +state:contribution into itself is its own Contribution, as a permit or note field's type, whether that package is in the run,
 // whose generated file the run ignores, or a dependency whose generated file is missing or stale.
 func Generate(cfg Config, patterns ...string) ([]File, error) {
 	cfg = cfg.withDefaults()
@@ -184,8 +185,8 @@ func load(cfg Config, patterns []string) ([]*packages.Package, error) {
 type program struct {
 	// equal are the types that have a generated Equal.
 	equal map[*types.TypeName]bool
-	// selfContributions are the types whose generated contribution folds into themselves, which a field held on may
-	// be.
+	// selfContributions are the types whose generated contribution folds into themselves, which a permit or note field
+	// may be.
 	selfContributions map[*types.TypeName]bool
 }
 

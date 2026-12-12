@@ -18,7 +18,6 @@ package state
 
 import (
 	"fmt"
-	"reflect"
 	"sync/atomic"
 	"time"
 
@@ -26,8 +25,8 @@ import (
 )
 
 // Contribution is what one entry of a store contributes to one field of the Derived fields of an entry of another: the
-// field its DerivedField names. F is that field's type, never the whole Derived struct.
-// DerivedField dispatches each change to Update, and removes a contribution with the zero C as the receiver:
+// field its Deriver names. F is that field's type, never the whole Derived struct.
+// Deriver dispatches each change to Update, and removes a contribution with the zero C as the receiver:
 //   - new to a key: next.Update(field, zero);
 //   - same key, contribution changed: next.Update(field, prev);
 //   - same key, contribution equal: nothing;
@@ -37,7 +36,7 @@ import (
 // The zero C contributes nothing: zero.Update(field, zero) is field, zero.Update(c.Update(field, zero), c) is field
 // again, and next.Update(field, prev) equals next.Update(zero.Update(field, prev), zero). So Update is correct on a
 // zero receiver: what it needs to take prev's part out, such as the key of the pod prev holds, it reads from prev,
-// never from the receiver or the DerivedField's source key. Update returns a new field and leaves the one it gets
+// never from the receiver or the Deriver's source key. Update returns a new field and leaves the one it gets
 // intact. Sum, Value and Resources are shared contributions, and a consumer may share its own; a
 // contribution of its own writes each of its fields through one of them where one fits.
 type Contribution[F, C any] interface {
@@ -47,20 +46,20 @@ type Contribution[F, C any] interface {
 	// Equal reports whether Update would leave the field the same holding the receiver or the other: only then is a
 	// recompute's contribution compared away. A false equal loses an update; a false unequal costs a write.
 	Equal(C) bool
-	// Covers reports whether the receiver, a source's real contribution, counts what a provisional one Reserve holds
-	// for the source counted, such as a pod's requests once it's created for the most it could request, reserved
-	// before, so that the commit that counts it ends the hold. The shared contributions cover once the real one
-	// contributes something, so a field of a DerivedField whose real records are always zero, which only its holds
-	// move, is never covered.
+	// Covers reports whether the receiver, a source's real contribution, counts what a permit Issue issued for the
+	// source counted, such as a pod's requests once it's created for the most it could request, permitted before, so
+	// that the commit that counts it ends the permit. The shared contributions cover once the real one contributes
+	// something, so a field of a Deriver whose real records are always zero, such as a note field's, is never
+	// covered.
 	Covers(provisional C) bool
 }
 
-// builtField is a DerivedField's state in the store it's built into: what each source contributes, and what Holds hold
-// for it, under the store's lock.
+// builtField is a Deriver's state in the store it's built into: what each source contributes, and the permit an
+// Issuer issued or the note a Notetaker wrote for it, under the store's lock.
 type builtField[K1, K2 comparable, O2, D2, C any] struct {
-	// update writes next in place of prev to the field the DerivedField names.
+	// update writes next in place of prev to the field the Deriver names.
 	update func(fields *D2, next, prev C)
-	// field is the field the DerivedField names, as the target registers it.
+	// field is the field the Deriver names, as the target registers it.
 	field *registeredField[D2]
 	// equal is the contribution's Equal: whether next would leave the field as prev did.
 	equal func(prev, next C) bool
@@ -73,27 +72,27 @@ type builtField[K1, K2 comparable, O2, D2, C any] struct {
 	fromSynced func() bool
 	to         *core[K2, O2, D2]
 
-	// slots are what each source key contributes, under to's lock: its real record, and what Reserve holds for it.
+	// slots are what each source key contributes, under to's lock: its real record, and its permit or note.
 	slots map[K1]sourceSlot[K2, C]
-	// set is whether the DerivedField is keyed by a set, as a hold's record is then.
+	// set is whether the Deriver is keyed by a set, as a hold's record is then.
 	set bool
-	// selected is the state of a DerivedField keyed by GenericSelectors, nil for one keyed by keys.
+	// selected is the state of a Deriver keyed by GenericSelectors, nil for one keyed by keys.
 	selected *selections[K1, K2]
 	// covers is C's Covers.
 	covers func(real, held C) bool
-	// onExpire, if set, is called under to's lock for each hold that expires.
+	// onExpire, if set, is called under to's lock for each permit that expires: its Issuer's OnExpire.
 	onExpire func()
-	// stopped is whether the DerivedField stopped, after which no hold expires, under to's lock.
+	// stopped is whether the Deriver stopped, after which no hold expires, under to's lock.
 	stopped bool
-	// removed is whether Remove took back what the DerivedField contributed, under to's lock.
+	// removed is whether Remove took back what the Deriver contributed, under to's lock.
 	removed bool
 
 	swept       atomic.Bool
 	unsubscribe func()
 }
 
-// record is what a source contributes: value, to key for a DerivedField keyed by one, or to each of keys for a
-// DerivedField keyed by a set.
+// record is what a source contributes: value, to key for a Deriver keyed by one, or to each of keys for a
+// Deriver keyed by a set.
 //
 // A set record's keys are a slice (sliceKeys), which a selector's touch may move a key of in place, or, for a
 // Containing selector, the keys its index holds under its value, a keySet the record shares with the index rather than
@@ -186,28 +185,7 @@ func (c *core[K, O, D]) goneLocked(key K) {
 	}
 }
 
-// DeriveOption configures a DerivedField: OnExpire.
-type DeriveOption interface{ deriveOption() }
-
-// deriveConfig is a DerivedField's options.
-type deriveConfig struct {
-	expired func()
-}
-
-func deriveConfigOf[O1 any](opts []DeriveOption) deriveConfig {
-	var cfg deriveConfig
-	for _, opt := range opts {
-		switch o := opt.(type) {
-		case onExpire:
-			cfg.expired = o.fn
-		default:
-			panic(fmt.Sprintf("%T doesn't configure a DerivedField of a store of %s", opt, reflect.TypeFor[O1]()))
-		}
-	}
-	return cfg
-}
-
-// recordKeys returns the func that computes a source's record, without its value, from a DerivedField's key, of its
+// recordKeys returns the func that computes a source's record, without its value, from a Deriver's key, of its
 // source subset, and whether the record is keyed by a set.
 //
 // A key that returns a GenericSelector returns no record func, and the func that returns the selector, whose keys the
@@ -223,12 +201,12 @@ func recordKeys[K1 comparable, A any, K2 comparable, C any](key any) (func(K1, A
 	case func(K1, A) GenericSelector[K2]:
 		return nil, k, true
 	default:
-		panic(fmt.Sprintf("%T isn't the key of a DerivedField", key))
+		panic(fmt.Sprintf("%T isn't the key of a Deriver", key))
 	}
 }
 
 // recordOf returns the record of source k of a, without its value, from recordKeys' funcs: keyOf's record, or, for a
-// DerivedField keyed by selectors, a set record whose keys the commit resolves and selOf's selector. It returns whether
+// Deriver keyed by selectors, a set record whose keys the commit resolves and selOf's selector. It returns whether
 // the source contributes: a record of keys, or a selector that isn't nil.
 func recordOf[K1, K2 comparable, A, C any](k K1, a A, keyOf func(K1, A) record[K2, C], selOf func(K1, A) GenericSelector[K2]) (record[K2, C], GenericSelector[K2], bool) {
 	if selOf != nil {
@@ -269,8 +247,8 @@ func (d *builtField[K1, K2, O2, D2, C]) stop() {
 	}
 }
 
-// Remove stops following from and takes back everything the DerivedField contributed, ending its holds, for the package's
-// specs of the laws a DerivedField keeps to the end; a DerivedField has no way to be removed from a store it's built
+// Remove stops following from and takes back everything the Deriver contributed, ending its holds, for the package's
+// specs of the laws a Deriver keeps to the end; a Deriver has no way to be removed from a store it's built
 // into. Once removed, it grants nothing.
 func (d *builtField[K1, K2, O2, D2, C]) Remove() {
 	d.unsubscribe()
@@ -316,7 +294,7 @@ func (d *builtField[K1, K2, O2, D2, C]) apply(k K1) { d.applyFrom(k) }
 // is for the first object that appears. Without a hold, the move compares next with the real record before it, so an
 // equal one moves nothing.
 //
-// A DerivedField keyed by selectors resolves sel, the source's selector, here, under the lock, so the keys are the
+// A Deriver keyed by selectors resolves sel, the source's selector, here, under the lock, so the keys are the
 // target's as of this commit, and registers it on sel's terms; a hold moves with the keys it resolves to.
 func (d *builtField[K1, K2, O2, D2, C]) commitLocked(k K1, read any, next record[K2, C], sel GenericSelector[K2], contributes bool) {
 	s := d.slots[k]

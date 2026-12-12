@@ -57,7 +57,7 @@ func (c *Controller) Sources() []any {
 			}
 			return nil
 		}),
-		state.Wake(func() {
+		state.WakeSource(func() {
 			e, _ := c.store.Get("")
 			_ = e.Derived.Counted
 		}),

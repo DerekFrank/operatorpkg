@@ -51,7 +51,7 @@ type derived = state.Entry[NodeClaimDerived, struct{}]
 // entries returns two entries of one NodeClaim whose subsets are equal: a write between them, such as a pod binding to
 // its Node, moved nothing the subsets read. The objects are new versions, with maps and slices equal but not shared;
 // the Node, its requirements, and the instance types' launch options are shared, as the stores share them. They're
-// read from a store whose DerivedFields write the fields the subsets read, under two keys, so that neither shares the
+// read from a store whose Derivers write the fields the subsets read, under two keys, so that neither shares the
 // other's objects.
 func entries() (Entry, Entry) {
 	node := &corev1.Node{}
@@ -64,17 +64,17 @@ func entries() (Entry, Entry) {
 	sources := state.NewStore[string, NodeClaimDerived, struct{}]()
 	self := func(k string, _ derived) string { return k }
 	store := state.NewStore[string, *NodeClaim, NodeClaimDerived](
-		state.WithDerived(state.DerivedFieldOf[string, *NodeClaim](sources.Reader, self,
+		state.WithDeriver(state.DeriverOf[string, *NodeClaim](sources.Reader, self,
 			func(_ string, e derived) state.Value[Linked] { return state.Value[Linked]{V: e.Object.Linked} }, Fields.Linked)),
-		state.WithDerived(state.DerivedFieldOf[string, *NodeClaim](sources.Reader, self,
+		state.WithDeriver(state.DeriverOf[string, *NodeClaim](sources.Reader, self,
 			func(_ string, e derived) state.Value[map[string]LaunchOption] {
 				return state.Value[map[string]LaunchOption]{V: e.Object.InstanceTypes}
 			}, Fields.InstanceTypes)),
-		state.WithDerived(state.DerivedFieldOf[string, *NodeClaim](sources.Reader, self,
+		state.WithDeriver(state.DeriverOf[string, *NodeClaim](sources.Reader, self,
 			func(_ string, e derived) state.Value[corev1.ResourceList] {
 				return state.Value[corev1.ResourceList]{V: e.Object.LaunchCapacity}
 			}, Fields.LaunchCapacity)),
-		state.WithDerived(state.DerivedFieldOf[string, *NodeClaim](sources.Reader, self,
+		state.WithDeriver(state.DeriverOf[string, *NodeClaim](sources.Reader, self,
 			func(_ string, e derived) state.Sum[int] { return state.Sum[int]{N: e.Object.Nominations} }, Fields.Nominations)))
 	entry := func(key string) Entry {
 		nc := &NodeClaim{Spec: NodeClaimSpec{Requirements: requirements(), NodeClassRef: ref}, Status: NodeClaimStatus{ProviderID: "aws:///us-west-2a/i-0123456789abcdef0", Capacity: capacity(3)}}

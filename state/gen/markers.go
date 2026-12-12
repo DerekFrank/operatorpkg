@@ -10,9 +10,22 @@ import (
 )
 
 const (
-	markerPrefix = "+state:"
-	holdsMarker  = "+state:holds"
+	markerPrefix  = "+state:"
+	permitsMarker = "+state:permits"
+	notesMarker   = "+state:notes"
+	// fieldMarkers names the markers a field takes, for a message.
+	fieldMarkers = permitsMarker + " or " + notesMarker
 )
+
+// fieldMarkerOf returns the field marker text is, +state:permits or +state:notes, and what follows it.
+func fieldMarkerOf(text string) (string, string, bool) {
+	for _, m := range []string{permitsMarker, notesMarker} {
+		if rest, ok := strings.CutPrefix(text, m); ok {
+			return m, rest, true
+		}
+	}
+	return "", "", false
+}
 
 // marked is a type and its markers, at most one of each kind.
 type marked struct {
@@ -23,8 +36,8 @@ type marked struct {
 	// contribution is the type's +state:contribution, and contrib what it resolves to.
 	contribution *marker
 	contrib      *contribution
-	// holds are the fields of a +state:derived struct marked +state:holds, and their markers.
-	holds map[*types.Var]fieldMarker
+	// writers are the fields of a +state:derived struct marked +state:permits or +state:notes, and their markers.
+	writers map[*types.Var]fieldMarker
 }
 
 // hasEqual reports whether the generated file declares the type's Equal.
@@ -73,7 +86,7 @@ func (g *pkgGen) markers() []*marked {
 		for _, cg := range f.Comments {
 			for _, c := range cg.List {
 				if text, ok := markerText(c); ok && !seen[c] {
-					g.errorf(c.Pos(), "%s is not in the doc comment of a type declaration, nor a %s of a struct field", text, holdsMarker)
+					g.errorf(c.Pos(), "%s is not in the doc comment of a type declaration, nor a %s of a struct field", text, fieldMarkers)
 				}
 			}
 		}
@@ -90,10 +103,12 @@ func markerText(c *ast.Comment) (string, bool) {
 	return text, strings.HasPrefix(text, markerPrefix)
 }
 
-// fieldMarker is a +state:holds of a field, by name, and its source key type expression, empty for the store's key.
+// fieldMarker is a +state:permits or +state:notes of a field, by name, which marker it is, and its source key type
+// expression, empty for the store's key.
 type fieldMarker struct {
 	name   string
 	pos    token.Pos
+	marker string
 	source string
 }
 
@@ -108,14 +123,14 @@ func (g *pkgGen) markType(ts *ast.TypeSpec, doc *ast.CommentGroup, seen map[*ast
 				continue
 			}
 			seen[c], found = true, true
-			if text == holdsMarker {
-				g.errorf(c.Pos(), "%s marks a field of a +state:derived struct, not a type", holdsMarker)
+			if fm, _, ok := fieldMarkerOf(text); ok {
+				g.errorf(c.Pos(), "%s marks a field of a +state:derived struct, not a type", fm)
 				continue
 			}
 			g.parseMarker(m, c.Pos(), strings.TrimPrefix(text, markerPrefix))
 		}
 	}
-	var holds []fieldMarker
+	var writers []fieldMarker
 	if st, ok := ts.Type.(*ast.StructType); ok {
 		for _, f := range st.Fields.List {
 			for _, cg := range []*ast.CommentGroup{f.Doc, f.Comment} {
@@ -128,20 +143,21 @@ func (g *pkgGen) markType(ts *ast.TypeSpec, doc *ast.CommentGroup, seen map[*ast
 						continue
 					}
 					seen[c], found = true, true
+					fm, rest, ok := fieldMarkerOf(text)
 					switch {
-					case text == holdsMarker:
+					case !ok:
+						g.errorf(c.Pos(), "%s marks a type; a field takes only %s", text, fieldMarkers)
+					case rest == "":
 						for _, name := range fieldNames(f) {
-							holds = append(holds, fieldMarker{name: name, pos: c.Pos()})
+							writers = append(writers, fieldMarker{name: name, pos: c.Pos(), marker: fm})
 						}
-					case strings.HasPrefix(text, holdsMarker+",source="):
-						source := strings.TrimPrefix(text, holdsMarker+",source=")
+					case strings.HasPrefix(rest, ",source="):
+						source := strings.TrimPrefix(rest, ",source=")
 						for _, name := range fieldNames(f) {
-							holds = append(holds, fieldMarker{name: name, pos: c.Pos(), source: source})
+							writers = append(writers, fieldMarker{name: name, pos: c.Pos(), marker: fm, source: source})
 						}
-					case strings.HasPrefix(text, holdsMarker):
-						g.errorf(c.Pos(), "%s takes only source=<KeyType>", holdsMarker)
 					default:
-						g.errorf(c.Pos(), "%s marks a type; a field takes only %s", text, holdsMarker)
+						g.errorf(c.Pos(), "%s takes only source=<KeyType>", fm)
 					}
 				}
 			}
@@ -170,15 +186,19 @@ func (g *pkgGen) markType(ts *ast.TypeSpec, doc *ast.CommentGroup, seen map[*ast
 		return nil
 	}
 	m.st = st
-	m.holds = map[*types.Var]fieldMarker{}
-	for _, h := range holds {
+	m.writers = map[*types.Var]fieldMarker{}
+	for _, h := range writers {
 		if m.derived == nil {
-			g.errorf(h.pos, "%s marks a field of a +state:derived struct, and %s has no +state:derived", holdsMarker, obj.Name())
+			g.errorf(h.pos, "%s marks a field of a +state:derived struct, and %s has no +state:derived", h.marker, obj.Name())
 			continue
 		}
 		for i := range st.NumFields() {
 			if f := st.Field(i); f.Name() == h.name && f.Name() != "_" {
-				m.holds[f] = h
+				if prev, ok := m.writers[f]; ok {
+					g.errorf(h.pos, "%s marks field %s.%s, which %s marks already: a field has one kind of writer", h.marker, obj.Name(), f.Name(), prev.marker)
+					continue
+				}
+				m.writers[f] = h
 			}
 		}
 	}
@@ -268,7 +288,7 @@ func (g *pkgGen) parseMarker(m *marked, pos token.Pos, text string) {
 		set(&m.contribution, &marker{pos: pos, kind: kindName, opts: opts})
 	default:
 		g.errorf(pos, "unknown marker +state:%s; the markers are +state:equal, +state:derived, "+
-			"+state:contribution, and %s on a field", name, holdsMarker)
+			"+state:contribution, and %s on a field", name, fieldMarkers)
 	}
 }
 

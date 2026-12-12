@@ -19,7 +19,7 @@ type kind struct {
 	prefix string
 	// fields are the Derived struct's fields, by slot.
 	fields []*types.Var
-	// sources are the source key types of the held fields' holds.
+	// sources are the source key types of the permit and note fields' permits and notes.
 	sources map[*types.Var]types.Type
 }
 
@@ -38,10 +38,10 @@ func (k *kind) what() string {
 	return "the store of " + k.m.obj.Name()
 }
 
-// holdable reports whether the Derived struct's field f is marked +state:holds.
-func (k *kind) holdable(f *types.Var) bool {
-	_, ok := k.m.holds[f]
-	return ok
+// writer returns the marker of the Derived struct's field f, +state:permits or +state:notes, and whether it has one.
+func (k *kind) writer(f *types.Var) (string, bool) {
+	h, ok := k.m.writers[f]
+	return h.marker, ok
 }
 
 // derivedKinds returns the package's kinds by their Derived type, reporting what's wrong with their markers.
@@ -97,18 +97,18 @@ func (g *pkgGen) kindOf(m *marked) *kind {
 		if g.invalid(f.Type(), f.Pos(), "field "+m.obj.Name()+"."+f.Name()) {
 			return nil
 		}
-		if h, ok := m.holds[f]; ok {
+		if h, ok := m.writers[f]; ok {
 			if why := g.notContribution(f.Type()); why != "" {
-				g.errorf(h.pos, "%s field %s.%s: %s", holdsMarker, m.obj.Name(), f.Name(), why)
+				g.errorf(h.pos, "%s field %s.%s: %s", h.marker, m.obj.Name(), f.Name(), why)
 				return nil
 			}
 			source := k.key
 			if h.source != "" {
-				if source, ok = g.resolveType(h.pos, m.obj.Pos(), "holds", "source", h.source); !ok {
+				if source, ok = g.resolveType(h.pos, m.obj.Pos(), strings.TrimPrefix(h.marker, markerPrefix), "source", h.source); !ok {
 					return nil
 				}
 				if !types.Comparable(source) {
-					g.errorf(h.pos, "%s source=%s is not comparable", holdsMarker, h.source)
+					g.errorf(h.pos, "%s source=%s is not comparable", h.marker, h.source)
 					return nil
 				}
 			}
@@ -122,7 +122,7 @@ func (g *pkgGen) kindOf(m *marked) *kind {
 	return k
 }
 
-// notContribution returns why t isn't its own Contribution, as a field held on is, empty if it is: its methods are
+// notContribution returns why t isn't its own Contribution, as a permit or note field is, empty if it is: its methods are
 // Update(field, prev t) t, Equal(t) bool and Covers(t) bool.
 func (g *pkgGen) notContribution(t types.Type) string {
 	if n, ok := types.Unalias(t).(*types.Named); ok && g.selfContributions[n.Obj()] {
@@ -196,10 +196,11 @@ func (g *pkgGen) writeDerived(w *bytes.Buffer, k *kind) {
 		t := g.typeString(f.Type())
 		name := g.pkg.Name + "." + d + "." + f.Name()
 		ptr := fmt.Sprintf("func(d *%s) *%s { return &d.%s }", d, t, f.Name())
-		if k.holdable(f) {
+		if marker, ok := k.writer(f); ok {
 			source := g.typeString(k.sources[f])
-			fmt.Fprintf(&decl, "\t%s %s[%s, %s, %s]\n", f.Name(), g.stateRef("HoldableField"), source, params, t)
-			fmt.Fprintf(&init, "\t%s: %s[%s, %s](%d, %q, %s),\n", f.Name(), g.stateRef("HoldableFieldAt"), source, params, slot, name, ptr)
+			handle := map[string]string{permitsMarker: "PermitField", notesMarker: "NoteField"}[marker]
+			fmt.Fprintf(&decl, "\t%s %s[%s, %s, %s]\n", f.Name(), g.stateRef(handle), source, params, t)
+			fmt.Fprintf(&init, "\t%s: %s[%s, %s](%d, %q, %s),\n", f.Name(), g.stateRef(handle+"At"), source, params, slot, name, ptr)
 			continue
 		}
 		eq, err := g.compare(f.Type())
@@ -208,10 +209,11 @@ func (g *pkgGen) writeDerived(w *bytes.Buffer, k *kind) {
 			continue
 		}
 		equal := fmt.Sprintf("func(a, b %s) bool { return %s }", t, eq.expr("a", "b"))
-		fmt.Fprintf(&decl, "\t%s %s[%s, %s]\n", f.Name(), g.stateRef("Field"), params, t)
-		fmt.Fprintf(&init, "\t%s: %s[%s, %s](%d, %q, %s, %s),\n", f.Name(), g.stateRef("FieldAt"), key, object, slot, name, ptr, equal)
+		fmt.Fprintf(&decl, "\t%s %s[%s, %s]\n", f.Name(), g.stateRef("DerivedField"), params, t)
+		fmt.Fprintf(&init, "\t%s: %s[%s, %s](%d, %q, %s, %s),\n", f.Name(), g.stateRef("DerivedFieldAt"), key, object, slot, name, ptr, equal)
 	}
-	fmt.Fprintf(w, "// %s are %s's fields, by slot, in declaration order: a state.HoldableField for one\n", k.fieldsVar(), d)
-	fmt.Fprintf(w, "// marked %s, which holds are made on, and a state.Field for any other.\n", holdsMarker)
+	fmt.Fprintf(w, "// %s are %s's fields, by slot, in declaration order: a state.PermitField for one marked\n", k.fieldsVar(), d)
+	fmt.Fprintf(w, "// %s, which an Issuer issues permits on, a state.NoteField for one marked %s, which a\n", permitsMarker, notesMarker)
+	fmt.Fprintf(w, "// Notetaker writes, and a state.DerivedField, which only Derivers write, for any other.\n")
 	fmt.Fprintf(w, "var %s = struct {\n%s}{\n%s}\n\n", k.fieldsVar(), decl.String(), init.String())
 }

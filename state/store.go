@@ -14,8 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package state keeps the objects in a cluster and the fields an operator derives about them, holds among them, in
-// stores: maps from a key to an entry {Object, Derived}. It knows no object kinds.
+// Package state keeps the objects in a cluster and the fields an operator derives about them, permits and notes among
+// them, in stores: maps from a key to an entry {Object, Derived}. It knows no object kinds.
 package state
 
 import (
@@ -30,23 +30,23 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// Entry describes one object: the object itself, and the fields DerivedFields compute about it from other stores, holds
-// among them.
+// Entry describes one object: the object itself, and the fields Derivers compute about it from other stores, permits
+// and notes among them.
 type Entry[O, D any] struct {
 	// Object is what the entry is about: an API object in an object store, a Go type a feed reports in a store from
 	// NewStore, or the zero O for an entry of such a store that exists only by its contributions.
 	Object O
-	// Derived are the fields computed from other stores, written only by DerivedFields, and the holds Reserve makes on
-	// them.
+	// Derived are the fields computed from other stores, written only by Derivers, and the permits an Issuer issues
+	// and the notes a Notetaker writes on them.
 	Derived D
 	// versions are the versions of the Derived fields commits changed, which VersionOf reads.
 	versions fieldVersions
 	// objectVersion is the version the store gave Object when it applied it, from the counter its field versions take
 	// theirs from, so that two reads of an entry hold one object exactly when their objectVersions are equal.
 	objectVersion uint64
-	// unheld are the Derived fields without what's held on them, each held field as its sources' real records alone
+	// unheld are the Derived fields without the permits on them, each permit field as its sources' real records alone
 	// make it, or nil while they're Derived itself: kept beside Derived from the commit that sets the two apart, a hold
-	// or a real record a hold counts in place of, until the one that brings them together, so that a read WithoutHolds
+	// or a real record a hold counts in place of, until the one that brings them together, so that a read WithoutPermits
 	// takes no lock, and a change of an entry carries both, which a Source compares. Shared and never changed, as
 	// Derived is.
 	unheld *D
@@ -59,19 +59,19 @@ func (e Entry[O, D]) Equal(o Entry[O, D]) bool {
 	return e.objectVersion == o.objectVersion && e.versions.same(o.versions) && e.unheld == o.unheld
 }
 
-// withoutHolds returns e with its Derived fields without what's held on them.
-func (e Entry[O, D]) withoutHolds() Entry[O, D] {
+// withoutPermits returns e with its Derived fields without what's held on them.
+func (e Entry[O, D]) withoutPermits() Entry[O, D] {
 	if e.unheld != nil {
 		e.Derived = *e.unheld
 	}
 	return e
 }
 
-// entrySubset returns the Subset of store's entries that is the whole entry, a DerivedFieldOf's of a Reader, for one
+// entrySubset returns the Subset of store's entries that is the whole entry, an DeriverOf's of a Reader, for one
 // whose key or contribution reads the entry's Derived fields, such as a pod's eviction cost onto its Node, which reads
-// the pod's own Derived.Cost. A DerivedField of it recomputes on every change and touch without comparing subsets: an
+// the pod's own Derived.Cost. A Deriver of it recomputes on every change and touch without comparing subsets: an
 // entry moves on nearly every change, so keeping what to compare with costs more than the recomputes it saves. A
-// DerivedField that reads less takes a narrower Subset, as one that reads only the object takes ObjectSubset.
+// Deriver that reads less takes a narrower Subset, as one that reads only the object takes ObjectSubset.
 func entrySubset[K comparable, O, D any](store Reader[K, O, D]) *Subset[K, O, D, Entry[O, D]] {
 	t := SubsetOf(store, func(_ K, e Entry[O, D]) Entry[O, D] { return e })
 	t.entry = true
@@ -83,7 +83,7 @@ type entryChange[K comparable, O, D any] struct {
 	Key             K
 	Old, New        Entry[O, D]
 	Existed, Exists bool
-	// touched is whether a sweep's touch made the change, which changes nothing, so that a DerivedField compares the
+	// touched is whether a sweep's touch made the change, which changes nothing, so that a Deriver compares the
 	// entry with the one its record was computed from rather than skip it from the change alone.
 	touched bool
 }
@@ -117,23 +117,23 @@ type core[K comparable, O, D any] struct {
 	// it once notified and puts it back, so that a commit's changes reuse a slice an earlier commit notified from.
 	pendingBuf  *[]entryChange[K, O, D]
 	pendingBufs sync.Pool // of *[]entryChange[K, O, D]
-	// writing is one more than the index in pending of the change of the write whose terms the selector DerivedFields
+	// writing is one more than the index in pending of the change of the write whose terms the selector Derivers
 	// re-resolve (touchedLocked), or 0: what they contribute to the written key in the same commit merges into it.
 	writing int
 	// objects follows an object store's source, the overlay's Source of its kind; it's nil in a store from NewStore.
 	objects feed
-	// sources are the DerivedFields into the store, by DerivedField; it's synced once they are.
+	// sources are the Derivers into the store, by Deriver; it's synced once they are.
 	sources map[any]func() bool
-	// stops are what Close stops, by owner: each DerivedField into the store and the expiry timer.
+	// stops are what Close stops, by owner: each Deriver into the store and the expiry timer.
 	stops map[any]func()
-	// gones are told of each key whose object goes, by owner: each DerivedField into the store, which ends the holds
+	// gones are told of each key whose object goes, by owner: each Deriver into the store, which ends the holds
 	// there.
 	gones map[any]func(K)
 	// closed is whether Close ran.
 	closed bool
 	// indexes are the store's Indexes, kept under mu.
 	indexes []indexer[K, O, D]
-	// listeners are the DerivedFields keyed by selectors onto the store, told under mu of the terms each write touches.
+	// listeners are the Derivers keyed by selectors onto the store, told under mu of the terms each write touches.
 	listeners []termListener[K]
 	// watched counts the terms the listeners register on, by each term's Index, under mu: a write builds the terms of
 	// only the indexes some selector registers on, so that one that moves an entry under an index no selector reads, such
@@ -148,7 +148,7 @@ type core[K comparable, O, D any] struct {
 	// clock is what holds expire on, through expiry.
 	clock  clock.WithDelayedExecution
 	expiry expiry[K]
-	// fields are the Derived fields the DerivedFields into the store write, each once, under mu.
+	// fields are the Derived fields the Derivers into the store write, each once, under mu.
 	fields []*registeredField[D]
 	// version is the store's newest version, under mu: each object the store applies, and each field a commit changes,
 	// takes the next.
@@ -156,14 +156,14 @@ type core[K comparable, O, D any] struct {
 	// indexStates are the state of each index built into the store, by its Index or LabelIndex, written only as the
 	// store is built, so read without mu.
 	indexStates map[any]any
-	// derived are the state of each DerivedField built into the store, its *builtField, by the DerivedField, under mu.
+	// derived are the state of each Deriver built into the store, its *builtField, by the Deriver, under mu.
 	derived map[any]any
 	// writers are the *builtFields writing each Derived field, by its slot, in the order they were built, under mu.
 	writers map[int][]any
-	// holds are the slots of the fields a Holds holds on, under mu.
-	holds map[int]bool
+	// written are the slots of the fields an Issuer or a Notetaker writes, each once, under mu.
+	written map[int]bool
 	// gate is the Gate the store joined as it was built, or nil, and inherited the gate of the first store a
-	// DerivedField into it is from that joined one, which it joins without WithGate. Both are written only as the store
+	// Deriver into it is from that joined one, which it joins without WithGate. Both are written only as the store
 	// is built.
 	gate, inherited *Gate
 }
@@ -172,28 +172,28 @@ type core[K comparable, O, D any] struct {
 // Readers, so that a store's entries are written only by the writers its model names; read-only code takes a Reader.
 type Reader[K comparable, O, D any] struct{ s *core[K, O, D] }
 
-// Store is a store and its writes: Feed, of a store from NewStore, and the Holds of a HoldableField of its entries,
-// which take a *Store.
+// Store is a store and its writes: Feed, of a store from NewStore; its Issuers and Notetakers, attached as it's
+// built (WithIssuer, WithNotetaker), write the permits and notes of its entries.
 type Store[K comparable, O, D any] struct{ Reader[K, O, D] }
 
 func newCore[K comparable, O, D any](clk clock.WithDelayedExecution) *core[K, O, D] {
 	c := &core[K, O, D]{refs: map[K]int{}, sources: map[any]func() bool{}, stops: map[any]func(){}, gones: map[any]func(K){},
 		clock: clk, equal: func(a, b O) bool { return reflect.DeepEqual(a, b) }, indexStates: map[any]any{}, derived: map[any]any{},
-		writers: map[int][]any{}, holds: map[int]bool{}}
+		writers: map[int][]any{}, written: map[int]bool{}}
 	c.stops[&c.expiry] = c.stopExpiry
 	return c
 }
 
 // NewStore returns a store of Go types a feed reports, such as a PVC's resolved driver, or of keys alone, such as the
 // singleton Cluster{} or a zone's unhealthy Node counts: an entry exists while a feed reports its object (Feed) or
-// something contributes to it, a DerivedField or a hold. An entry that exists only by its contributions holds the zero
-// O, so its reader reads its key. Its holds expire on the clock WithClock gives, or on the real clock;
-// Feed compares objects by WithEqual's func, or by reflect.DeepEqual. WithIndex and WithDerived build indexes and
-// DerivedFields into it as it's built, and WithGate makes it join a Gate, as a DerivedField from a store that joined one
+// something contributes to it, a Deriver, a permit or a note. An entry that exists only by its contributions holds the
+// zero O, so its reader reads its key. Its permits and notes expire on the clock WithClock gives, or on the real clock;
+// Feed compares objects by WithEqual's func, or by reflect.DeepEqual. WithIndex and WithDeriver build indexes and
+// Derivers into it as it's built, WithIssuer and WithNotetaker attach its writers after them, and WithGate makes it join a Gate, as a Deriver from a store that joined one
 // does, named WithName. It takes no other option, and panics naming one that doesn't configure it, such
 // as another store's. An O that's a client.Object panics: an API object's store is an object store, and a NewStore
-// object never reaches a client write. Building in an index or a DerivedField panics as WithIndex, LabelIndexOn and
-// DerivedFieldOf say: one built into the store twice.
+// object never reaches a client write. Building in an index or a Deriver panics as WithIndex, LabelIndexOn and
+// DeriverOf say: one built into the store twice.
 func NewStore[K comparable, O, D any](opts ...StoreOption) *Store[K, O, D] {
 	if t := reflect.TypeFor[O](); t.Implements(reflect.TypeFor[client.Object]()) {
 		panic(fmt.Sprintf("NewStore of %s, a client.Object: an API object's store is an object store", t))
@@ -234,28 +234,30 @@ func NewStore[K comparable, O, D any](opts ...StoreOption) *Store[K, O, D] {
 // Get returns key's entry, and whether it exists. An entry that doesn't exist can hold Derived contributions waiting
 // for its object, which Get returns. The object is the store's own, which every reader shares: a caller never changes
 // it, and changes a DeepCopy instead, such as one it writes through the client. Derived is shared too, and never
-// changes. With WithoutHolds, its fields leave out what's held.
+// changes. With WithoutPermits, its fields leave out the permits on them, and keep the notes.
 func (r Reader[K, O, D]) Get(key K, opts ...ReadOption) (Entry[O, D], bool) {
-	if withoutHoldsIn(opts) {
+	if withoutPermitsIn(opts) {
 		return r.unheld(key)
 	}
 	return r.get(key)
 }
 
-// ReadOption is an option of a read: a Reader's Get or List, or an Index's List. WithoutHolds is the one there is.
+// ReadOption is an option of a read: a Reader's Get or List, or an Index's List. WithoutPermits is the one there is.
 type ReadOption struct {
-	withoutHolds bool
+	withoutPermits bool
 }
 
-// WithoutHolds is the option of a read, a Reader's Get or List or an Index's List, that returns each entry's Derived
-// fields without what's held on them: each as its sources' real records alone make it, as though no hold were. Each
-// entry keeps them beside its Derived fields, so such a read takes no lock, and is of the same moment as the entry.
-func WithoutHolds() ReadOption { return ReadOption{withoutHolds: true} }
+// WithoutPermits is the option of a read, a Reader's Get or List or an Index's List, that returns each entry's Derived
+// fields without the permits on them: each permit field as its sources' real records alone make it, as though no
+// permit were, and each note field as its notes make it, since nothing real covers a note. Each entry keeps them beside
+// its Derived fields while a permit sets them apart, so such a read takes no lock, and is of the same moment as the
+// entry.
+func WithoutPermits() ReadOption { return ReadOption{withoutPermits: true} }
 
-// withoutHoldsIn returns whether opts has WithoutHolds.
-func withoutHoldsIn(opts []ReadOption) bool {
+// withoutPermitsIn returns whether opts has WithoutPermits.
+func withoutPermitsIn(opts []ReadOption) bool {
 	for _, o := range opts {
-		if o.withoutHolds {
+		if o.withoutPermits {
 			return true
 		}
 	}
@@ -265,7 +267,7 @@ func withoutHoldsIn(opts []ReadOption) bool {
 // unheld returns key's entry with its Derived fields without the holds on them.
 func (r Reader[K, O, D]) unheld(key K) (Entry[O, D], bool) {
 	e, ok := r.get(key)
-	return e.withoutHolds(), ok
+	return e.withoutPermits(), ok
 }
 
 // get returns key's entry as Get does, without copying it.
@@ -278,15 +280,15 @@ func (r Reader[K, O, D]) get(key K) (Entry[O, D], bool) {
 }
 
 // List returns every entry that exists. Each entry is from one moment, but different entries may be from different
-// moments. Each object is the store's own, as Get's is, and its fields leave out what's held WithoutHolds. Listing the
+// moments. Each object is the store's own, as Get's is, and its fields leave out the permits WithoutPermits. Listing the
 // entries that return a value, such as the pods bound to a Node, is an Index's List.
 func (r Reader[K, O, D]) List(opts ...ReadOption) iter.Seq2[K, Entry[O, D]] {
-	if !withoutHoldsIn(opts) {
+	if !withoutPermitsIn(opts) {
 		return r.list()
 	}
 	return func(yield func(K, Entry[O, D]) bool) {
 		for k, e := range r.list() {
-			if !yield(k, e.withoutHolds()) {
+			if !yield(k, e.withoutPermits()) {
 				return
 			}
 		}
@@ -322,13 +324,13 @@ func (r Reader[K, O, D]) subscribe(fn func(entryChange[K, O, D])) func() {
 }
 
 // Synced returns whether the store holds what its sources held when it started: an object store has applied every key
-// its source held once it synced, and every DerivedField into the store has applied its source's entries.
+// its source held once it synced, and every Deriver into the store has applied its source's entries.
 func (r Reader[K, O, D]) Synced() bool {
 	s := r.s
 	if s.objects != nil && !s.objects.synced() {
 		return false
 	}
-	// A DerivedField can add a source while a caller polls; read the sources under the lock, and call them after it,
+	// A Deriver can add a source while a caller polls; read the sources under the lock, and call them after it,
 	// since each reads another store.
 	s.mu.Lock()
 	sources := make([]func() bool, 0, len(s.sources))
@@ -344,8 +346,8 @@ func (r Reader[K, O, D]) Synced() bool {
 	return true
 }
 
-// touch stores key's entry again in a new slot and notifies its subscribers, so that the DerivedFields from the store
-// recompute key's contribution: a store's sweep does, so that it reports synced only once the DerivedFields from it ran
+// touch stores key's entry again in a new slot and notifies its subscribers, so that the Derivers from the store
+// recompute key's contribution: a store's sweep does, so that it reports synced only once the Derivers from it ran
 // for every object it held.
 func (c *core[K, O, D]) touch(key K) {
 	c.mu.Lock()
@@ -361,9 +363,9 @@ func (c *core[K, O, D]) touch(key K) {
 }
 
 // Close stops everything that keeps the store current or holds a timer on it, and everything that follows it: an
-// object store stops following its source, each DerivedField into it stops following its source, after which the holds
-// against it don't expire, and its expiry timer stops, after which no hold expires. It drops every subscriber, so each
-// DerivedField from it and each Source a controller follows sees no change from it again, and a later subscriber is
+// object store stops following its source, each Deriver into it stops following its source, after which the permits
+// and notes against it don't expire, and its expiry timer stops, after which none expires. It drops every subscriber, so each
+// Deriver from it and each Source a controller follows sees no change from it again, and a later subscriber is
 // never added. The entries stay as they were. It's idempotent.
 func (s *Store[K, O, D]) Close() {
 	c := s.s
@@ -444,11 +446,20 @@ const (
 // store from NewStore exists while it's fed or has a contribution. The fields without holds are kept apart from
 // Derived only while some field differs between them.
 func (c *core[K, O, D]) derivedLocked(f *registeredField[D], key K, update func(*D), refs int, w write) {
+	if f.notes && w == writeHeld {
+		// A note moves both alike: WithoutPermits keeps it.
+		w = writeBoth
+	}
 	cur, _ := c.load(key)
 	next := *cur
 	switch w {
 	case writeUnheld:
-		before := cur.entry.withoutHolds().Derived
+		if f.notes {
+			// A note field's fields without permits are its Derived fields: a real record a note counts in place of
+			// moves neither.
+			return
+		}
+		before := cur.entry.withoutPermits().Derived
 		unheld := before
 		update(&unheld)
 		if !f.changed(&before, &unheld) {
@@ -483,10 +494,10 @@ func (c *core[K, O, D]) derivedLocked(f *registeredField[D], key K, update func(
 }
 
 // apartLocked returns unheld, the fields without holds of an entry whose Derived fields are derived, or nil once every
-// field the store's DerivedFields write is the same in both, by its FieldAt's equal.
+// field the store's Derivers write is the same in both, by its FieldAt's equal.
 func (c *core[K, O, D]) apartLocked(derived, unheld *D) *D {
 	for _, f := range c.fields {
-		if f.changed(derived, unheld) {
+		if f.permits && f.changed(derived, unheld) {
 			return unheld
 		}
 	}
@@ -529,7 +540,7 @@ func (c *core[K, O, D]) storeLocked(key K, cur, next *slot[O, D]) {
 		touched = c.touched[base:len(c.touched):len(c.touched)]
 		defer func() { clear(c.touched[base:]); c.touched = c.touched[:base] }()
 	}
-	// The selector DerivedFields re-resolve the sources on the terms the write touched once it's stored, in the same
+	// The selector Derivers re-resolve the sources on the terms the write touched once it's stored, in the same
 	// commit, so that what they contribute to key lands on the slot stored, and is notified after the write: a write
 	// that stores no entry touches nothing.
 	if next.exists || c.refs[key] != 0 || len(next.gone) != 0 || next.entry.unheld != nil {
@@ -556,7 +567,7 @@ func (c *core[K, O, D]) storeLocked(key K, cur, next *slot[O, D]) {
 
 // appendPendingLocked adds change to what the unlock notifies, and returns its index there. It's merged into the change
 // of the write being re-resolved (writing), or else into the change before it, when that's of the same key, which it
-// left existing, and change keeps it existing: one write and what the selector DerivedFields contribute to it in the
+// left existing, and change keeps it existing: one write and what the selector Derivers contribute to it in the
 // same commit (touchedLocked) notify as one change, though the commit moves contributions off other keys between the
 // two, so that a subscriber never sees the entry without them. A change that deletes the entry, or one after it, isn't
 // merged, so that every deletion is notified.
@@ -608,7 +619,7 @@ func (c *core[K, O, D]) keepPending(changed []entryChange[K, O, D], buf *[]entry
 	c.pendingBufs.Put(buf)
 }
 
-// touchedLocked tells each selector DerivedField onto the store of the terms a write of key touched.
+// touchedLocked tells each selector Deriver onto the store of the terms a write of key touched.
 func (c *core[K, O, D]) touchedLocked(key K, touched []term) {
 	if len(touched) == 0 {
 		return

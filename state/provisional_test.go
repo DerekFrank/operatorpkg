@@ -69,16 +69,19 @@ func fitsHold(_ string, e Entry[string, poolFields]) bool {
 	return e.Derived.CPU <= holdLimit
 }
 
-// newHolds returns a store of NodeClaims, and a DerivedField of their launch usage onto a store of NodePools on clk, keyed by
+// newHolds returns a store of NodeClaims, and a Deriver of their launch usage onto a store of NodePools on clk, keyed by
 // their NodePool label, which counts each expired hold in expired.
 func newHolds(clk *clocktesting.FakeClock, expired *atomic.Int32) (*nodeClaimStore, *pools, *builtField[types.NamespacedName, string, string, poolFields, launchUsage]) {
 	nodeClaims := newNodeClaims()
-	d := DerivedFieldOf[string, string](nodeClaims.Reader, poolOf, launchUsageOf, usageField, OnExpire(func() { expired.Add(1) }))
-	s := NewStore[string, string, poolFields](WithClock(clk), WithDerived(d))
-	return nodeClaims, s, d.in(s)
+	d := DeriverOf[string, string](nodeClaims.Reader, poolOf, launchUsageOf, usageField)
+	s := NewStore[string, string, poolFields](WithClock(clk), WithDeriver(d))
+	// The field's state takes the expiry count an Issuer's OnExpire would give it.
+	built := d.in(s)
+	built.onExpire = func() { expired.Add(1) }
+	return nodeClaims, s, built
 }
 
-var _ = ginkgo.Describe("Hold", func() {
+var _ = ginkgo.Describe("Permit", func() {
 	var clk *clocktesting.FakeClock
 	var expired atomic.Int32
 	var nodeClaims *nodeClaimStore
@@ -89,8 +92,8 @@ var _ = ginkgo.Describe("Hold", func() {
 		expired.Store(0)
 		nodeClaims, s, d = newHolds(clk, &expired)
 	})
-	reserve := func(source string, n int64, replacing ...types.NamespacedName) (*Hold, bool) {
-		hold, _, ok := d.Reserve(key(source), []string{"x"}, cpu(n), time.Minute, replacing, fitsHold)
+	reserve := func(source string, n int64, replacing ...types.NamespacedName) (*Permit, bool) {
+		hold, _, ok := d.Issue(key(source), []string{"x"}, cpu(n), time.Minute, replacing, fitsHold)
 		return hold, ok
 	}
 
@@ -98,70 +101,70 @@ var _ = ginkgo.Describe("Hold", func() {
 		statetest.ExpectContribution(ginkgo.GinkgoT(), poolUsage{CPU: 3, Count: 1},
 			launchUsage{usage: usage{CPU: 2, Count: 1}, launched: true}, launchUsage{usage: usage{Count: 1}})
 	})
-	ginkgo.It("should admit up to the limit, counting what's held, and say which key refused", func() {
+	ginkgo.It("should admit up to the limit, counting what's permitted, and say which key refused", func() {
 		put(nodeClaims, nodeClaim("a", "x", 1, "16"))
 		for i := range 6 {
 			_, ok := reserve(fmt.Sprint("h", i), 4)
 			Expect(ok).To(BeTrue(), "hold %d of 4 against 24 free", i)
 		}
-		hold, refused, ok := d.Reserve(key("h6"), []string{"x"}, cpu(4), time.Minute, nil, fitsHold)
+		hold, refused, ok := d.Issue(key("h6"), []string{"x"}, cpu(4), time.Minute, nil, fitsHold)
 		Expect(ok).To(BeFalse(), "held at the limit")
 		Expect(hold).To(BeNil())
 		Expect(refused).To(Equal("x"))
 		Expect(fields(s, "x")).To(cpuAndCount(40, 7))
 	})
-	ginkgo.It("should hold nothing for a Reserve or Set of no keys, leaving the source's real contribution counted", func() {
+	ginkgo.It("should permit nothing for an Issue or Jot of no keys, leaving the source's real contribution counted", func() {
 		put(nodeClaims, nodeClaim("a", "x", 1, "0"))
 		Expect(fields(s, "x")).To(cpuAndCount(0, 1))
-		hold, _, ok := d.Reserve(key("a"), nil, cpu(4), 0, nil, fitsHold)
+		hold, _, ok := d.Issue(key("a"), nil, cpu(4), 0, nil, fitsHold)
 		Expect(ok).To(BeTrue())
-		Expect(*hold).To(Equal(Hold{}), "held on no key")
+		Expect(*hold).To(Equal(Permit{}), "held on no key")
 		Expect(fields(s, "x")).To(cpuAndCount(0, 1), "took the real contribution out")
-		_, ok = d.Set(key("a"), nil, launchUsage{usage: usage{CPU: 4, Count: 1}}, 0, fitsHold)
+		_, ok = d.Jot(key("a"), nil, launchUsage{usage: usage{CPU: 4, Count: 1}}, 0, fitsHold)
 		Expect(ok).To(BeTrue())
 		Expect(fields(s, "x")).To(cpuAndCount(0, 1), "took the real contribution out")
 		// A Reserve of no keys ends a hold the source had.
 		_, ok = reserve("a", 4)
 		Expect(ok).To(BeTrue())
 		Expect(fields(s, "x")).To(cpuAndCount(4, 1))
-		_, _, ok = d.Reserve(key("a"), nil, cpu(4), 0, nil, fitsHold)
+		_, _, ok = d.Issue(key("a"), nil, cpu(4), 0, nil, fitsHold)
 		Expect(ok).To(BeTrue())
 		Expect(fields(s, "x")).To(cpuAndCount(0, 1))
 	})
-	ginkgo.It("should end what Set holds once its absent source appears, though an equal Reserve held it first", func() {
+	ginkgo.It("should end what Jot notes once its absent source appears, though an equal Issue permitted it first", func() {
 		_, ok := reserve("h", 4)
 		Expect(ok).To(BeTrue())
-		_, ok = d.Set(key("h"), []string{"x"}, launchUsage{usage: usage{CPU: 4, Count: 1}}, time.Minute, fitsHold)
+		_, ok = d.Jot(key("h"), []string{"x"}, launchUsage{usage: usage{CPU: 4, Count: 1}}, time.Minute, fitsHold)
 		Expect(ok).To(BeTrue())
 		put(nodeClaims, nodeClaim("h", "x", 1, "0"))
 		Expect(fields(s, "x")).To(cpuAndCount(0, 1), "what Set held passed to the object that appeared")
 	})
-	ginkgo.It("should bind a Reserve to the object that appears for its absent source, though an equal Set held it first", func() {
-		_, ok := d.Set(key("h"), []string{"x"}, launchUsage{usage: usage{CPU: 4, Count: 1}}, time.Minute, fitsHold)
+	ginkgo.It("should bind an Issue to the object that appears for its absent source, though an equal Jot permitted it first", func() {
+		_, ok := d.Jot(key("h"), []string{"x"}, launchUsage{usage: usage{CPU: 4, Count: 1}}, time.Minute, fitsHold)
 		Expect(ok).To(BeTrue())
 		_, ok = reserve("h", 4)
 		Expect(ok).To(BeTrue())
 		put(nodeClaims, nodeClaim("h", "x", 1, "0"))
 		Expect(fields(s, "x")).To(cpuAndCount(4, 1), "the Reserve ended when its object appeared, uncovered")
 	})
-	ginkgo.It("should hold all of a set of keys or none", func() {
+	ginkgo.It("should permit all of a set of keys or none", func() {
 		nodeClaims = newNodeClaims()
-		df := DerivedFieldOf[string, string](nodeClaims.Reader, poolsOf, launchUsageOf, usageField)
-		s = NewStore[string, string, poolFields](WithClock(clk), WithDerived(df))
+		df := DeriverOf[string, string](nodeClaims.Reader, poolsOf, launchUsageOf, usageField)
+		s = NewStore[string, string, poolFields](WithClock(clk), WithDeriver(df))
 		d = df.in(s)
 		put(nodeClaims, pooledNodeClaim("a", "y", 1, "38"))
-		_, refused, ok := d.Reserve(key("h"), []string{"x", "y"}, cpu(4), time.Minute, nil, fitsHold)
+		_, refused, ok := d.Issue(key("h"), []string{"x", "y"}, cpu(4), time.Minute, nil, fitsHold)
 		Expect(ok).To(BeFalse())
 		Expect(refused).To(Equal("y"))
 		Expect(fields(s, "x")).To(cpuAndCount(0, 0), "held at x though y refused")
 		Expect(fields(s, "y")).To(cpuAndCount(38, 1))
 
-		_, _, ok = d.Reserve(key("h"), []string{"x", "y", "x"}, cpu(2), time.Minute, nil, fitsHold)
+		_, _, ok = d.Issue(key("h"), []string{"x", "y", "x"}, cpu(2), time.Minute, nil, fitsHold)
 		Expect(ok).To(BeTrue())
 		Expect(fields(s, "x")).To(cpuAndCount(2, 1))
 		Expect(fields(s, "y")).To(cpuAndCount(40, 2))
 		for k, want := range map[string]poolUsage{"x": {}, "y": {CPU: 38, Count: 1}} {
-			e, _ := s.Get(k, WithoutHolds())
+			e, _ := s.Get(k, WithoutPermits())
 			Expect(e.Derived.poolUsage).To(Equal(want), "%s without the hold on a set of keys", k)
 		}
 		// The NodeClaim launches counted at y alone: the field moves off x and onto y's real contribution at once.
@@ -169,11 +172,11 @@ var _ = ginkgo.Describe("Hold", func() {
 		Expect(fields(s, "x")).To(cpuAndCount(0, 0))
 		Expect(fields(s, "y")).To(cpuAndCount(39, 2))
 	})
-	ginkgo.It("should read the fields without what's held WithoutHolds, each held source by its real record", func() {
+	ginkgo.It("should read the fields without what's permitted WithoutPermits, each permitted source by its real record", func() {
 		unheld := func(key string) poolUsage {
-			e, _ := s.Get(key, WithoutHolds())
+			e, _ := s.Get(key, WithoutPermits())
 			listed := map[string]poolUsage{}
-			for k, e := range s.List(WithoutHolds()) {
+			for k, e := range s.List(WithoutPermits()) {
 				listed[k] = e.Derived.poolUsage
 			}
 			Expect(listed[key]).To(Equal(e.Derived.poolUsage), "List and Get disagree")
@@ -193,7 +196,7 @@ var _ = ginkgo.Describe("Hold", func() {
 		Expect(fields(s, "x")).To(cpuAndCount(5, 2))
 		Expect(unheld("x")).To(Equal(poolUsage{CPU: 5, Count: 2}), "once covered, nothing's held")
 	})
-	ginkgo.It("should wake a Source narrowed to a held field when its held or its unheld value changes, and only then", func() {
+	ginkgo.It("should wake a Source narrowed to a permitted field when its permitted or its unpermitted value changes, and only then", func() {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		put(nodeClaims, nodeClaim("a", "x", 1, "3"))
@@ -207,7 +210,7 @@ var _ = ginkgo.Describe("Hold", func() {
 		Expect(drain(usageQueue)).To(Equal([]string{"x"}), "want every key held at Start")
 		Expect(drain(claimsQueue)).To(Equal([]string{"x"}), "want every key held at Start")
 		unheld := func() poolUsage {
-			e, _ := s.Get("x", WithoutHolds())
+			e, _ := s.Get("x", WithoutPermits())
 			return e.Derived.poolUsage
 		}
 
@@ -230,7 +233,7 @@ var _ = ginkgo.Describe("Hold", func() {
 		Expect(drain(usageQueue)).To(Equal([]string{"x"}), "want a wake for the covering record, which the unheld value counts")
 		Expect(drain(claimsQueue)).To(BeEmpty(), "want nothing for a Source narrowed to a field none of this moved")
 	})
-	ginkgo.It("should move the field from the hold to the real record that covers it in one commit", func() {
+	ginkgo.It("should move the field from the permit to the real record that covers it in one commit", func() {
 		var mu sync.Mutex
 		var seen []poolUsage
 		s.subscribe(func(c entryChange[string, string, poolFields]) {
@@ -254,7 +257,7 @@ var _ = ginkgo.Describe("Hold", func() {
 		defer mu.Unlock()
 		Expect(seen).To(Equal([]poolUsage{{CPU: 4, Count: 1}, {CPU: 2, Count: 1}}), "the field counted the NodeClaim twice or not at all")
 	})
-	ginkgo.It("should count the real record once a covered hold ends, and stop counting it when it goes", func() {
+	ginkgo.It("should count the real record once a covered permit ends, and stop counting it when it goes", func() {
 		_, ok := reserve("a", 4)
 		Expect(ok).To(BeTrue())
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
@@ -265,7 +268,7 @@ var _ = ginkgo.Describe("Hold", func() {
 		clk.Step(time.Hour)
 		Expect(expired.Load()).To(BeZero(), "a covered hold expired")
 	})
-	ginkgo.It("should hold for the first object that appears for a source that doesn't exist yet, and end once it goes", func() {
+	ginkgo.It("should permit for the first object that appears for a source that doesn't exist yet, and end once it goes", func() {
 		_, ok := reserve("a", 4)
 		Expect(ok).To(BeTrue())
 		put(nodeClaims, nodeClaim("a", "x", 1, "0"))
@@ -282,7 +285,7 @@ var _ = ginkgo.Describe("Hold", func() {
 		put(nodeClaims, replaced)
 		Expect(fields(s, "x")).To(cpuAndCount(0, 1), "the hold outlived the object it bound to, replaced by another UID")
 	})
-	ginkgo.It("should end a hold for a source that exists once another UID replaces it, or it goes", func() {
+	ginkgo.It("should end a permit for a source that exists once another UID replaces it, or it goes", func() {
 		put(nodeClaims, nodeClaim("a", "x", 1, "0"))
 		_, ok := reserve("a", 4)
 		Expect(ok).To(BeTrue())
@@ -300,7 +303,7 @@ var _ = ginkgo.Describe("Hold", func() {
 		Expect(fields(s, "x")).To(cpuAndCount(0, 1), "the hold outlived its object")
 		Expect(clk.HasWaiters()).To(BeFalse(), "kept a timer once the holds ended")
 	})
-	ginkgo.It("should end a hold on a target entry once its object goes, and the hold once it holds no key", func() {
+	ginkgo.It("should end a permit on a target entry once its object goes, and the permit once it permits no key", func() {
 		s.Feed("x", "pool-x")
 		_, ok := reserve("a", 4)
 		Expect(ok).To(BeTrue())
@@ -309,33 +312,33 @@ var _ = ginkgo.Describe("Hold", func() {
 		Expect(clk.HasWaiters()).To(BeFalse(), "kept a timer once the hold ended")
 
 		nodeClaims = newNodeClaims()
-		df := DerivedFieldOf[string, string](nodeClaims.Reader, poolsOf, launchUsageOf, usageField)
-		s = NewStore[string, string, poolFields](WithClock(clk), WithDerived(df))
+		df := DeriverOf[string, string](nodeClaims.Reader, poolsOf, launchUsageOf, usageField)
+		s = NewStore[string, string, poolFields](WithClock(clk), WithDeriver(df))
 		d = df.in(s)
 		s.Feed("x", "pool-x")
 		s.Feed("y", "pool-y")
-		hold, _, ok := d.Reserve(key("h"), []string{"x", "y"}, cpu(4), time.Minute, nil, fitsHold)
+		hold, _, ok := d.Issue(key("h"), []string{"x", "y"}, cpu(4), time.Minute, nil, fitsHold)
 		Expect(ok).To(BeTrue())
 		s.Feed("x", "")
 		Expect(fields(s, "x")).To(cpuAndCount(0, 0), "held on a target that went")
 		Expect(fields(s, "y")).To(cpuAndCount(4, 1), "ended the hold on a target that stayed")
-		hold.Release()
+		hold.Surrender()
 		Expect(fields(s, "y")).To(cpuAndCount(0, 0))
 	})
-	ginkgo.It("should release once, back to the real record", func() {
+	ginkgo.It("should surrender once, back to the real record", func() {
 		put(nodeClaims, nodeClaim("a", "x", 1, "0"))
 		hold, ok := reserve("a", 4)
 		Expect(ok).To(BeTrue())
 		Expect(fields(s, "x")).To(cpuAndCount(4, 1))
-		hold.Release()
+		hold.Surrender()
 		Expect(fields(s, "x")).To(cpuAndCount(0, 1), "after Release")
-		hold.Release()
+		hold.Surrender()
 		Expect(fields(s, "x")).To(cpuAndCount(0, 1), "after a second Release")
-		(&Hold{}).Release()
-		(*Hold)(nil).Release()
+		(&Permit{}).Surrender()
+		(*Permit)(nil).Surrender()
 		Expect(clk.HasWaiters()).To(BeFalse(), "kept a timer once no hold can expire")
 	})
-	ginkgo.It("should release a source's hold by the source, whichever Reserve made it, back to the real record", func() {
+	ginkgo.It("should surrender a source's permit by the source, whichever Issue made it, back to the real record", func() {
 		put(nodeClaims, nodeClaim("a", "x", 1, "0"))
 		first, ok := reserve("a", 4)
 		Expect(ok).To(BeTrue())
@@ -344,42 +347,42 @@ var _ = ginkgo.Describe("Hold", func() {
 		_, ok = reserve("b", 2)
 		Expect(ok).To(BeTrue())
 		Expect(fields(s, "x")).To(cpuAndCount(8, 2))
-		d.Release(key("a"))
+		d.Discard(key("a"))
 		Expect(fields(s, "x")).To(cpuAndCount(2, 2), "released the hold that replaced the first, and kept another source's")
-		d.Release(key("a"))
-		d.Release(key("never-held"))
-		first.Release()
+		d.Discard(key("a"))
+		d.Discard(key("never-held"))
+		first.Surrender()
 		Expect(fields(s, "x")).To(cpuAndCount(2, 2), "a Release of a source that holds nothing moved the field")
-		d.Release(key("b"))
+		d.Discard(key("b"))
 		Expect(fields(s, "x")).To(cpuAndCount(0, 1))
 		Expect(clk.HasWaiters()).To(BeFalse(), "kept a timer once no hold can expire")
 	})
-	ginkgo.Context("Set", func() {
+	ginkgo.Context("Jot", func() {
 		held := func(n int64) launchUsage { return launchUsage{usage: usage{CPU: n, Count: 1}} }
 		ginkgo.It("should set all of a set of keys or none", func() {
 			nodeClaims = newNodeClaims()
-			df := DerivedFieldOf[string, string](nodeClaims.Reader, poolsOf, launchUsageOf, usageField)
-			s = NewStore[string, string, poolFields](WithClock(clk), WithDerived(df))
+			df := DeriverOf[string, string](nodeClaims.Reader, poolsOf, launchUsageOf, usageField)
+			s = NewStore[string, string, poolFields](WithClock(clk), WithDeriver(df))
 			d = df.in(s)
 			put(nodeClaims, pooledNodeClaim("a", "y", 1, "38"))
-			refused, ok := d.Set(key("h"), []string{"x", "y"}, held(4), time.Minute, fitsHold)
+			refused, ok := d.Jot(key("h"), []string{"x", "y"}, held(4), time.Minute, fitsHold)
 			Expect(ok).To(BeFalse())
 			Expect(refused).To(Equal("y"))
 			Expect(fields(s, "x")).To(cpuAndCount(0, 0), "set x though y refused")
 			Expect(fields(s, "y")).To(cpuAndCount(38, 1))
 
-			_, ok = d.Set(key("h"), []string{"x", "y"}, held(2), time.Minute, fitsHold)
+			_, ok = d.Jot(key("h"), []string{"x", "y"}, held(2), time.Minute, fitsHold)
 			Expect(ok).To(BeTrue())
 			Expect(fields(s, "x")).To(cpuAndCount(2, 1))
 			Expect(fields(s, "y")).To(cpuAndCount(40, 2))
 		})
-		ginkgo.It("should end with the source object it was Set for, never passing to one that appears or replaces it", func() {
-			_, ok := d.Set(key("a"), []string{"x"}, held(5), 0, fitsHold)
+		ginkgo.It("should end with the source object it was Jot for, never passing to one that appears or replaces it", func() {
+			_, ok := d.Jot(key("a"), []string{"x"}, held(5), 0, fitsHold)
 			Expect(ok).To(BeTrue())
 			put(nodeClaims, nodeClaim("a", "x", 1, "0"))
 			Expect(fields(s, "x")).To(cpuAndCount(0, 1), "what was Set for a source that didn't exist passed to the object that appeared")
 
-			_, ok = d.Set(key("a"), []string{"x"}, held(5), 0, fitsHold)
+			_, ok = d.Jot(key("a"), []string{"x"}, held(5), 0, fitsHold)
 			Expect(ok).To(BeTrue())
 			put(nodeClaims, nodeClaim("a", "x", 2, "0"))
 			Expect(fields(s, "x")).To(cpuAndCount(5, 1), "an update of its object ended what was Set")
@@ -388,18 +391,18 @@ var _ = ginkgo.Describe("Hold", func() {
 			put(nodeClaims, replaced)
 			Expect(fields(s, "x")).To(cpuAndCount(0, 1), "what was Set outlived its object, recreated under another UID")
 
-			_, ok = d.Set(key("a"), []string{"x"}, held(5), 0, fitsHold)
+			_, ok = d.Jot(key("a"), []string{"x"}, held(5), 0, fitsHold)
 			Expect(ok).To(BeTrue())
 			remove(nodeClaims, types.NamespacedName{Name: "a"})
 			Expect(fields(s, "x")).To(cpuAndCount(0, 0), "what was Set outlived its object")
 			put(nodeClaims, replaced)
 			Expect(fields(s, "x")).To(cpuAndCount(0, 1), "what was Set came back with an object recreated under its key")
 		})
-		ginkgo.It("should refuse what admit refuses, holding nothing and keeping what the source held", func() {
-			_, ok := d.Set(key("h"), []string{"x"}, held(10), time.Minute, fitsHold)
+		ginkgo.It("should refuse what admit refuses, permitting nothing and keeping what the source permitted", func() {
+			_, ok := d.Jot(key("h"), []string{"x"}, held(10), time.Minute, fitsHold)
 			Expect(ok).To(BeTrue())
 			var seen Entry[string, poolFields]
-			refused, ok := d.Set(key("h"), []string{"x"}, held(30), time.Minute, func(_ string, e Entry[string, poolFields]) bool {
+			refused, ok := d.Jot(key("h"), []string{"x"}, held(30), time.Minute, func(_ string, e Entry[string, poolFields]) bool {
 				seen = e
 				return false
 			})
@@ -411,7 +414,7 @@ var _ = ginkgo.Describe("Hold", func() {
 		ginkgo.It("should expire at its TTL, notifying the target's subscribers", func() {
 			counted := make(chan int64, 10)
 			s.subscribe(func(c entryChange[string, string, poolFields]) { counted <- c.New.Derived.CPU })
-			_, ok := d.Set(key("h"), []string{"x"}, held(5), time.Minute, fitsHold)
+			_, ok := d.Jot(key("h"), []string{"x"}, held(5), time.Minute, fitsHold)
 			Expect(ok).To(BeTrue())
 			Expect(counted).To(Receive(Equal(int64(5))))
 			clk.Step(time.Minute - time.Nanosecond)
@@ -421,27 +424,27 @@ var _ = ginkgo.Describe("Hold", func() {
 			Expect(fields(s, "x")).To(cpuAndCount(0, 0))
 			Expect(expired.Load()).To(Equal(int32(1)))
 		})
-		ginkgo.It("should end on Release of its source, and never expire without a positive TTL", func() {
-			_, ok := d.Set(key("h"), []string{"x"}, held(5), 0, fitsHold)
+		ginkgo.It("should end on Surrender of its source, and never expire without a positive TTL", func() {
+			_, ok := d.Jot(key("h"), []string{"x"}, held(5), 0, fitsHold)
 			Expect(ok).To(BeTrue())
 			Expect(clk.HasWaiters()).To(BeFalse(), "armed a timer for a Set that never expires")
 			clk.Step(24 * time.Hour)
 			Expect(fields(s, "x")).To(cpuAndCount(5, 1))
-			d.Release(key("h"))
+			d.Discard(key("h"))
 			Expect(fields(s, "x")).To(cpuAndCount(0, 0))
 		})
-		ginkgo.It("should replace what the source held, and only extend the TTL of an equal value, notifying nothing", func() {
+		ginkgo.It("should replace what the source permitted, and only extend the TTL of an equal value, notifying nothing", func() {
 			var notified atomic.Int32
 			s.subscribe(func(entryChange[string, string, poolFields]) { notified.Add(1) })
-			_, ok := d.Set(key("h"), []string{"x"}, held(5), time.Minute, fitsHold)
+			_, ok := d.Jot(key("h"), []string{"x"}, held(5), time.Minute, fitsHold)
 			Expect(ok).To(BeTrue())
-			_, ok = d.Set(key("h"), []string{"x"}, held(7), time.Minute, fitsHold)
+			_, ok = d.Jot(key("h"), []string{"x"}, held(7), time.Minute, fitsHold)
 			Expect(ok).To(BeTrue())
 			Expect(fields(s, "x")).To(cpuAndCount(7, 1), "a re-Set counted with what it replaced")
 			Expect(notified.Load()).To(Equal(int32(2)))
 
 			clk.Step(30 * time.Second)
-			_, ok = d.Set(key("h"), []string{"x"}, held(7), time.Minute, fitsHold)
+			_, ok = d.Jot(key("h"), []string{"x"}, held(7), time.Minute, fitsHold)
 			Expect(ok).To(BeTrue())
 			Expect(notified.Load()).To(Equal(int32(2)), "a re-Set of an equal value notified")
 			Eventually(clk.HasWaiters).Should(BeTrue())
@@ -483,7 +486,7 @@ var _ = ginkgo.Describe("Hold", func() {
 		Expect(expired.Load()).To(Equal(int32(2)))
 		Eventually(clk.HasWaiters).Should(BeFalse(), "kept a timer once no hold can expire")
 	})
-	ginkgo.It("should replace a source's own hold, all or none", func() {
+	ginkgo.It("should replace a source's own permit, all or none", func() {
 		put(nodeClaims, nodeClaim("a", "x", 1, "16"))
 		first, ok := reserve("h", 4)
 		Expect(ok).To(BeTrue())
@@ -496,18 +499,18 @@ var _ = ginkgo.Describe("Hold", func() {
 		Expect(fields(s, "x")).To(cpuAndCount(26, 2), "a refused replacement changed the hold")
 		_, ok = reserve("h", 24)
 		Expect(ok).To(BeTrue(), "refused a replacement within the limit with the hold it replaces taken out")
-		first.Release()
-		second.Release()
+		first.Surrender()
+		second.Surrender()
 		Expect(fields(s, "x")).To(cpuAndCount(40, 2), "a replaced hold's Release ended the hold that replaced it")
 		clk.Step(time.Minute)
 		Expect(fields(s, "x")).To(cpuAndCount(16, 1))
 		Expect(expired.Load()).To(Equal(int32(1)), "replaced holds expired")
 	})
-	ginkgo.It("should hold nothing for a source already counted, and end a hold it had", func() {
+	ginkgo.It("should permit nothing for a source already counted, and end a permit it had", func() {
 		put(nodeClaims, nodeClaim("a", "x", 1, "16"))
 		var real launchUsage
 		var exists bool
-		hold, _, ok := d.Reserve(key("a"), []string{"x"}, func(r launchUsage, e bool) launchUsage {
+		hold, _, ok := d.Issue(key("a"), []string{"x"}, func(r launchUsage, e bool) launchUsage {
 			real, exists = r, e
 			return r
 		}, time.Minute, nil, func(string, Entry[string, poolFields]) bool { return false })
@@ -515,7 +518,7 @@ var _ = ginkgo.Describe("Hold", func() {
 		Expect(exists).To(BeTrue())
 		Expect(real).To(Equal(launchUsage{usage: usage{CPU: 16, Count: 1}, launched: true}))
 		Expect(hold).ToNot(BeNil())
-		hold.Release()
+		hold.Surrender()
 		Expect(fields(s, "x")).To(cpuAndCount(16, 1))
 		Expect(clk.HasWaiters()).To(BeFalse(), "armed a timer for a source counted already")
 
@@ -540,40 +543,40 @@ var _ = ginkgo.Describe("Hold", func() {
 		Expect(ok).To(BeFalse(), "held over the limit")
 		Expect(fields(s, "x")).To(cpuAndCount(70, 2), "the credit changed the fields")
 	})
-	ginkgo.It("should end every hold and grant nothing once the DerivedField is removed", func() {
+	ginkgo.It("should end every permit and grant nothing once the Deriver is removed", func() {
 		put(nodeClaims, nodeClaim("a", "x", 1, "0"))
 		_, ok := reserve("b", 4)
 		Expect(ok).To(BeTrue())
 		_, ok = reserve("a", 8)
 		Expect(ok).To(BeTrue())
 		d.Remove()
-		Expect(fields(s, "x")).To(cpuAndCount(0, 0), "fields once the DerivedField is removed")
+		Expect(fields(s, "x")).To(cpuAndCount(0, 0), "fields once the Deriver is removed")
 		_, exists := s.Get("x")
 		Expect(exists).To(BeFalse(), "x is held once nothing contributes")
-		Expect(clk.HasWaiters()).To(BeFalse(), "kept a timer once the DerivedField is removed")
+		Expect(clk.HasWaiters()).To(BeFalse(), "kept a timer once the Deriver is removed")
 		_, ok = reserve("c", 4)
-		Expect(ok).To(BeFalse(), "held against a removed DerivedField")
+		Expect(ok).To(BeFalse(), "held against a removed Deriver")
 		put(nodeClaims, nodeClaim("b", "x", 1, "4"))
-		Expect(fields(s, "x")).To(cpuAndCount(0, 0), "a removed DerivedField counted a new source")
+		Expect(fields(s, "x")).To(cpuAndCount(0, 0), "a removed Deriver counted a new source")
 	})
-	ginkgo.It("should never expire a hold once the DerivedField stops", func() {
+	ginkgo.It("should never expire a permit once the Deriver stops", func() {
 		_, ok := reserve("a", 4)
 		Expect(ok).To(BeTrue())
 		d.stop()
-		Expect(clk.HasWaiters()).To(BeFalse(), "kept a timer once the DerivedField stopped")
+		Expect(clk.HasWaiters()).To(BeFalse(), "kept a timer once the Deriver stopped")
 		_, ok = reserve("b", 4)
 		Expect(ok).To(BeTrue())
-		Expect(clk.HasWaiters()).To(BeFalse(), "armed a timer after the DerivedField stopped")
+		Expect(clk.HasWaiters()).To(BeFalse(), "armed a timer after the Deriver stopped")
 		clk.Step(time.Hour)
 		Expect(fields(s, "x")).To(cpuAndCount(8, 2))
 		Expect(expired.Load()).To(BeZero())
 	})
-	ginkgo.It("should never expire a hold reserved without a positive TTL, which only its real record or Release ends", func() {
+	ginkgo.It("should never expire a permit issued without a positive TTL, which only its real record or Surrender ends", func() {
 		for _, ttl := range []time.Duration{0, -time.Minute} {
-			_, _, ok := d.Reserve(key(fmt.Sprint("covered", ttl)), []string{"x"}, cpu(4), ttl, nil, fitsHold)
+			_, _, ok := d.Issue(key(fmt.Sprint("covered", ttl)), []string{"x"}, cpu(4), ttl, nil, fitsHold)
 			Expect(ok).To(BeTrue())
 		}
-		released, _, ok := d.Reserve(key("released"), []string{"x"}, cpu(4), 0, nil, fitsHold)
+		released, _, ok := d.Issue(key("released"), []string{"x"}, cpu(4), 0, nil, fitsHold)
 		Expect(ok).To(BeTrue())
 		Expect(clk.HasWaiters()).To(BeFalse(), "armed a timer for a hold that never expires")
 		clk.Step(24 * time.Hour)
@@ -583,10 +586,10 @@ var _ = ginkgo.Describe("Hold", func() {
 		put(nodeClaims, nodeClaim("covered0s", "x", 1, "1"))
 		put(nodeClaims, nodeClaim("covered-1m0s", "x", 1, "1"))
 		Expect(fields(s, "x")).To(cpuAndCount(6, 3), "after the real records covered their holds")
-		released.Release()
+		released.Surrender()
 		Expect(fields(s, "x")).To(cpuAndCount(2, 2), "after Release")
 	})
-	ginkgo.It("should only move the expiry of a hold reserved again as it is, writing and notifying nothing", func() {
+	ginkgo.It("should only move the expiry of a permit issued again as it is, writing and notifying nothing", func() {
 		first, ok := reserve("a", 4)
 		Expect(ok).To(BeTrue())
 		var notified atomic.Int32
@@ -598,7 +601,7 @@ var _ = ginkgo.Describe("Hold", func() {
 		Expect(fields(s, "x")).To(cpuAndCount(4, 1))
 		Expect(clk.Waiters()).To(Equal(1), "armed a timer per Reserve")
 
-		first.Release()
+		first.Surrender()
 		Expect(fields(s, "x")).To(cpuAndCount(4, 1), "released by the hold it replaced")
 		clk.Step(20 * time.Second)
 		Expect(fields(s, "x")).To(cpuAndCount(4, 1), "expired at the first Reserve's TTL")
@@ -606,7 +609,7 @@ var _ = ginkgo.Describe("Hold", func() {
 		clk.Step(40 * time.Second)
 		Eventually(func() poolFields { return fields(s, "x") }).Should(cpuAndCount(0, 0), "outlived the second Reserve's TTL")
 		Expect(expired.Load()).To(Equal(int32(1)))
-		again.Release()
+		again.Surrender()
 		Expect(notified.Load()).To(Equal(int32(1)), "notified of anything but the expiry")
 	})
 	ginkgo.It("should arm one timer at the earliest expiry", func() {
@@ -614,15 +617,15 @@ var _ = ginkgo.Describe("Hold", func() {
 		clk.Step(time.Second)
 		second, _ := reserve("b", 1)
 		Expect(clk.Waiters()).To(Equal(1), "armed a timer per hold")
-		first.Release()
+		first.Surrender()
 		Expect(clk.HasWaiters()).To(BeTrue(), "stopped the timer while a hold can expire")
-		second.Release()
+		second.Surrender()
 		Expect(clk.HasWaiters()).To(BeFalse(), "kept a timer once no hold can expire")
 	})
-	ginkgo.It("should hold each of several sources in turn under one lock until one is refused", func() {
+	ginkgo.It("should permit each of several sources in turn under one lock until one is refused", func() {
 		put(nodeClaims, nodeClaim("a", "x", 1, "16"))
 		var seen []int64
-		holds := d.ReserveEach(slices.Values([]types.NamespacedName{key("h0"), key("h1"), key("h2"), key("h3")}), []string{"x"}, cpu(10), time.Minute, nil,
+		holds := d.IssueEach(slices.Values([]types.NamespacedName{key("h0"), key("h1"), key("h2"), key("h3")}), []string{"x"}, cpu(10), time.Minute, nil,
 			func(k string, e Entry[string, poolFields]) bool {
 				seen = append(seen, e.Derived.CPU)
 				return fitsHold(k, e)
@@ -653,7 +656,7 @@ var _ = ginkgo.Describe("Hold", func() {
 						continue
 					}
 					if i%5 == 0 {
-						hold.Release()
+						hold.Surrender()
 						continue
 					}
 					put(nodeClaims, nodeClaim(name, "x", 1, "0"))
@@ -671,18 +674,18 @@ var _ = ginkgo.Describe("Hold", func() {
 		e, _ := s.Get("x")
 		Expect(e.unheld).To(BeNil(), "kept the fields without holds apart once nothing's held")
 	})
-	ginkgo.It("should keep the fields without holds as the real records alone count them, under concurrency", func() {
+	ginkgo.It("should keep the fields without permits as the real records alone count them, under concurrency", func() {
 		admitAll := func(string, Entry[string, poolFields]) bool { return true }
 		var wg sync.WaitGroup
 		for w := range 16 {
 			wg.Go(func() {
 				for i := range 60 {
 					name := fmt.Sprintf("%d-%d", w, i)
-					hold, _, ok := d.Reserve(key(name), []string{"x"}, cpu(2), time.Minute, nil, admitAll)
+					hold, _, ok := d.Issue(key(name), []string{"x"}, cpu(2), time.Minute, nil, admitAll)
 					Expect(ok).To(BeTrue())
 					switch i % 4 {
 					case 0:
-						hold.Release()
+						hold.Surrender()
 					case 1:
 						put(nodeClaims, nodeClaim(name, "x", 1, "0"))
 					case 2:
@@ -701,7 +704,7 @@ var _ = ginkgo.Describe("Hold", func() {
 			real = launchUsageOf(k, e).Update(real, launchUsage{})
 		}
 		Expect(real).To(Equal(poolUsage{CPU: 16 * 15, Count: 16 * 30}), "the NodeClaims left")
-		e, _ := s.Get("x", WithoutHolds())
+		e, _ := s.Get("x", WithoutPermits())
 		Expect(e.Derived.poolUsage).To(Equal(real), "the fields without holds against a recount of the real records")
 		// Each unlaunched NodeClaim is still held for 2 CPU in place of its real record's none.
 		Expect(fields(s, "x")).To(cpuAndCount(16*15+16*15*2, 16*30))

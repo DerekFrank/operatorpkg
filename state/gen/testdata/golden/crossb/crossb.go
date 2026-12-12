@@ -1,5 +1,5 @@
 // Package crossb covers fields of another package's types whose methods are generated there: each compares by its
-// generated Equal, and a held one is its own Contribution, as they do when that package's generated file is missing
+// generated Equal, and a note field's is its own Contribution, as they do when that package's generated file is missing
 // or a run generates both packages at once.
 package crossb
 
@@ -20,12 +20,12 @@ type Quota struct {
 	Window crossa.Window
 }
 
-// NodeDerived holds crossa's Usage, a contribution of itself generated in crossa.
+// NodeDerived notes crossa's Usage, a contribution of itself generated in crossa.
 //
 // +state:derived:key=string,object=*corev1.Node
 type NodeDerived struct {
 	Cost  float64
-	Usage crossa.Usage // +state:holds
+	Usage crossa.Usage // +state:notes
 }
 
 // node is an object of the store of NodeDerived, named in its marker.

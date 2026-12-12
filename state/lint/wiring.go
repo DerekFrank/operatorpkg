@@ -25,7 +25,7 @@ import (
 	"golang.org/x/tools/go/types/typeutil"
 )
 
-// builderDirective marks a function or method as a builder: one that builds a store, a DerivedField or an index, itself
+// builderDirective marks a function or method as a builder: one that builds a store, a Deriver or an index, itself
 // or through what it calls, which a controller calls from its Register with its policy.
 const builderDirective = "//statelint:builder"
 
@@ -106,7 +106,7 @@ func checkBuilderCalls(c *checker) {
 		return true
 	})
 	for _, s := range foreign {
-		c.reportf(s.call.Pos(), "%s is a builder of a store, a DerivedField or an index: call it from a controller's Register(context.Context, manager.Manager) error", types.ExprString(s.call.Fun))
+		c.reportf(s.call.Pos(), "%s is a builder of a store, a Deriver or an index: call it from a controller's Register(context.Context, manager.Manager) error", types.ExprString(s.call.Fun))
 	}
 	reported := map[*ast.FuncDecl]bool{}
 	for _, s := range own {
@@ -114,7 +114,7 @@ func checkBuilderCalls(c *checker) {
 			continue
 		}
 		reported[s.decl] = true
-		c.reportf(s.decl.Name.Pos(), "%s builds a store, a DerivedField or an index: mark it %s, or %s if it builds the state where the operator is wired", s.decl.Name.Name, builderDirective, wiringDirective)
+		c.reportf(s.decl.Name.Pos(), "%s builds a store, a Deriver or an index: mark it %s, or %s if it builds the state where the operator is wired", s.decl.Name.Name, builderDirective, wiringDirective)
 	}
 }
 

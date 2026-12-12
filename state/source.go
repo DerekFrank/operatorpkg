@@ -30,19 +30,20 @@ import (
 
 // Source is the store as a controller-runtime source narrowed to a Subset of its entries: it enqueues a request for
 // every entry the store holds, then for each key that appears, disappears, or whose subset of Old and of New differ, by
-// the subset's Equal, read as the entry counts its holds or as it is without them (WithoutHolds): a subset of a held
-// field wakes when either value moves, such as a hold's NodeClaim being created, which leaves the held count as it was
-// and raises the count without holds. A nil subset is every change of an entry. The subset runs twice on every change
-// of the store, and twice more on a change of an entry whose fields without holds differ from its Derived fields, before
-// or after it, and is a Subset of this store, or Source panics, so a controller's wake and a DerivedField can share one. The request
+// the subset's Equal, read as the entry counts its permits or as it is without them (WithoutPermits): a subset of a
+// permit field wakes when either value moves, such as a permitted NodeClaim being created, which leaves the count with
+// permits as it was and raises the count without them. A nil subset is every change of an entry. The subset runs twice
+// on every change of the store, and twice more on a change of an entry whose fields without permits differ from its
+// Derived fields, before
+// or after it, and is a Subset of this store, or Source panics, so a controller's wake and a Deriver can share one. The request
 // names the object the key is: a key is a name, or a types.NamespacedName. A store keyed by anything else, such as the
-// synthetic Cluster{}, is a source only under Wake, which enqueues one empty request.
+// synthetic Cluster{}, is a source only under WakeSource, which enqueues one empty request.
 //
 // With mapTo, the source enqueues the requests mapTo returns for each request in place of the request, for a
 // controller that wakes on another kind's store, such as a Pod controller woken by a PVC's change, mapped to the pods
 // that mount it. mapTo runs on the goroutine that made the change, once the store's lock is released, so it reads the
 // stores as they are then, or later: a request for a key that's gone maps only to what mapTo finds without its entry.
-// It's cheap and never blocks, and an empty result enqueues nothing. A Wake can't fold a mapped Source. Source panics
+// It's cheap and never blocks, and an empty result enqueues nothing. A WakeSource can't fold a mapped Source. Source panics
 // on more than one mapTo.
 func (r Reader[K, O, D]) Source(sub subset[K, O, D], mapTo ...func(reconcile.Request) []reconcile.Request) source.SyncingSource {
 	if sub != nil && sub.reader().s != r.s {
@@ -70,7 +71,7 @@ type storeSource[K comparable, O, D any] struct {
 func (src storeSource[K, O, D]) Start(ctx context.Context, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
 	var zero K
 	if _, ok := request(zero); !ok {
-		return fmt.Errorf("store keyed by %T can't name a request; watch it under state.Wake", zero)
+		return fmt.Errorf("store keyed by %T can't name a request; watch it under state.WakeSource", zero)
 	}
 	src.subscribe(ctx, func(key K) {
 		r, _ := request(key)
@@ -107,7 +108,7 @@ func (src storeSource[K, O, D]) changed(c entryChange[K, O, D]) bool {
 	if src.subset == nil || c.Existed != c.Exists {
 		return true
 	}
-	return !src.subset.same(c) || !src.subset.sameWithoutHolds(c)
+	return !src.subset.same(c) || !src.subset.sameWithoutPermits(c)
 }
 
 func request(key any) (reconcile.Request, bool) {
@@ -127,12 +128,12 @@ func (src storeSource[K, O, D]) WaitForSync(ctx context.Context) error {
 	return waitForSync(ctx, src.store.Synced)
 }
 
-// waker is a source Wake folds into one request: a store's Source, or a Wake.
+// waker is a source WakeSource folds into one request: a store's Source, or a WakeSource.
 type waker interface {
 	source.SyncingSource
 	// wake calls fn for every change the source enqueues, and for every key it holds when it starts, until ctx is done.
 	wake(ctx context.Context, fn func())
-	// mapped is whether the source maps its requests, which a Wake, enqueueing one empty request, would drop.
+	// mapped is whether the source maps its requests, which a WakeSource, enqueueing one empty request, would drop.
 	mapped() bool
 }
 
@@ -140,18 +141,18 @@ func (src storeSource[K, O, D]) mapped() bool { return src.mapTo != nil }
 
 func (w wakes) mapped() bool { return false }
 
-// Wake makes sources enqueue one empty request for every change, for a controller that reconciles the whole cluster
+// WakeSource makes sources enqueue one empty request for every change, for a controller that reconciles the whole cluster
 // at once, such as a rebalancer: the controller runs when something changed, and the workqueue folds the changes made
 // while it runs into one more run. count, if it isn't nil, is called for each change before the request is enqueued,
 // so that the run the change wakes sees it counted, for a controller that skips work while nothing it wakes on
-// changed, as a rebalancer does; it must be cheap and never block. Each source is a store's Source or a Wake, or Wake
+// changed, as a rebalancer does; it must be cheap and never block. Each source is a store's Source or a WakeSource, or WakeSource
 // panics.
-func Wake(count func(), sources ...source.SyncingSource) source.SyncingSource {
+func WakeSource(count func(), sources ...source.SyncingSource) source.SyncingSource {
 	w := wakes{count: count}
 	for _, src := range sources {
 		s, ok := src.(waker)
 		if !ok || s.mapped() {
-			panic(fmt.Sprintf("Wake of a %T, which isn't a store's unmapped Source or a Wake", src))
+			panic(fmt.Sprintf("WakeSource of a %T, which isn't a store's unmapped Source or a WakeSource", src))
 		}
 		w.sources = append(w.sources, s)
 	}

@@ -15,7 +15,7 @@ limitations under the License.
 */
 
 // Package fields declares a store's derived fields, which package readers/controller reads, each as its comment says,
-// and the DerivedFields that compute some of them from others. A field marked unread is one UnreadFields reports.
+// and the Derivers that compute some of them from others. A field marked unread is one UnreadFields reports.
 package fields
 
 import "github.com/awslabs/operatorpkg/state"
@@ -27,21 +27,21 @@ type Derived struct {
 	// Reconciled is read in a reconcile.
 	Reconciled int
 	// Woken is read only in a Source's subset.
-	Woken int // unread `fields.Derived.Woken is read only as a source: delete it with the DerivedField that computes it, since waking on what it's derived from is its store's Source's job, narrowed`
+	Woken int // unread `fields.Derived.Woken is read only as a source: delete it with the Deriver that computes it, since waking on what it's derived from is its store's Source's job, narrowed`
 	// Mapped is read only in a Source's mapTo.
 	Mapped int // unread `fields.Derived.Mapped is read only as a source`
-	// Counted is read only in a Wake's count.
+	// Counted is read only in a WakeSource's count.
 	Counted int // unread `fields.Derived.Counted is read only as a source`
-	// Input is read only by the DerivedField of Output, which a reconcile reads.
+	// Input is read only by the Deriver of Output, which a reconcile reads.
 	Input  int
 	Output int
-	// First is read only by the DerivedField of Second, through a Subset in a local, which only a Source of another
+	// First is read only by the Deriver of Second, through a Subset in a local, which only a Source of another
 	// package reads, through a function that returns its Subset.
-	First  int // unread `fields.Derived.First is read only by the DerivedFields of fields.Derived.Second, none of which has a reader`
+	First  int // unread `fields.Derived.First is read only by the Derivers of fields.Derived.Second, none of which has a reader`
 	Second int // unread `fields.Derived.Second is read only as a source`
-	// Looped and Cycled are each read only by the other's DerivedField.
-	Looped int // unread `fields.Derived.Looped is read only by the DerivedFields of fields.Derived.Cycled`
-	Cycled int // unread `fields.Derived.Cycled is read only by the DerivedFields of fields.Derived.Looped`
+	// Looped and Cycled are each read only by the other's Deriver.
+	Looped int // unread `fields.Derived.Looped is read only by the Derivers of fields.Derived.Cycled`
+	Cycled int // unread `fields.Derived.Cycled is read only by the Derivers of fields.Derived.Looped`
 	// Tested is read only in a test.
 	Tested int // unread `fields.Derived.Tested is read only in tests`
 	// Unread is never read.
@@ -78,18 +78,18 @@ func key(k string, _ int) string { return k }
 func count(_ string, n int) state.Count { return state.Count(n) }
 
 // output derives Output from Input.
-var output = state.DeriveFromSelf(func(_ string, e Entry) int { return e.Derived.Input }, key, count, Fields.Output)
+var output = state.SelfDeriverOf(func(_ string, e Entry) int { return e.Derived.Input }, key, count, Fields.Output)
 
 // second derives Second from First, through a Subset in a local.
 func second() {
 	inputs := state.SubsetOf(Store.Reader, func(_ string, e Entry) Value { return Value(e.Derived.First) })
-	_ = state.DerivedFieldOf[string, int](inputs, key, count, Fields.Second)
+	_ = state.DeriverOf[string, int](inputs, key, count, Fields.Second)
 }
 
-// The DerivedFields of Looped and Cycled read each other.
+// The Derivers of Looped and Cycled read each other.
 var (
-	looped = state.DeriveFromSelf(func(_ string, e Entry) int { return e.Derived.Cycled }, key, count, Fields.Looped)
-	cycled = state.DeriveFromSelf(func(_ string, e Entry) int { return e.Derived.Looped }, key, count, Fields.Cycled)
+	looped = state.SelfDeriverOf(func(_ string, e Entry) int { return e.Derived.Cycled }, key, count, Fields.Looped)
+	cycled = state.SelfDeriverOf(func(_ string, e Entry) int { return e.Derived.Looped }, key, count, Fields.Cycled)
 )
 
 // SecondSubset is the Subset of Second, which a Source of another package takes.

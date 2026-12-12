@@ -30,14 +30,14 @@ type Equaler[T any] interface {
 
 // Subset is the part of each entry a reader depends on, in one store: fn(key, entry) picks it out of the entry, a T,
 // and T's Equal reports whether two are the same to the reader. A change of an entry that leaves its subset equal is no
-// change to what reads the subset: a Source of it enqueues nothing, and a DerivedField of it recomputes nothing. A
+// change to what reads the subset: a Source of it enqueues nothing, and a Deriver of it recomputes nothing. A
 // false equal loses a change; a false unequal costs a recompute. fn and Equal are pure and cheap, never block, and only
-// read the entry, which is the store's own. A Subset is tied to its store by type, so a DerivedField and a Source take
+// read the entry, which is the store's own. A Subset is tied to its store by type, so a Deriver and a Source take
 // only a Subset of the store they read. Make one with SubsetOf or ObjectSubset.
 type Subset[K comparable, O, D any, T Equaler[T]] struct {
 	store Reader[K, O, D]
 	fn    func(K, Entry[O, D]) T
-	// entry is whether the subset is the whole entry, a Reader's, which a DerivedField recomputes on every change
+	// entry is whether the subset is the whole entry, a Reader's, which a Deriver recomputes on every change
 	// rather than compare: an entry's subset moves on nearly every change, so comparing it costs more than it saves.
 	entry bool
 }
@@ -56,7 +56,7 @@ type Object[O comparable] struct{ Object O }
 func (o Object[O]) Equal(other Object[O]) bool { return o.Object == other.Object }
 
 // ObjectSubset returns the Subset of store's entries that is their object, for a reader of the object alone, such as a
-// DerivedField whose key and contribution read only the object.
+// Deriver whose key and contribution read only the object.
 func ObjectSubset[K comparable, O comparable, D any](store Reader[K, O, D]) *Subset[K, O, D, Object[O]] {
 	return SubsetOf(store, func(_ K, e Entry[O, D]) Object[O] { return Object[O]{Object: e.Object} })
 }
@@ -66,8 +66,8 @@ type subset[K comparable, O, D any] interface {
 	reader() Reader[K, O, D]
 	// same returns whether a change of an entry that exists before and after it leaves the subset equal.
 	same(c entryChange[K, O, D]) bool
-	// sameWithoutHolds returns whether such a change leaves the subset of the entry's fields without holds equal.
-	sameWithoutHolds(c entryChange[K, O, D]) bool
+	// sameWithoutPermits returns whether such a change leaves the subset of the entry's fields without holds equal.
+	sameWithoutPermits(c entryChange[K, O, D]) bool
 }
 
 func (t *Subset[K, O, D, T]) reader() Reader[K, O, D] { return t.store }
@@ -76,14 +76,14 @@ func (t *Subset[K, O, D, T]) same(c entryChange[K, O, D]) bool {
 	return t.fn(c.Key, c.Old).Equal(t.fn(c.Key, c.New))
 }
 
-// sameWithoutHolds compares the subsets only when the fields without holds may differ: an entry keeps them apart from
+// sameWithoutPermits compares the subsets only when the fields without holds may differ: an entry keeps them apart from
 // its Derived fields only while something's held, so a change of an entry that holds nothing costs a comparison of
 // two pointers.
-func (t *Subset[K, O, D, T]) sameWithoutHolds(c entryChange[K, O, D]) bool {
+func (t *Subset[K, O, D, T]) sameWithoutPermits(c entryChange[K, O, D]) bool {
 	if c.Old.unheld == c.New.unheld {
 		return true
 	}
-	return t.fn(c.Key, c.Old.withoutHolds()).Equal(t.fn(c.Key, c.New.withoutHolds()))
+	return t.fn(c.Key, c.Old.withoutPermits()).Equal(t.fn(c.Key, c.New.withoutPermits()))
 }
 
 // load returns the store's slot for k, the subset of its entry, and whether the entry exists. The slot is what the

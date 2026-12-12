@@ -40,7 +40,7 @@ type testVolume struct {
 
 type testVolumes = Store[types.NamespacedName, testVolume, struct{}]
 
-// podVolumes is what a pod's entry carries of the PVCs it mounts: the size of each, by its key, which a DerivedField from the
+// podVolumes is what a pod's entry carries of the PVCs it mounts: the size of each, by its key, which a Deriver from the
 // PVCs contributes through a selector of the pods that mount it.
 type podVolumes struct {
 	Sizes Map[types.NamespacedName, volumeSize]
@@ -78,14 +78,14 @@ func mountsOf(k types.NamespacedName, pvcs []string) []types.NamespacedName {
 }
 
 // subsetVolumes is pods onto nodes, each contributing the size of its PVCs through the pod's subset, which holds the
-// sizes a DerivedField from the PVCs carries onto the pod's entry, counting each subset run, each PVC's contribution and each
+// sizes a Deriver from the PVCs carries onto the pod's entry, counting each subset run, each PVC's contribution and each
 // pod's.
 type subsetVolumes struct {
 	pods       *mountingPods
 	volumes    *testVolumes
 	nodes      *pools
 	podSubsets *Subset[types.NamespacedName, testPod, podVolumes, podSubset]
-	d          *DerivedField[types.NamespacedName, string, string, poolFields, launchUsage]
+	d          *Deriver[types.NamespacedName, string, string, poolFields, launchUsage]
 	subsets    sync.Map // types.NamespacedName -> *atomic.Int64: source subset runs, by pod
 	volRuns    sync.Map // types.NamespacedName -> *atomic.Int64: PVC contribution runs, by PVC
 	keys       sync.Map // types.NamespacedName -> *atomic.Int64
@@ -97,7 +97,7 @@ func newSubsetVolumes() *subsetVolumes {
 	byMount := IndexOn(func(k types.NamespacedName, e mountingPodEntry) []types.NamespacedName {
 		return mountsOf(k, e.Object.PVCs)
 	})
-	v.pods = NewStore[types.NamespacedName, testPod, podVolumes](WithIndex(byMount), WithDerived(DerivedFieldOf[types.NamespacedName, testPod](
+	v.pods = NewStore[types.NamespacedName, testPod, podVolumes](WithIndex(byMount), WithDeriver(DeriverOf[types.NamespacedName, testPod](
 		v.volumes.Reader,
 		func(k types.NamespacedName, _ Entry[testVolume, struct{}]) GenericSelector[types.NamespacedName] {
 			return Containing(byMount, k)
@@ -116,7 +116,7 @@ func newSubsetVolumes() *subsetVolumes {
 		slices.Sort(pvcs)
 		return podSubset{Node: e.Object.Node, PVCs: slices.Compact(pvcs), Sizes: e.Derived.Sizes}
 	})
-	v.d = DerivedFieldOf[string, string](v.podSubsets,
+	v.d = DeriverOf[string, string](v.podSubsets,
 		func(k types.NamespacedName, p podSubset) string {
 			tally(&v.keys, k)
 			return p.Node
@@ -130,7 +130,7 @@ func newSubsetVolumes() *subsetVolumes {
 			u.launched = u.CPU > 0
 			return u
 		}, usageField)
-	v.nodes = newPools(WithDerived(v.d))
+	v.nodes = newPools(WithDeriver(v.d))
 	return v
 }
 
@@ -169,7 +169,7 @@ func changesOf(s *pools) func() []string {
 	}
 }
 
-var _ = ginkgo.Describe("DerivedFieldOf", func() {
+var _ = ginkgo.Describe("DeriverOf", func() {
 	ginkgo.It("should run neither the key nor the contribution, commit nothing and notify no one on a change that leaves the source subset equal", func() {
 		v := newSubsetVolumes()
 		v.volumes.Feed(pvc("x"), testVolume{Size: 2})
@@ -199,14 +199,14 @@ var _ = ginkgo.Describe("DerivedFieldOf", func() {
 		// The committed record is the source's slot: another slot, of an equal subset, is unchanged too.
 		nodeClaims := newNodeClaims()
 		var computes atomic.Int64
-		d := DerivedFieldOf[string, string](SubsetOf(nodeClaims.Reader, func(_ types.NamespacedName, e nodeClaimEntry) Object[string] {
+		d := DeriverOf[string, string](SubsetOf(nodeClaims.Reader, func(_ types.NamespacedName, e nodeClaimEntry) Object[string] {
 			return Object[string]{Object: e.Object.Labels[poolLabel]}
 		}), func(_ types.NamespacedName, p Object[string]) string { return p.Object },
 			func(types.NamespacedName, Object[string]) launchUsage {
 				computes.Add(1)
 				return launchUsage{usage: usage{Count: 1}}
 			}, usageField)
-		pools := newPools(WithDerived(d))
+		pools := newPools(WithDeriver(d))
 		put(nodeClaims, nodeClaim("a", "x", 1, "0"))
 		put(nodeClaims, nodeClaim("a", "x", 2, "4"))
 		Expect(computes.Load()).To(Equal(int64(1)), "recomputed a change that leaves the subset equal")
@@ -218,11 +218,11 @@ var _ = ginkgo.Describe("DerivedFieldOf", func() {
 	})
 	ginkgo.It("should keep no superseded version of a source to compare its subset with, once a change or a touch leaves the subset equal", func() {
 		nodeClaims := newNodeClaims()
-		d := DerivedFieldOf[string, string](SubsetOf(nodeClaims.Reader, func(_ types.NamespacedName, e nodeClaimEntry) Object[string] {
+		d := DeriverOf[string, string](SubsetOf(nodeClaims.Reader, func(_ types.NamespacedName, e nodeClaimEntry) Object[string] {
 			return Object[string]{Object: e.Object.Labels[poolLabel]}
 		}), func(_ types.NamespacedName, p Object[string]) string { return p.Object },
 			func(types.NamespacedName, Object[string]) launchUsage { return launchUsage{usage: usage{Count: 1}} }, usageField)
-		pools := newPools(WithDerived(d))
+		pools := newPools(WithDeriver(d))
 		var freed atomic.Int32
 		// version puts the NodeClaim at rv, counting it freed once nothing holds it.
 		version := func(rv uint64) {
@@ -243,8 +243,8 @@ var _ = ginkgo.Describe("DerivedFieldOf", func() {
 		Expect(pooled(pools)).To(Equal(map[string]poolFields{"x": {poolUsage: poolUsage{Count: 1}}}))
 	})
 	ginkgo.It("should recompute on an apply that finds a slot of another subset than the one committed, before its change is applied", func() {
-		// An apply that reads a slot the DerivedField's own subscription hasn't applied yet, as a retry or a dep's apply
-		// may: a subscriber ahead of the DerivedField's applies it during the change's notify.
+		// An apply that reads a slot the Deriver's own subscription hasn't applied yet, as a retry or a dep's apply
+		// may: a subscriber ahead of the Deriver's applies it during the change's notify.
 		nodeClaims := newNodeClaims()
 		var d *builtField[types.NamespacedName, string, string, poolFields, launchUsage]
 		var p *pools
@@ -255,13 +255,13 @@ var _ = ginkgo.Describe("DerivedFieldOf", func() {
 				seen = append(seen, pooled(p))
 			}
 		})
-		df := DerivedFieldOf[string, string](SubsetOf(nodeClaims.Reader, func(_ types.NamespacedName, e nodeClaimEntry) Object[string] {
+		df := DeriverOf[string, string](SubsetOf(nodeClaims.Reader, func(_ types.NamespacedName, e nodeClaimEntry) Object[string] {
 			return Object[string]{Object: e.Object.Labels[poolLabel]}
 		}), func(_ types.NamespacedName, p Object[string]) string { return p.Object },
 			func(types.NamespacedName, Object[string]) launchUsage {
 				return launchUsage{usage: usage{Count: 1}}
 			}, usageField)
-		p = newPools(WithDerived(df))
+		p = newPools(WithDeriver(df))
 		d = df.in(p)
 		put(nodeClaims, nodeClaim("a", "x", 1, "0"))
 		put(nodeClaims, nodeClaim("a", "y", 2, "0"))
@@ -356,7 +356,7 @@ var _ = ginkgo.Describe("DerivedFieldOf", func() {
 		v := newSubsetVolumes()
 		v.volumes.Feed(pvc("x"), testVolume{Size: 2})
 		var changed atomic.Bool
-		other := newPools(WithDerived(DerivedFieldOf[string, string](v.podSubsets, podSubsetNode, func(_ types.NamespacedName, p podSubset) usage {
+		other := newPools(WithDeriver(DeriverOf[string, string](v.podSubsets, podSubsetNode, func(_ types.NamespacedName, p podSubset) usage {
 			// The PVC changes after this recompute read the pod's subset, and before it commits, which writes the pod's
 			// entry: the commit is refused, and the recompute of the pod's new entry holds.
 			if changed.CompareAndSwap(false, true) {
@@ -374,7 +374,7 @@ var _ = ginkgo.Describe("DerivedFieldOf", func() {
 	ginkgo.It("should take the object subset, which compares the object by identity", func() {
 		nodeClaims := newNodeClaims()
 		var computes atomic.Int64
-		pools := newPools(WithDerived(DerivedFieldOf[string, string](ObjectSubset(nodeClaims.Reader), func(k types.NamespacedName, o Object[*corev1.Node]) string {
+		pools := newPools(WithDeriver(DeriverOf[string, string](ObjectSubset(nodeClaims.Reader), func(k types.NamespacedName, o Object[*corev1.Node]) string {
 			return poolOf(k, nodeClaimEntry{Object: o.Object})
 		},
 			func(k types.NamespacedName, o Object[*corev1.Node]) usage {
@@ -394,7 +394,7 @@ var _ = ginkgo.Describe("DerivedFieldOf", func() {
 		v := newSubsetVolumes()
 		v.nodes.Feed("n", "node-n")
 		v.volumes.Feed(pvc("x"), testVolume{Seen: 1})
-		hold, _, ok := v.d.in(v.nodes).Reserve(pod("a"), []string{"n"}, cpu(4), time.Minute, nil, fitsHold)
+		hold, _, ok := v.d.in(v.nodes).Issue(pod("a"), []string{"n"}, cpu(4), time.Minute, nil, fitsHold)
 		Expect(ok).To(BeTrue())
 		Expect(fields(v.nodes, "n")).To(cpuAndCount(4, 1), "the hold")
 
@@ -408,13 +408,13 @@ var _ = ginkgo.Describe("DerivedFieldOf", func() {
 		Expect(v.work(pod("a"))).To(Equal([2]int64{held[0] + 1, held[1] + 1}), "skipped the comparison's work for a source that holds")
 		v.volumes.Feed(pvc("x"), testVolume{Size: 3})
 		Expect(fields(v.nodes, "n")).To(cpuAndCount(3, 1), "the real contribution that covers the hold, in its place")
-		hold.Release()
+		hold.Surrender()
 		Expect(fields(v.nodes, "n")).To(cpuAndCount(3, 1), "after a Release of a hold that ended")
 
-		hold, _, ok = v.d.in(v.nodes).Reserve(pod("b"), []string{"n"}, cpu(5), time.Minute, nil, fitsHold)
+		hold, _, ok = v.d.in(v.nodes).Issue(pod("b"), []string{"n"}, cpu(5), time.Minute, nil, fitsHold)
 		Expect(ok).To(BeTrue())
 		Expect(fields(v.nodes, "n")).To(cpuAndCount(8, 2))
-		hold.Release()
+		hold.Surrender()
 		Expect(fields(v.nodes, "n")).To(cpuAndCount(3, 1), "after a Release")
 
 		work := v.work(pod("a"))
@@ -427,14 +427,14 @@ var _ = ginkgo.Describe("DerivedFieldOf", func() {
 		poolSubset := SubsetOf(nodeClaims.Reader, func(_ types.NamespacedName, e nodeClaimEntry) Object[string] {
 			return Object[string]{Object: e.Object.Labels[poolLabel]}
 		})
-		d := DerivedFieldOf[string, string](poolSubset, func(_ types.NamespacedName, p Object[string]) string { return p.Object },
+		d := DeriverOf[string, string](poolSubset, func(_ types.NamespacedName, p Object[string]) string { return p.Object },
 			func(types.NamespacedName, Object[string]) launchUsage {
 				return launchUsage{usage: usage{Count: 1}}
 			}, usageField)
-		nodes := newPools(WithDerived(d))
+		nodes := newPools(WithDeriver(d))
 		nodes.Feed("x", "pool-x")
 		put(nodeClaims, nodeClaim("a", "x", 1, "0"))
-		_, _, ok := d.in(nodes).Reserve(types.NamespacedName{Name: "a"}, []string{"x"}, cpu(4), time.Minute, nil, fitsHold)
+		_, _, ok := d.in(nodes).Issue(types.NamespacedName{Name: "a"}, []string{"x"}, cpu(4), time.Minute, nil, fitsHold)
 		Expect(ok).To(BeTrue())
 		Expect(fields(nodes, "x")).To(cpuAndCount(4, 1), "the hold")
 		replaced := nodeClaim("a", "x", 2, "0")

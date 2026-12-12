@@ -65,8 +65,8 @@ func ExpectContributionWith[F any, C Contribution[F, C]](t TB, equal func(a, b F
 	impl.ExpectContributionWith(t, equal, base, prev, next)
 }
 
-// Notified follows src, a store's Source or a state.Wake, as a controller does, and calls fn with each request it
-// enqueues from then on: a store's Source enqueues the key of each change of an entry it follows, and a Wake an empty
+// Notified follows src, a store's Source or a state.WakeSource, as a controller does, and calls fn with each request it
+// enqueues from then on: a store's Source enqueues the key of each change of an entry it follows, and a WakeSource an empty
 // request for each change of any of its stores. fn runs on the goroutine that made the change, once the store's lock
 // is released, so it must be cheap and never block. The requests src enqueues as it starts aren't passed to fn.
 // Notified returns the func that stops it, after which fn is never called.

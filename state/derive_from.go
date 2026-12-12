@@ -21,17 +21,17 @@ import (
 	"reflect"
 )
 
-// KeysOf is a DerivedFieldOf's key, of the source subset: the one key in to that a source contributes to, the zero key
+// KeysOf is an DeriverOf's key, of the source subset: the one key in to that a source contributes to, the zero key
 // for none, the set of keys it contributes to, each once, empty for none, or a GenericSelector of them.
 type KeysOf[K1 comparable, T any, K2 comparable] interface {
 	func(K1, T) K2 | func(K1, T) []K2 | func(K1, T) GenericSelector[K2]
 }
 
-// DerivedFieldOf keeps one field of the Derived fields of a store's entries up to date from the subsets of source's
+// DeriverOf keeps one field of the Derived fields of a store's entries up to date from the subsets of source's
 // entries, another store's, such as each pod's requests summed onto its Node's usage. Each source entry contributes
 // contribution(key, subset) to field in the Derived fields under each key key(key, subset) returns in the store,
 // dispatched to the contribution's Update as Contribution describes. field is the field's generated handle in its
-// Fields, a Field or a HoldableField, such as Fields.Usage. A join is a DerivedField onto an entry, such as a Node
+// Fields, a DerivedField, a PermitField or a NoteField, such as Fields.Usage. A join is a Deriver onto an entry, such as a Node
 // onto the entry of each pod bound to it.
 //
 // key returns one key, a zero key meaning a source contributes to nothing, a set of keys, a single key being a set of
@@ -42,7 +42,7 @@ type KeysOf[K1 comparable, T any, K2 comparable] interface {
 //
 // The subset is the part of the source entry key and contribution read, and nothing else of the store: ObjectSubset for
 // the object alone, the source store's Reader for the whole entry, or a SubsetOf. A subset that
-// depends on another store's entries reads them from the source's own entry, where a DerivedField of that store carries
+// depends on another store's entries reads them from the source's own entry, where a Deriver of that store carries
 // them, as a pod's Volumes carry its PVCs' drivers; a key that depends on them is a GenericSelector, which a write of
 // the target re-resolves.
 //
@@ -50,10 +50,10 @@ type KeysOf[K1 comparable, T any, K2 comparable] interface {
 // is skipped if the two are Equal. Any other change recomputes key and contribution from the entry the store holds then and commits them, and an unchanged
 // contribution to the same keys moves no field and notifies no one. A sweep's touch, and a commit redone because its
 // source slot changed, instead compare the subset with the one the source's committed record was computed from, under
-// the target's lock, and an equal one commits nothing; a source whose record contributes nothing and holds no hold keeps
+// the target's lock, and an equal one commits nothing; a source whose record contributes nothing and has no permit keeps
 // no subset to compare with, so that a pod that counts nowhere costs the target nothing, and recomputes. A source that
-// holds a hold Reserve granted is skipped as any is on a change that leaves its subset Equal, which moves no
-// contribution, but its touch or redone commit skips the comparison and commits, so the hold ends on the commit whose
+// has a permit or a note is skipped as any is on a change that leaves its subset Equal, which moves no
+// contribution, but its touch or redone commit skips the comparison and commits, so a permit ends on the commit whose
 // contribution covers it, or when its object goes. A recompute that read a source slot before it changed is refused at
 // commit, and the change's own recompute holds. A Reader's whole entry is never compared: each change and touch of its
 // source recomputes it.
@@ -62,24 +62,23 @@ type KeysOf[K1 comparable, T any, K2 comparable] interface {
 // lock, or on the one building the store, for its sweep of source's entries. So they may block, and may read or write
 // any store, source included: a source write they make is a change of its own, and the recompute it overtakes is
 // refused at commit and redone from the newer entry. Blocking delays that change's commit, and in the sweep delays
-// WithDerived and the store's sync, until they return. The subset and its Equal run there too, and also under the
+// WithDeriver and the store's sync, until they return. The subset and its Equal run there too, and also under the
 // target's lock, when a commit compares the subset with the one its committed record was computed from, so they're pure
 // and cheap and never block, as Subset says. A GenericSelector's resolve, terms and Equal, and field, run under the
 // target's lock too. What key and contribution read of a store other than through the subset isn't followed: a change
 // of it recomputes nothing.
 //
-// The DerivedField is unbound: WithDerived builds it into one store, of K2 and O2, the store field's handle names. The
+// The Deriver is unbound: WithDeriver builds it into one store, of K2 and O2, the store field's handle names. The
 // store applies source's entries
 // as it's built, and each change of them after source's lock is released, so it can briefly lag source; it's synced
-// once source is. A HoldableField's Holds hold on the field it writes, as provisional contributions of its sources,
-// which their real ones cover.
+// once source is. A PermitField's Issuer issues permits on the field it writes, as provisional contributions of its
+// sources, which their real ones cover. A Deriver's value is a function of the stores' facts: rebuilding the store from
+// its objects gives the same value. A value that fails this is a permit or a note.
 //
-// It panics if an opt doesn't configure a DerivedField, or if field is the zero Field. Building it into a store panics
+// It panics if field is the zero Field. Building it into a store panics
 // if it's built into that store already.
-func DerivedFieldOf[K2 comparable, O2 any, K1 comparable, O1, D1 any, T Equaler[T], D2, F any, C Contribution[F, C], KS KeysOf[K1, T, K2]](
-	source sourceOf[K1, O1, D1, T], key KS, contribution func(K1, T) C, field FieldHandle[K2, O2, D2, F],
-	opts ...DeriveOption) *DerivedField[K1, K2, O2, D2, C] {
-	cfg := deriveConfigOf[O1](opts)
+func DeriverOf[K2 comparable, O2 any, K1 comparable, O1, D1 any, T Equaler[T], D2, F any, C Contribution[F, C], KS KeysOf[K1, T, K2]](
+	source sourceOf[K1, O1, D1, T], key KS, contribution func(K1, T) C, field FieldHandle[K2, O2, D2, F]) *Deriver[K1, K2, O2, D2, C] {
 	f := handleOf(field)
 	keyOf, selOf, set := recordKeys[K1, T, K2, C](any(key))
 	src := source.sourceSubset()
@@ -87,33 +86,31 @@ func DerivedFieldOf[K2 comparable, O2 any, K1 comparable, O1, D1 any, T Equaler[
 	if src.entry {
 		how = never
 	}
-	return &DerivedField[K1, K2, O2, D2, C]{build: func(to *Store[K2, O2, D2]) *builtField[K1, K2, O2, D2, C] {
+	return &Deriver[K1, K2, O2, D2, C]{build: func(to *Store[K2, O2, D2]) *builtField[K1, K2, O2, D2, C] {
 		d := &builtField[K1, K2, O2, D2, C]{}
-		derive(d, src, how, to, keyOf, selOf, set, contribution, f, cfg)
+		derive(d, src, how, to, keyOf, selOf, set, contribution, f)
 		return d
 	}}
 }
 
-// DeriveFromSelf is DerivedFieldOf of the store it's built into, from the subset subset picks out of each of its
+// SelfDeriverOf is DeriverOf of the store it's built into, from the subset subset picks out of each of its
 // entries, such as a Node's repair matches onto its own entry: key, contribution and field, its generated handle, are
-// DerivedFieldOf's, of that subset.
-// key and contribution run under no store's lock, as DerivedFieldOf's do, so they may block and may read or write any
-// store, this one included; subset may run under this store's lock, as DerivedFieldOf's subset may under its target's,
-// and field does, so they're pure and cheap and never block. It panics as DerivedFieldOf does.
-func DeriveFromSelf[K comparable, O, D any, T Equaler[T], F any, C Contribution[F, C], KS KeysOf[K, T, K]](
-	subset func(K, Entry[O, D]) T, key KS, contribution func(K, T) C, field FieldHandle[K, O, D, F],
-	opts ...DeriveOption) *DerivedField[K, K, O, D, C] {
-	cfg := deriveConfigOf[O](opts)
+// DeriverOf's, of that subset.
+// key and contribution run under no store's lock, as DeriverOf's do, so they may block and may read or write any
+// store, this one included; subset may run under this store's lock, as DeriverOf's subset may under its target's,
+// and field does, so they're pure and cheap and never block. It panics as DeriverOf does.
+func SelfDeriverOf[K comparable, O, D any, T Equaler[T], F any, C Contribution[F, C], KS KeysOf[K, T, K]](
+	subset func(K, Entry[O, D]) T, key KS, contribution func(K, T) C, field FieldHandle[K, O, D, F]) *Deriver[K, K, O, D, C] {
 	f := handleOf(field)
 	keyOf, selOf, set := recordKeys[K, T, K, C](any(key))
-	return &DerivedField[K, K, O, D, C]{build: func(to *Store[K, O, D]) *builtField[K, K, O, D, C] {
+	return &Deriver[K, K, O, D, C]{build: func(to *Store[K, O, D]) *builtField[K, K, O, D, C] {
 		d := &builtField[K, K, O, D, C]{}
-		derive(d, SubsetOf(to.Reader, subset), compared, to, keyOf, selOf, set, contribution, f, cfg)
+		derive(d, SubsetOf(to.Reader, subset), compared, to, keyOf, selOf, set, contribution, f)
 		return d
 	}}
 }
 
-// sourceOf is what a DerivedFieldOf reads: a Subset of another store's entries, or its Reader, whose subset is the
+// sourceOf is what an DeriverOf reads: a Subset of another store's entries, or its Reader, whose subset is the
 // whole entry, entrySubset.
 type sourceOf[K comparable, O, D any, T Equaler[T]] interface {
 	sourceSubset() *Subset[K, O, D, T]
@@ -123,33 +120,34 @@ func (r Reader[K, O, D]) sourceSubset() *Subset[K, O, D, Entry[O, D]] { return e
 
 func (t *Subset[K, O, D, T]) sourceSubset() *Subset[K, O, D, T] { return t }
 
-// DerivedField is how one field of the Derived fields of a store's entries is kept up to date from the subsets of
-// another store's entries, or of its own: what DerivedFieldOf and DeriveFromSelf return, and WithDerived builds into a
-// store. It holds no state of its own, so one DerivedField can be built into any number of stores, each following its
-// source from the moment it's built, though into each only once.
-type DerivedField[K1, K2 comparable, O2, D2, C any] struct {
+// Deriver is how one field of the Derived fields of a store's entries is kept up to date from the subsets of
+// another store's entries, or of its own: what DeriverOf and SelfDeriverOf return, and WithDeriver builds into a
+// store. It holds no state of its own, so one Deriver can be built into any number of stores, each following its
+// source from the moment it's built, though into each only once. A Deriver's value is a function of the stores' facts:
+// rebuilding the store from its objects gives the same value. A value that fails this is a permit or a note.
+type Deriver[K1, K2 comparable, O2, D2, C any] struct {
 	build func(to *Store[K2, O2, D2]) *builtField[K1, K2, O2, D2, C]
 }
 
-// in returns d's state in to, and panics if WithDerived didn't build d into to.
-func (d *DerivedField[K1, K2, O2, D2, C]) in(to *Store[K2, O2, D2]) *builtField[K1, K2, O2, D2, C] {
+// in returns d's state in to, and panics if WithDeriver didn't build d into to.
+func (d *Deriver[K1, K2, O2, D2, C]) in(to *Store[K2, O2, D2]) *builtField[K1, K2, O2, D2, C] {
 	to.s.mu.Lock()
 	e, ok := to.s.derived[d].(*builtField[K1, K2, O2, D2, C])
 	to.s.mu.Unlock()
 	if !ok {
-		panic(fmt.Sprintf("a DerivedField of %s read of a store WithDerived didn't build it into", reflect.TypeFor[D2]()))
+		panic(fmt.Sprintf("a Deriver of %s read of a store WithDeriver didn't build it into", reflect.TypeFor[D2]()))
 	}
 	return e
 }
 
-// bind builds d into to, as WithDerived does.
-func (d *DerivedField[K1, K2, O2, D2, C]) bind(to *Store[K2, O2, D2]) {
+// bind builds d into to, as WithDeriver does.
+func (d *Deriver[K1, K2, O2, D2, C]) bind(to *Store[K2, O2, D2]) {
 	c := to.s
 	c.mu.Lock()
 	_, built := c.derived[d]
 	c.mu.Unlock()
 	if built {
-		panic(fmt.Sprintf("WithDerived of one DerivedField into a store of %s twice", reflect.TypeFor[D2]()))
+		panic(fmt.Sprintf("WithDeriver of one Deriver into a store of %s twice", reflect.TypeFor[D2]()))
 	}
 	e := d.build(to)
 	c.mu.Lock()
@@ -157,12 +155,12 @@ func (d *DerivedField[K1, K2, O2, D2, C]) bind(to *Store[K2, O2, D2]) {
 	c.mu.Unlock()
 }
 
-// derive builds d, a DerivedField's state in to, from the subsets of src's entries: keyOf or selOf, whichever isn't
+// derive builds d, a Deriver's state in to, from the subsets of src's entries: keyOf or selOf, whichever isn't
 // nil, returns a source's record or selector, of its subset, set is whether the record is keyed by a set, and
 // contribution is the record's value. how is how it compares subsets.
 func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contribution[F, C]](d *builtField[K1, K2, O2, D2, C],
 	src *Subset[K1, O1, D1, T], how comparing, to *Store[K2, O2, D2], keyOf func(K1, T) record[K2, C],
-	selOf func(K1, T) GenericSelector[K2], set bool, contribution func(K1, T) C, field Field[K2, O2, D2, F], cfg deriveConfig) {
+	selOf func(K1, T) GenericSelector[K2], set bool, contribution func(K1, T) C, field Field[K2, O2, D2, F]) {
 	compares := how == compared
 	d.uidOf = src.uidOf
 	d.update = func(fields *D2, next, prev C) {
@@ -175,27 +173,26 @@ func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contri
 	d.to = to.s
 	d.slots = map[K1]sourceSlot[K2, C]{}
 	d.covers = func(real, held C) bool { return real.Covers(held) }
-	d.onExpire = cfg.expired
 	d.set = set
 	if g, ok := src.core().(gated); ok && to.s.inherited == nil {
 		// The target joins the gate its first source joined, if it joins none WithGate.
 		to.s.inherited = g.joined()
 	}
 	if src.core() == any(to.s) {
-		// A DerivedField from a store onto itself, such as a Node's repair matches onto its entry, is synced once its
+		// A Deriver from a store onto itself, such as a Node's repair matches onto its entry, is synced once its
 		// sweep is: the store reports its own feed's sync.
 		d.fromSynced = func() bool { return true }
 	}
 	if selOf != nil {
 		d.selected = newSelection[K1, K2]()
 	}
-	// committed are the subsets each source's committed record was computed from, under to's lock, for a DerivedField
+	// committed are the subsets each source's committed record was computed from, under to's lock, for a Deriver
 	// that compares: only of a source the target keeps a slot for, with a real record or a hold, so that a source that
 	// contributes nothing, such as a terminal pod, keeps nothing, and an apply that finds it recomputes its record, which
-	// is none. A subset holds only what the DerivedField reads, never the source's slot, so no version of the source
+	// is none. A subset holds only what the Deriver reads, never the source's slot, so no version of the source
 	// entry, its object or its Derived fields, outlives the store's replacing it, however the entry changes.
 	committed := map[K1]T{}
-	// unchangedLocked returns whether k's subset t is the one its committed record was computed from, for a DerivedField
+	// unchangedLocked returns whether k's subset t is the one its committed record was computed from, for a Deriver
 	// that compares, and holds t in its place, so that the record keeps the subset of the newest slot it was found equal
 	// to.
 	unchangedLocked := func(k K1, t T, exists bool) bool {
@@ -309,7 +306,7 @@ func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contri
 	d.swept.Store(true)
 }
 
-// comparing is how a DerivedField compares its source's subsets.
+// comparing is how a Deriver compares its source's subsets.
 type comparing int
 
 const (
@@ -317,11 +314,11 @@ const (
 	// touch, and keeps no committed record to compare with, which on the cluster benchmarks costs more than it saves.
 	never comparing = iota
 	// compared compares a change's subsets, and the subset of the slot an apply reads with the one its committed record
-	// was computed from: a DerivedField's.
+	// was computed from: a Deriver's.
 	compared
 )
 
-// What a DerivedField's commit did with a recompute.
+// What a Deriver's commit did with a recompute.
 const (
 	subsetRefused = iota
 	subsetSkipped

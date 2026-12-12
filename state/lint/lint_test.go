@@ -73,7 +73,7 @@ var packages = []string{"controllers", "aliased", "plain", "gated", "stores", "g
 
 // TestRules checks each rule with a passing and a failing case: readonly's writes of held objects and Derived;
 // derived's keys and values that read a store, Subset values without a generated Equal, Contributions without a law
-// test and stores built WithDerived read only as a source; holds a path drops; wakes' RequeueAfter without a deadline
+// test and stores built WithDeriver read only as a source; permits a path drops; wakes' RequeueAfter without a deadline
 // or a poll; and gate's controllers registered outside it, stores added to a manager and builders called outside a
 // Register.
 func TestRules(t *testing.T) {
@@ -123,13 +123,13 @@ func TestNames(t *testing.T) {
 	for _, a := range lint.Analyzers {
 		got = append(got, a.Name)
 	}
-	if want := []string{"readonly", "derived", "holds", "wakes", "gate"}; fmt.Sprint(got) != fmt.Sprint(want) {
+	if want := []string{"readonly", "derived", "writers", "wakes", "gate"}; fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("rules are %v, want %v", got, want)
 	}
 }
 
 // readers are the testdata packages of derived's per-field check: one that declares a store's derived fields and
-// the DerivedFields of some, and one that reads them, in a reconcile, sources, wakes, a collector and a test.
+// the Derivers of some, and one that reads them, in a reconcile, sources, wakes, a collector and a test.
 var readers = []string{"readers/fields", "readers/controller"}
 
 // TestUnreadFields checks that UnreadFields, of what derived and Analyzer find of each package, reports the fields

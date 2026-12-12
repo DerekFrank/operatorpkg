@@ -17,7 +17,7 @@ type Window struct {
 	Start, End int64
 }
 
-// Usage is a generated contribution into itself, not comparable, which another package's held field may be.
+// Usage is a generated contribution into itself, not comparable, which another package's note field may be.
 //
 // +state:contribution=value
 type Usage struct {

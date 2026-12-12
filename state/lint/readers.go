@@ -34,12 +34,12 @@ const derivedMarker = "+state:derived"
 
 // FieldReads is what derived finds of one package for its per-field check, which reads cross packages: the fields
 // of the package's +state:derived structs, every read of a struct field, the function each is in, and how the
-// package's functions reach one another and a Source, a wake, a mapTo or a DerivedField. It's the result of the
+// package's functions reach one another and a Source, a wake, a mapTo or a Deriver. It's the result of the
 // derived and statelint analyzers; UnreadFields joins those of every package of a program, as Main does.
 //
 // A node is a function, a func literal or a package's initializers, or what carries one: a func-typed parameter,
 // variable or field, a function's func or Subset result, or a SubsetOf call. An edge from a to b says that b runs, or is
-// read, as a does: a calls b, or a Source, a DerivedField or a Wake takes b.
+// read, as a does: a calls b, or a Source, a Deriver or a WakeSource takes b.
 type FieldReads struct {
 	fields []declaredField
 	reads  []fieldRead
@@ -66,7 +66,7 @@ type passed struct {
 }
 
 // The roles a node runs in, as nodes: what reaches a node from roleWake runs in a source, a wake or a mapTo; from
-// roleDerive+field, as a DerivedField's input of that field; and from roleDeriveUnknown, as a DerivedField's input of a
+// roleDerive+field, as a Deriver's input of that field; and from roleDeriveUnknown, as a Deriver's input of a
 // field its handle doesn't name, which counts as a reader. A node no role reaches is a reader.
 const (
 	roleWake          = "role:wake"
@@ -286,7 +286,7 @@ func (w *walker) target(e ast.Expr) string {
 	return ""
 }
 
-// call records what a call in cur reaches: the function it calls; for a Subset, a Source, a Wake or a DerivedField,
+// call records what a call in cur reaches: the function it calls; for a Subset, a Source, a WakeSource or a Deriver,
 // the role each func or Subset it's passed runs in; and for any other call, each func or Subset it's passed, which the
 // parameter it's passed to runs.
 func (w *walker) call(call *ast.CallExpr, cur string) {
@@ -300,13 +300,13 @@ func (w *walker) call(call *ast.CallExpr, cur string) {
 		case !method && fn.Name() == "SubsetOf" && len(call.Args) == 2:
 			w.link(w.subsetKey(call), call.Args[1])
 			return
-		case !method && (fn.Name() == "DerivedFieldOf" || fn.Name() == "DeriveFromSelf") && len(call.Args) >= 4:
+		case !method && (fn.Name() == "DeriverOf" || fn.Name() == "SelfDeriverOf") && len(call.Args) >= 4:
 			role := w.deriveRole(call.Args[3])
 			for _, a := range call.Args[:3] {
 				w.link(role, a)
 			}
 			return
-		case !method && fn.Name() == "Wake" && len(call.Args) > 0:
+		case !method && fn.Name() == "WakeSource" && len(call.Args) > 0:
 			w.link(roleWake, call.Args[0])
 			return
 		case method && fn.Name() == "Source":
@@ -333,9 +333,9 @@ func (w *walker) call(call *ast.CallExpr, cur string) {
 	}
 }
 
-// deriveRole returns the role of a DerivedField's inputs, of the field its handle, a selector of the generated Fields,
-// names: the field of the selector's name of the handle's Derived type, its next-to-last type argument, as of a Field
-// and a HoldableField.
+// deriveRole returns the role of a Deriver's inputs, of the field its handle, a selector of the generated Fields,
+// names: the field of the selector's name of the handle's Derived type, its next-to-last type argument, as of a
+// DerivedField, a PermitField and a NoteField.
 
 func (w *walker) deriveRole(handle ast.Expr) string {
 	sel, ok := ast.Unparen(handle).(*ast.SelectorExpr)
@@ -485,12 +485,12 @@ func paramKey(fn *types.Func, i int) string {
 }
 
 // Finding is a field of a +state:derived struct without a reader: no read of it outside tests is outside a source, a
-// wake or a mapTo, nor an input of a DerivedField of a field that has one.
+// wake or a mapTo, nor an input of a Deriver of a field that has one.
 type Finding struct {
 	// Field is the field, as package.Type.Field, at Pos, its declaration.
 	Field string
 	Pos   token.Position
-	// Wakes are its reads in a source, a wake or a mapTo; Derives, the fields of the DerivedFields that read it, none of
+	// Wakes are its reads in a source, a wake or a mapTo; Derives, the fields of the Derivers that read it, none of
 	// which has a reader; Tests, its reads in tests.
 	Wakes   []token.Position
 	Derives []string
@@ -501,12 +501,12 @@ type Finding struct {
 func (f Finding) String() string { return f.Pos.String() + ": " + f.Message }
 
 // UnreadFields returns the fields of the +state:derived structs of reads, a program's packages', without a reader: a
-// read outside tests that is outside a source, a wake or a mapTo, and isn't an input of a DerivedField, or one that is
-// an input of a DerivedField of a field that has a reader, followed through any chain of them.
+// read outside tests that is outside a source, a wake or a mapTo, and isn't an input of a Deriver, or one that is
+// an input of a Deriver of a field that has a reader, followed through any chain of them.
 //
 // A read is in the function, or func literal, it's written in, and runs as what runs it does: a function or literal
-// a Source takes, as a subset, through a SubsetOf, or a mapTo, or a Wake as its count, runs in a wake; one a DerivedFieldOf
-// or DeriveFromSelf takes as its source, subset, key or contribution, as its field's input; and one nothing reaches,
+// a Source takes, as a subset, through a SubsetOf, or a mapTo, or a WakeSource as its count, runs in a wake; one an DeriverOf
+// or SelfDeriverOf takes as its source, subset, key or contribution, as its field's input; and one nothing reaches,
 // such as a Reconcile, a metrics collector or an exported function, is a reader. Calls, func values and Subsets are
 // followed through parameters, variables, fields and results, across packages.
 func UnreadFields(reads ...*FieldReads) []Finding {
@@ -649,7 +649,7 @@ func UnreadFields(reads ...*FieldReads) []Finding {
 			}
 		}
 	}
-	// A field read by a DerivedField has a reader if the field it derives has one.
+	// A field read by a Deriver has a reader if the field it derives has one.
 	for changed := true; changed; {
 		changed = false
 		for field, into := range derives {
@@ -691,15 +691,15 @@ func UnreadFields(reads ...*FieldReads) []Finding {
 // findingMessage says why f has no reader and what to do: delete it with what computes it, since waking on what it's
 // derived from is Source's job.
 func findingMessage(f Finding) string {
-	const fix = "delete it with the DerivedField that computes it, since waking on what it's derived from is its store's Source's job, narrowed"
+	const fix = "delete it with the Deriver that computes it, since waking on what it's derived from is its store's Source's job, narrowed"
 	var why string
 	switch {
 	case len(f.Wakes) > 0 && len(f.Derives) > 0:
-		why = fmt.Sprintf("is read only as a source and by the DerivedFields of %s, none of which has a reader", strings.Join(f.Derives, ", "))
+		why = fmt.Sprintf("is read only as a source and by the Derivers of %s, none of which has a reader", strings.Join(f.Derives, ", "))
 	case len(f.Wakes) > 0:
 		why = "is read only as a source"
 	case len(f.Derives) > 0:
-		why = fmt.Sprintf("is read only by the DerivedFields of %s, none of which has a reader", strings.Join(f.Derives, ", "))
+		why = fmt.Sprintf("is read only by the Derivers of %s, none of which has a reader", strings.Join(f.Derives, ", "))
 	case len(f.Tests) > 0:
 		why = "is read only in tests"
 	default:

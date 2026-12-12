@@ -31,17 +31,17 @@ func TestContribution(t *testing.T) {
 	statetest.ExpectContribution(t, 0, tested(1), tested(2))
 }
 
-// A test's DerivedField's keys and values may read what they like.
+// A test's Deriver's keys and values may read what they like.
 func TestDerivesFromStores(t *testing.T) {
 	s := state.NewStore[string, string, Counts]()
 	sub := state.SubsetOf(s.Reader, func(string, state.Entry[string, Counts]) zero { return zero{} })
-	state.DerivedFieldOf[string, string](sub, nil, func(k string, _ zero) int {
+	state.DeriverOf[string, string](sub, nil, func(k string, _ zero) int {
 		_, _ = s.Get(k)
 		return 0
 	}, active)
 }
 
-// A test requeues, reserves and drops holds, and derives a store it only wakes on, unreported. It writes no held
+// A test requeues, issues and drops permits, and derives a store it only wakes on, unreported. It writes no held
 // object, through a client or StatusConditions(), as no other code does.
 func TestUnreported(t *testing.T) {
 	var fleets *Fleets
@@ -51,9 +51,9 @@ func TestUnreported(t *testing.T) {
 	_ = shared.Object.StatusConditions()                       // want `shared.Object is the informer cache's object, which StatusConditions\(\) writes`
 	_ = Result{RequeueAfter: time.Second}
 	var p *NodePools
-	p.ReserveNodes("a", 1, 1)
-	wakes := state.NewStore[string, string, Counts](state.WithDerived(state.DerivedFieldOf[string, string](fleets.Reader, nil, nil, active)))
+	p.IssueNodes("a", 1, 1)
+	wakes := state.NewStore[string, string, Counts](state.WithDeriver(state.DeriverOf[string, string](fleets.Reader, nil, nil, active)))
 	_ = wakes.Source(nil)
-	var h *state.Holds[string, string, string, Counts, int]
-	h.Reserve("a", nil, nil, 0, nil, nil)
+	var iss *state.Issuer[string, string, string, Counts, int]
+	iss.Issue("a", nil, nil, 0, nil, nil)
 }

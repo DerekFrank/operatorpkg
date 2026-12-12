@@ -111,12 +111,12 @@ var _ = ginkgo.Describe("Entry helpers", func() {
 	})
 })
 
-var _ = ginkgo.Describe("CountIf and CountOne", func() {
+var _ = ginkgo.Describe("OneIf and One", func() {
 	ginkgo.It("should count one for a set flag and for any source", func() {
-		Expect(CountIf(true)).To(Equal(Sum[int]{N: 1}))
-		Expect(CountIf(false)).To(Equal(Sum[int]{}))
-		Expect(CountOne(types.NamespacedName{}, struct{}{})).To(Equal(Sum[int]{N: 1}))
-		Expect(CountOne("", 0)).To(Equal(Sum[int]{N: 1}))
+		Expect(OneIf(true)).To(Equal(Sum[int]{N: 1}))
+		Expect(OneIf(false)).To(Equal(Sum[int]{}))
+		Expect(One(types.NamespacedName{}, struct{}{})).To(Equal(Sum[int]{N: 1}))
+		Expect(One("", 0)).To(Equal(Sum[int]{N: 1}))
 	})
 })
 
@@ -149,9 +149,9 @@ var _ = ginkgo.Describe("Source with mapTo", func() {
 		pvcs.Feed(types.NamespacedName{Namespace: "default", Name: "unused"}, "efs")
 		Expect(drain(queue)).To(BeEmpty(), "want nothing for a request that maps to none")
 	})
-	ginkgo.It("should refuse to fold into a Wake, and take at most one mapTo", func() {
+	ginkgo.It("should refuse to fold into a WakeSource, and take at most one mapTo", func() {
 		pvcs := NewStore[types.NamespacedName, string, struct{}]()
-		Expect(func() { Wake(nil, pvcs.Source(nil, mountedBy)) }).To(PanicWith(ContainSubstring("isn't a store's unmapped Source")))
+		Expect(func() { WakeSource(nil, pvcs.Source(nil, mountedBy)) }).To(PanicWith(ContainSubstring("isn't a store's unmapped Source")))
 		Expect(func() { pvcs.Source(nil, mountedBy, mountedBy) }).To(PanicWith(ContainSubstring("want at most one")))
 	})
 	ginkgo.It("should wait for its source to sync", func() {

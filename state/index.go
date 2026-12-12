@@ -98,17 +98,17 @@ func (x *indexState[K, O, D, V]) descriptor() any { return x.index }
 // each key's entry as it yields, so it skips a key whose entry has since gone, and each entry is from one moment, as
 // Reader.List's are; an entry that changed since the keys were read may no longer return v, so a reader re-checks it.
 //
-// Each object is the store's own, as Reader.List's are, and its fields leave out what's held WithoutHolds. It panics
+// Each object is the store's own, as Reader.List's are, and its fields leave out what's held WithoutPermits. It panics
 // if WithIndex didn't build the index into store.
 func (x *Index[K, O, D, V]) List(store Reader[K, O, D], v V, opts ...ReadOption) iter.Seq2[K, Entry[O, D]] {
-	unheld := withoutHoldsIn(opts)
+	unheld := withoutPermitsIn(opts)
 	r := Reader[K, O, D]{store.s}
 	ks, _ := x.in(store.s).keys.Load(v)
 	return func(yield func(K, Entry[O, D]) bool) {
 		for k := range ks.list() {
 			e, ok := r.get(k)
 			if unheld {
-				e = e.withoutHolds()
+				e = e.withoutPermits()
 			}
 			if ok && !yield(k, e) {
 				return
@@ -126,7 +126,7 @@ func (x *indexState[K, O, D, V]) lookup(v V) keySet[K] {
 }
 
 // indexLocked moves key in each index to the values of next, the slot about to be stored under it from cur, and
-// appends to c.touched the terms the move touched, for the store's selector DerivedFields: none while it has none, and
+// appends to c.touched the terms the move touched, for the store's selector Derivers: none while it has none, and
 // none of an index none of them registers on.
 func (c *core[K, O, D]) indexLocked(key K, cur, next *slot[O, D]) {
 	// An entry at the version it was indexed at has the values it was indexed under, as values is pure.

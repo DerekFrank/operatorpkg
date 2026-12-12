@@ -64,30 +64,30 @@ var _ = ginkgo.Describe("Field versions", func() {
 		Expect(e.Derived.poolUsage).To(Equal(poolUsage{CPU: 2, Count: 1}))
 	})
 	ginkgo.It("should keep a field's version across writes of the entry's object and its other fields", func() {
-		nodeClaims, s, _ := newStores()
-		reserved := backoffField.Holds(s)
+		reserved := NotetakerOf(backoffField)
+		nodeClaims, s, _ := newStores(WithNotetaker(reserved))
 		put(nodeClaims, nodeClaim("a", "x", 1, "1"))
 		usageAt := versionOf(s, "x", usageVersion)
 
 		s.Feed("x", "pool x")
 		Expect(versionOf(s, "x", usageVersion)).To(Equal(usageAt), "after a feed of the entry's object")
 
-		_, ok := reserved.Set("x", []string{"x"}, backoff{3}, 0, func(string, Entry[string, poolFields]) bool { return true })
+		_, ok := reserved.Jot("x", []string{"x"}, backoff{3}, 0, func(string, Entry[string, poolFields]) bool { return true })
 		Expect(ok).To(BeTrue())
 		reservedAt := versionOf(s, "x", backoffField.Field)
-		Expect(reservedAt).To(BeNumerically(">", usageAt), "the field Set wrote")
-		Expect(versionOf(s, "x", usageVersion)).To(Equal(usageAt), "after a Set of another field")
+		Expect(reservedAt).To(BeNumerically(">", usageAt), "the field Jot wrote")
+		Expect(versionOf(s, "x", usageVersion)).To(Equal(usageAt), "after a Jot of another field")
 		e, _ := s.Get("x")
-		Expect(VersionOf(e, backoffField.Field)).To(Equal(reservedAt), "VersionOf the held field, its version")
+		Expect(VersionOf(e, backoffField.Field)).To(Equal(reservedAt), "VersionOf the note field, its version")
 
-		_, ok = reserved.Set("x", []string{"x"}, backoff{3}, 0, func(string, Entry[string, poolFields]) bool { return true })
+		_, ok = reserved.Jot("x", []string{"x"}, backoff{3}, 0, func(string, Entry[string, poolFields]) bool { return true })
 		Expect(ok).To(BeTrue())
-		Expect(versionOf(s, "x", backoffField.Field)).To(Equal(reservedAt), "a Set of an Equal value")
+		Expect(versionOf(s, "x", backoffField.Field)).To(Equal(reservedAt), "a Jot of an Equal value")
 
 		put(nodeClaims, nodeClaim("a", "x", 2, "2"))
-		Expect(versionOf(s, "x", backoffField.Field)).To(Equal(reservedAt), "after a DerivedField's commit to another field")
-		reserved.Release("x")
-		Expect(versionOf(s, "x", backoffField.Field)).To(BeNumerically(">", reservedAt), "a Release that changes the field")
+		Expect(versionOf(s, "x", backoffField.Field)).To(Equal(reservedAt), "after a Deriver's commit to another field")
+		reserved.Discard("x")
+		Expect(versionOf(s, "x", backoffField.Field)).To(BeNumerically(">", reservedAt), "a Discard that changes the field")
 	})
 	ginkgo.It("should never repeat a field's version once its entry goes and comes back", func() {
 		nodeClaims, s, _ := newStores()
@@ -155,9 +155,9 @@ var _ = ginkgo.Describe("Field versions", func() {
 		Expect(f.changed(&nestedFields{Parity: 1}, &nestedFields{Parity: 3})).To(BeFalse(), "equal by the FieldAt's equal")
 		Expect(f.changed(&nestedFields{Parity: 1}, &nestedFields{Parity: 2})).To(BeTrue())
 	})
-	ginkgo.It("should panic on a DerivedField of the zero Field", func() {
+	ginkgo.It("should panic on a Deriver of the zero Field", func() {
 		Expect(func() {
-			DerivedFieldOf[string, string](NewStore[string, int, struct{}]().Reader, func(k string, _ Entry[int, struct{}]) string { return k },
+			DeriverOf[string, string](NewStore[string, int, struct{}]().Reader, func(k string, _ Entry[int, struct{}]) string { return k },
 				func(string, Entry[int, struct{}]) Sum[int] { return Sum[int]{N: 1} }, Field[string, string, poolFields, int]{})
 		}).To(PanicWith(ContainSubstring("the zero Field")))
 	})
@@ -176,56 +176,57 @@ func TestVersionOfAllocatesNothing(t *testing.T) {
 	}
 }
 
-var _ = ginkgo.Describe("SetAt", func() {
+var _ = ginkgo.Describe("JotAt", func() {
 	admitAll := func(string, Entry[string, poolFields]) bool { return true }
-	ginkgo.It("should set at the version the caller read, and reject a write whose field moved since with a Conflict", func() {
-		s := newPools()
-		reserved := backoffField.Holds(s)
+	ginkgo.It("should jot at the version the caller read, and reject a write whose field moved since with a conflict", func() {
+		reserved := NotetakerOf(backoffField)
+		s := newPools(WithNotetaker(reserved))
 		s.Feed("x", "pool x")
 		e, _ := s.Get("x")
 		read := VersionOf(e, backoffField.Field)
-		_, ok, err := reserved.SetAt(read, "x", []string{"x"}, backoff{1}, 0, admitAll)
+		_, ok, err := reserved.JotAt(read, "x", []string{"x"}, backoff{1}, 0, admitAll)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(ok).To(BeTrue())
 		Expect(fields(s, "x").Backoff.Level).To(Equal(1))
 
 		// A second write from the same read lost the race: it's rejected, and holds nothing.
-		_, ok, err = reserved.SetAt(read, "x", []string{"x"}, backoff{2}, 0, admitAll)
-		var conflict *Conflict
-		Expect(errors.As(err, &conflict)).To(BeTrue(), "want a Conflict, got %v", err)
-		Expect(conflict.Read).To(Equal(read))
-		Expect(conflict.Current).To(Equal(versionOf(s, "x", backoffField.Field)))
+		_, ok, err = reserved.JotAt(read, "x", []string{"x"}, backoff{2}, 0, admitAll)
+		var moved *conflict
+		Expect(errors.As(err, &moved)).To(BeTrue(), "want a conflict, got %v", err)
+		Expect(moved.read).To(Equal(read))
+		Expect(moved.current).To(Equal(versionOf(s, "x", backoffField.Field)))
 		Expect(ok).To(BeFalse())
-		Expect(fields(s, "x").Backoff.Level).To(Equal(1), "a rejected write holds nothing")
+		Expect(fields(s, "x").Backoff.Level).To(Equal(1), "a rejected write writes nothing")
 
 		// Reread, it applies.
 		e, _ = s.Get("x")
-		_, ok, err = reserved.SetAt(VersionOf(e, backoffField.Field), "x", []string{"x"}, backoff{2}, 0, admitAll)
+		_, ok, err = reserved.JotAt(VersionOf(e, backoffField.Field), "x", []string{"x"}, backoff{2}, 0, admitAll)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(ok).To(BeTrue())
 		Expect(fields(s, "x").Backoff.Level).To(Equal(2))
 	})
 	ginkgo.It("should not conflict on a write of the entry's object or its other fields since the read", func() {
-		nodeClaims, s, _ := newStores()
-		reserved := backoffField.Holds(s)
+		reserved := NotetakerOf(backoffField)
+		nodeClaims, s, _ := newStores(WithNotetaker(reserved))
 		s.Feed("x", "pool x")
 		e, _ := s.Get("x")
 		put(nodeClaims, nodeClaim("a", "x", 1, "1"))
 		s.Feed("x", "pool x, renamed")
-		_, ok, err := reserved.SetAt(VersionOf(e, backoffField.Field), "x", []string{"x"}, backoff{1}, 0, admitAll)
+		_, ok, err := reserved.JotAt(VersionOf(e, backoffField.Field), "x", []string{"x"}, backoff{1}, 0, admitAll)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(ok).To(BeTrue())
 	})
-	ginkgo.It("should return the key that refused, and no Conflict, for a write its admit refuses", func() {
-		reserved := backoffField.Holds(newPools())
-		refused, ok, err := reserved.SetAt(0, "x", []string{"x"}, backoff{1}, 0, func(string, Entry[string, poolFields]) bool { return false })
+	ginkgo.It("should return the key that refused, and no conflict, for a write its admit refuses", func() {
+		reserved := NotetakerOf(backoffField)
+		newPools(WithNotetaker(reserved))
+		refused, ok, err := reserved.JotAt(0, "x", []string{"x"}, backoff{1}, 0, func(string, Entry[string, poolFields]) bool { return false })
 		Expect(err).ToNot(HaveOccurred())
 		Expect(ok).To(BeFalse())
 		Expect(refused).To(Equal("x"))
 	})
 	ginkgo.It("should let exactly one of concurrent writers from one read apply", func() {
-		s := newPools()
-		reserved := backoffField.Holds(s)
+		reserved := NotetakerOf(backoffField)
+		s := newPools(WithNotetaker(reserved))
 		s.Feed("x", "pool x")
 		for round := range 100 {
 			e, _ := s.Get("x")
@@ -234,7 +235,7 @@ var _ = ginkgo.Describe("SetAt", func() {
 			var wg sync.WaitGroup
 			for w := range 8 {
 				wg.Go(func() {
-					if _, ok, err := reserved.SetAt(read, "x", []string{"x"}, backoff{round*8 + w + 1}, 0, admitAll); ok && err == nil {
+					if _, ok, err := reserved.JotAt(read, "x", []string{"x"}, backoff{round*8 + w + 1}, 0, admitAll); ok && err == nil {
 						applied.Add(1)
 					}
 				})

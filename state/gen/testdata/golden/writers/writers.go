@@ -1,6 +1,7 @@
-// Package holds covers +state:holds: a Derived struct whose held fields get a state.HoldableField, of the store's key
-// or of the source key type the marker names, and whose others a state.Field.
-package holds
+// Package writers covers +state:permits and +state:notes: a Derived struct whose permit field gets a
+// state.PermitField and whose note field a state.NoteField, each of the store's key or of the source key type the
+// marker names, and whose others a state.DerivedField.
+package writers
 
 import (
 	corev1 "k8s.io/api/core/v1"
@@ -19,7 +20,7 @@ func (n Nominations) Equal(o Nominations) bool { return n == o }
 // Covers returns whether n nominates anything.
 func (n Nominations) Covers(Nominations) bool { return n != 0 }
 
-// Usage is a generated contribution into itself, which a held field may be though its methods are generated.
+// Usage is a generated contribution into itself, which a permit field may be though its methods are generated.
 //
 // +state:contribution=sum
 type Usage struct {
@@ -27,22 +28,22 @@ type Usage struct {
 	CPU  int64
 }
 
-// NodeClaimDerived mixes held fields, one of a hand-written contribution and one of a generated one, with fields
-// that aren't held.
+// NodeClaimDerived mixes a note field of a hand-written contribution and a permit field of a generated one with
+// fields only Derivers write.
 //
 // +state:derived:store=NodeClaim,key=string,object=*corev1.Node
 type NodeClaimDerived struct {
 	Cost float64
-	// Nominations are held for pods a scheduling pass nominated, keyed by their namespaced names.
+	// Nominations are notes of pods a scheduling pass nominated, keyed by their namespaced names.
 	//
-	// +state:holds,source=types.NamespacedName
+	// +state:notes,source=types.NamespacedName
 	Nominations Nominations
 	Deleting    bool
-	Usage       Usage // +state:holds
+	Usage       Usage // +state:permits
 	Phase       corev1.NodePhase
 }
 
-// nominationInputs reads a held field's version.
+// nominationInputs reads a note field's version.
 //
 // +state:equal
 type nominationInputs struct {
@@ -50,5 +51,5 @@ type nominationInputs struct {
 	deleting    bool
 }
 
-// nominated is the source a nomination is held for.
+// nominated is the source a nomination is a note of.
 var nominated types.NamespacedName

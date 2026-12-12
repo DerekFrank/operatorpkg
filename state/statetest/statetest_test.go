@@ -53,9 +53,9 @@ func TestKeysAndDerivedOf(t *testing.T) {
 	})
 	pods := state.NewObjectStore[types.NamespacedName, *corev1.Pod, struct{}](objects.Source(&corev1.Pod{}), gate, state.WithIndex(podsByNode))
 	nodes := state.NewObjectStore[string, *corev1.Node, nodePods](objects.Source(&corev1.Node{}), gate,
-		state.WithDerived(state.DerivedFieldOf[string, *corev1.Node](state.ObjectSubset(pods.Reader),
+		state.WithDeriver(state.DeriverOf[string, *corev1.Node](state.ObjectSubset(pods.Reader),
 			func(_ types.NamespacedName, o state.Object[*corev1.Pod]) string { return o.Object.Spec.NodeName },
-			state.CountOne[types.NamespacedName, state.Object[*corev1.Pod]], podsField)))
+			state.One[types.NamespacedName, state.Object[*corev1.Pod]], podsField)))
 	defer pods.Close()
 	defer nodes.Close()
 	go func() { _ = pods.Start(ctx) }()

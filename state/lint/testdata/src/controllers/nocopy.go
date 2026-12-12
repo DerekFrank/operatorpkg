@@ -130,9 +130,9 @@ func writeMethods(pools Pools) {
 }
 
 // writeSources writes the objects of each source of the store's own: a range over a List, with or without an option,
-// and an entry the function is passed; and a state method named Set*, which writes no object.
-func writeSources(pools Pools, passed PoolEntry, h *state.Holds[string, string, string, Counts, int]) {
-	for _, e := range pools.List(state.WithoutHolds()) {
+// and an entry the function is passed; and a Notetaker's Jot and JotAt, which write no object.
+func writeSources(pools Pools, passed PoolEntry, h *state.Notetaker[string, string, string, Counts, int]) {
+	for _, e := range pools.List(state.WithoutPermits()) {
 		e.Object.Conditions = nil // want `e.Object.Conditions writes through an object a store holds`
 	}
 	for _, e := range pools.List() {
@@ -141,6 +141,6 @@ func writeSources(pools Pools, passed PoolEntry, h *state.Holds[string, string, 
 	}
 	passed.Object.Conditions = nil // want `passed.Object.Conditions writes through an object a store holds`
 	passed.Object.DeepCopy().Conditions = nil
-	_, _ = h.Set("a", nil, 1, 0, nil)
-	_, _, _ = h.SetAt(1, "a", nil, 1, 0, nil)
+	_, _ = h.Jot("a", nil, 1, 0, nil)
+	_, _, _ = h.JotAt(1, "a", nil, 1, 0, nil)
 }

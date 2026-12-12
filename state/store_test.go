@@ -44,7 +44,7 @@ type poolFields struct {
 	Backoff backoff
 }
 
-// backoff is a NodePool's drift back-off, a held-only field: its own contribution, which only what's Set sets.
+// backoff is a NodePool's drift back-off, a note field: its own contribution, which only its Notetaker's notes set.
 type backoff struct{ Level int }
 
 func (b backoff) Update(backoff, backoff) backoff { return b }
@@ -57,15 +57,15 @@ var poolHandles = struct {
 	Usage    Field[string, string, poolFields, poolUsage]
 	Reserved Field[string, string, poolFields, int]
 	Claims   Field[string, string, poolFields, int]
-	Backoff  HoldableField[string, string, string, poolFields, backoff]
+	Backoff  NoteField[string, string, string, poolFields, backoff]
 }{
 	Usage:    FieldAt[string, string](0, "poolFields.poolUsage", func(f *poolFields) *poolUsage { return &f.poolUsage }, func(a, b poolUsage) bool { return a == b }),
 	Reserved: FieldAt[string, string](1, "poolFields.Reserved", func(f *poolFields) *int { return &f.Reserved }, func(a, b int) bool { return a == b }),
 	Claims:   FieldAt[string, string](2, "poolFields.Claims", func(f *poolFields) *int { return &f.Claims }, func(a, b int) bool { return a == b }),
-	Backoff:  HoldableFieldAt[string, string, string](3, "poolFields.Backoff", func(f *poolFields) *backoff { return &f.Backoff }),
+	Backoff:  NoteFieldAt[string, string, string](3, "poolFields.Backoff", func(f *poolFields) *backoff { return &f.Backoff }),
 }
 
-// backoffField is the HoldableField of each NodePool's back-off.
+// backoffField is the NoteField of each NodePool's back-off.
 var backoffField = poolHandles.Backoff
 
 // poolUsage is the field of a NodePool's fields its NodeClaims' usage contributes to.
@@ -138,12 +138,12 @@ func newPools(opts ...StoreOption) *pools {
 // it, built with opts too.
 func newStores(opts ...StoreOption) (*nodeClaimStore, *pools, *builtField[types.NamespacedName, string, string, poolFields, usage]) {
 	nodeClaims := newNodeClaims()
-	d := DerivedFieldOf[string, string](nodeClaims.Reader, poolOf, usageOf, usageField)
-	s := newPools(append(opts, WithDerived(d))...)
+	d := DeriverOf[string, string](nodeClaims.Reader, poolOf, usageOf, usageField)
+	s := newPools(append(opts, WithDeriver(d))...)
 	return nodeClaims, s, d.in(s)
 }
 
-// sourcesOf returns the keys of the sources that contribute to key, from the DerivedField's records.
+// sourcesOf returns the keys of the sources that contribute to key, from the Deriver's records.
 func sourcesOf[K1, K2 comparable, O2, D2, C any](d *builtField[K1, K2, O2, D2, C], key K2) []K1 {
 	d.to.lock()
 	defer d.to.unlock()
@@ -169,7 +169,7 @@ func cpuAndCount(cpu int64, count int) OmegaMatcher {
 // newZeroStores returns NodeClaims that contribute zero fields to their NodePools.
 func newZeroStores() (*nodeClaimStore, *pools) {
 	nodeClaims := newNodeClaims()
-	s := newPools(WithDerived(DerivedFieldOf[string, string](nodeClaims.Reader, poolOf, func(types.NamespacedName, nodeClaimEntry) usage { return usage{} }, usageField)))
+	s := newPools(WithDeriver(DeriverOf[string, string](nodeClaims.Reader, poolOf, func(types.NamespacedName, nodeClaimEntry) usage { return usage{} }, usageField)))
 	return nodeClaims, s
 }
 
@@ -187,7 +187,7 @@ func (c poolCPU) Equal(o poolCPU) bool { return c == o }
 
 var cpuField = FieldAt[string, string](0, "clusterFields.CPU", func(f *clusterFields) *int64 { return &f.CPU }, func(a, b int64) bool { return a == b })
 
-// counted counts its Update calls, those on the zero counted that remove a source apart, to check how a DerivedField
+// counted counts its Update calls, those on the zero counted that remove a source apart, to check how a Deriver
 // dispatches.
 type counted struct {
 	Name string
@@ -196,7 +196,7 @@ type counted struct {
 
 type dispatches struct{ Updates, Removes, CPU int64 }
 
-// dispatchFields holds the dispatches a DerivedField counts, the one field its counted contributions write.
+// dispatchFields holds the dispatches a Deriver counts, the one field its counted contributions write.
 type dispatchFields struct{ dispatches }
 
 var dispatchesField = FieldAt[string, string](0, "dispatchFields.dispatches", func(f *dispatchFields) *dispatches { return &f.dispatches },
@@ -219,7 +219,7 @@ func (c counted) Equal(o counted) bool { return c == o }
 var _ = ginkgo.Describe("Join", func() {
 	ginkgo.It("should put a Node's name on its NodeClaim's entry", func() {
 		nodes := objectStore[string, *corev1.Node, struct{}]()
-		nodeClaims := objectStore[string, *corev1.Node, linked](WithDerived(DerivedFieldOf[string, *corev1.Node](nodes.Reader, func(_ string, e Entry[*corev1.Node, struct{}]) string {
+		nodeClaims := objectStore[string, *corev1.Node, linked](WithDeriver(DeriverOf[string, *corev1.Node](nodes.Reader, func(_ string, e Entry[*corev1.Node, struct{}]) string {
 			if len(e.Object.OwnerReferences) == 0 {
 				return ""
 			}
@@ -305,7 +305,7 @@ var _ = ginkgo.Describe("Store", func() {
 		from.Put(nodeClaim("a", "x", 1, "2"))
 		from.Put(nodeClaim("b", "x", 2, "4"))
 		nodeClaims := objectStoreOf[types.NamespacedName, *corev1.Node, struct{}](from)
-		s := newPools(WithDerived(DerivedFieldOf[string, string](nodeClaims.Reader, poolOf, usageOf, usageField)))
+		s := newPools(WithDeriver(DeriverOf[string, string](nodeClaims.Reader, poolOf, usageOf, usageField)))
 		var mu sync.Mutex
 		var changed []string
 		s.subscribe(func(c entryChange[string, string, poolFields]) {
@@ -324,25 +324,25 @@ var _ = ginkgo.Describe("Store", func() {
 		defer mu.Unlock()
 		Expect(changed).To(Equal([]string{"x", "x", "x"}), "want x for each NodeClaim the source held and x for the removal")
 	})
-	ginkgo.It("should build one DerivedField into any number of stores, each its own, and panic on one built twice into a store, or of other types", func() {
+	ginkgo.It("should build one Deriver into any number of stores, each its own, and panic on one built twice into a store, or of other types", func() {
 		nodeClaims := newNodeClaims()
-		d := DerivedFieldOf[string, string](nodeClaims.Reader, poolOf, usageOf, usageField)
-		first, second := newPools(WithDerived(d)), newPools(WithDerived(d))
+		d := DeriverOf[string, string](nodeClaims.Reader, poolOf, usageOf, usageField)
+		first, second := newPools(WithDeriver(d)), newPools(WithDeriver(d))
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		Expect(fields(first, "x")).To(cpuAndCount(2, 1))
 		Expect(fields(second, "x")).To(cpuAndCount(2, 1))
-		_, _, ok := d.in(first).Reserve(types.NamespacedName{Name: "h"}, []string{"x"}, func(usage, bool) usage { return usage{CPU: 1, Count: 1} },
+		_, _, ok := d.in(first).Issue(types.NamespacedName{Name: "h"}, []string{"x"}, func(usage, bool) usage { return usage{CPU: 1, Count: 1} },
 			time.Minute, nil, func(string, Entry[string, poolFields]) bool { return true })
 		Expect(ok).To(BeTrue())
 		Expect(fields(first, "x")).To(cpuAndCount(3, 2), "the store holding")
 		Expect(fields(second, "x")).To(cpuAndCount(2, 1), "a store the hold isn't in")
 		Expect(func() { d.in(newPools()) }).To(PanicWith(ContainSubstring("didn't build it into")))
-		Expect(func() { newPools(WithDerived(d), WithDerived(d)) }).To(PanicWith(ContainSubstring("twice")))
-		Expect(func() { NewStore[string, int, poolFields](WithDerived(d)) }).To(PanicWith(ContainSubstring("doesn't configure a store")))
+		Expect(func() { newPools(WithDeriver(d), WithDeriver(d)) }).To(PanicWith(ContainSubstring("twice")))
+		Expect(func() { NewStore[string, int, poolFields](WithDeriver(d)) }).To(PanicWith(ContainSubstring("doesn't configure a store")))
 	})
 	ginkgo.It("should hold an entry while it's fed or contributed to", func() {
 		nodeClaims := newNodeClaims()
-		s := NewStore[string, string, poolFields](WithDerived(DerivedFieldOf[string, string](nodeClaims.Reader, poolOf, usageOf, usageField)))
+		s := NewStore[string, string, poolFields](WithDeriver(DeriverOf[string, string](nodeClaims.Reader, poolOf, usageOf, usageField)))
 		s.Feed("x", "fed")
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		e, ok := s.Get("x")
@@ -375,7 +375,7 @@ var _ = ginkgo.Describe("Store", func() {
 	})
 })
 
-var _ = ginkgo.Describe("DerivedField", func() {
+var _ = ginkgo.Describe("Deriver", func() {
 	ginkgo.It("should move contributions between keys", func() {
 		nodeClaims, s, _ := newStores()
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
@@ -390,7 +390,7 @@ var _ = ginkgo.Describe("DerivedField", func() {
 	})
 	ginkgo.It("should follow a synthetic store", func() {
 		nodeClaims, s, _ := newStores()
-		total := NewStore[string, string, clusterFields](WithDerived(DerivedFieldOf[string, string](s.Reader, func(string, Entry[string, poolFields]) string { return "all" },
+		total := NewStore[string, string, clusterFields](WithDeriver(DeriverOf[string, string](s.Reader, func(string, Entry[string, poolFields]) string { return "all" },
 			func(_ string, e Entry[string, poolFields]) poolCPU { return poolCPU(e.Derived.CPU) }, cpuField)))
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		put(nodeClaims, nodeClaim("b", "y", 2, "4"))
@@ -404,8 +404,8 @@ var _ = ginkgo.Describe("DerivedField", func() {
 	ginkgo.It("should apply what its source held before it", func() {
 		nodeClaims := newNodeClaims()
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
-		s := newPools(WithDerived(DerivedFieldOf[string, string](nodeClaims.Reader, poolOf, usageOf, usageField)))
-		Expect(fields(s, "x")).To(cpuAndCount(2, 1), "x, want the NodeClaim the source held before the DerivedField")
+		s := newPools(WithDeriver(DeriverOf[string, string](nodeClaims.Reader, poolOf, usageOf, usageField)))
+		Expect(fields(s, "x")).To(cpuAndCount(2, 1), "x, want the NodeClaim the source held before the Deriver")
 	})
 	ginkgo.It("should converge under concurrent changes", func() {
 		nodeClaims, s, _ := newStores()
@@ -429,7 +429,7 @@ var _ = ginkgo.Describe("DerivedField", func() {
 	})
 	ginkgo.It("should apply a touched key whose earlier change it hasn't been told of yet, as a sweep relies on", func() {
 		nodeClaims := newNodeClaims()
-		s := newPools(WithDerived(DerivedFieldOf[string, string](nodeClaims.Reader, poolOf, usageOf, usageField)))
+		s := newPools(WithDeriver(DeriverOf[string, string](nodeClaims.Reader, poolOf, usageOf, usageField)))
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		// A change of a's object, committed on another goroutine that hasn't notified it yet.
 		c := nodeClaims.s
@@ -443,7 +443,7 @@ var _ = ginkgo.Describe("DerivedField", func() {
 	})
 	ginkgo.It("should dispatch Update, removing with the zero contribution", func() {
 		nodeClaims := newNodeClaims()
-		s := NewStore[string, string, dispatchFields](WithDerived(DerivedFieldOf[string, string](nodeClaims.Reader, poolOf, func(_ types.NamespacedName, e nodeClaimEntry) counted {
+		s := NewStore[string, string, dispatchFields](WithDeriver(DeriverOf[string, string](nodeClaims.Reader, poolOf, func(_ types.NamespacedName, e nodeClaimEntry) counted {
 			return counted{Name: e.Object.Name, CPU: e.Object.Status.Capacity.Cpu().Value()}
 		}, dispatchesField)))
 		var notes int
@@ -470,33 +470,33 @@ var _ = ginkgo.Describe("DerivedField", func() {
 	})
 	ginkgo.It("should leave nothing behind in its target once removed", func() {
 		nodeClaims := newNodeClaims()
-		derived := []StoreOption{WithDerived(DerivedFieldOf[string, string](nodeClaims.Reader, poolOf, usageOf, usageField))}
-		var removed []*DerivedField[types.NamespacedName, string, string, poolFields, usage]
+		derived := []StoreOption{WithDeriver(DeriverOf[string, string](nodeClaims.Reader, poolOf, usageOf, usageField))}
+		var removed []*Deriver[types.NamespacedName, string, string, poolFields, usage]
 		for range 10 {
-			d := DerivedFieldOf[string, string](nodeClaims.Reader, poolOf, usageOf, usageField)
-			derived, removed = append(derived, WithDerived(d)), append(removed, d)
+			d := DeriverOf[string, string](nodeClaims.Reader, poolOf, usageOf, usageField)
+			derived, removed = append(derived, WithDeriver(d)), append(removed, d)
 		}
 		s := newPools(derived...)
 		for _, df := range removed {
 			d := df.in(s)
-			_, _, ok := d.Reserve(types.NamespacedName{Name: "h"}, []string{"x"}, func(usage, bool) usage { return usage{CPU: 1, Count: 1} },
+			_, _, ok := d.Issue(types.NamespacedName{Name: "h"}, []string{"x"}, func(usage, bool) usage { return usage{CPU: 1, Count: 1} },
 				time.Minute, nil, func(string, Entry[string, poolFields]) bool { return true })
 			Expect(ok).To(BeTrue())
 			d.Remove()
 		}
-		Expect(fields(s, "x")).To(cpuAndCount(0, 0), "x once the holds' DerivedFields were removed")
+		Expect(fields(s, "x")).To(cpuAndCount(0, 0), "x once the holds' Derivers were removed")
 		s.s.mu.Lock()
 		defer s.s.mu.Unlock()
-		Expect(s.s.sources).To(HaveLen(1), "sources once ten DerivedFields were built and removed, want only the one that stays")
+		Expect(s.s.sources).To(HaveLen(1), "sources once ten Derivers were built and removed, want only the one that stays")
 	})
-	// A source key deleted while the sweep of a store's DerivedField, as it's built, computes its contribution: the store
+	// A source key deleted while the sweep of a store's Deriver, as it's built, computes its contribution: the store
 	// doesn't resurrect the deleted key from the sweep's stale read.
 	ginkgo.It("should drop a key deleted during its sweep", func() {
 		nodeClaims := newNodeClaims()
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		put(nodeClaims, nodeClaim("b", "x", 2, "4"))
 		deleted := false
-		s := newPools(WithDerived(DerivedFieldOf[string, string](nodeClaims.Reader, poolOf, func(k types.NamespacedName, e nodeClaimEntry) usage {
+		s := newPools(WithDeriver(DeriverOf[string, string](nodeClaims.Reader, poolOf, func(k types.NamespacedName, e nodeClaimEntry) usage {
 			if k.Name == "a" && !deleted {
 				deleted = true
 				remove(nodeClaims, types.NamespacedName{Name: "a"})
@@ -509,15 +509,15 @@ var _ = ginkgo.Describe("DerivedField", func() {
 })
 
 var _ = ginkgo.Describe("Close", func() {
-	ginkgo.It("should stop following the source, the DerivedFields into the store and its timers, and leave its entries", func() {
+	ginkgo.It("should stop following the source, the Derivers into the store and its timers, and leave its entries", func() {
 		clk := clock.NewFakeClock(time.Now())
 		nodeClaims := objectStore[types.NamespacedName, *corev1.Node, struct{}](WithClock(clk))
-		df := DerivedFieldOf[string, string](nodeClaims.Reader, poolOf, usageOf, usageField)
-		s := NewStore[string, string, poolFields](WithClock(clk), WithDerived(df))
+		df := DeriverOf[string, string](nodeClaims.Reader, poolOf, usageOf, usageField)
+		s := NewStore[string, string, poolFields](WithClock(clk), WithDeriver(df))
 		built := df.in(s)
 		hold := func() {
 			ginkgo.GinkgoHelper()
-			_, _, ok := built.Reserve(types.NamespacedName{Name: "h"}, []string{"x"}, func(usage, bool) usage { return usage{CPU: 1, Count: 1} },
+			_, _, ok := built.Issue(types.NamespacedName{Name: "h"}, []string{"x"}, func(usage, bool) usage { return usage{CPU: 1, Count: 1} },
 				time.Minute, nil, func(string, Entry[string, poolFields]) bool { return true })
 			Expect(ok).To(BeTrue())
 		}
@@ -531,15 +531,15 @@ var _ = ginkgo.Describe("Close", func() {
 		put(nodeClaims, nodeClaim("b", "x", 2, "4"))
 		_, ok := nodeClaims.Get(types.NamespacedName{Name: "b"})
 		Expect(ok).To(BeFalse(), "followed its source once closed")
-		Expect(fields(s, "x")).To(cpuAndCount(3, 2), "want what the DerivedField and the hold counted when it closed")
+		Expect(fields(s, "x")).To(cpuAndCount(3, 2), "want what the Deriver and the hold counted when it closed")
 		hold()
 		Expect(clk.HasWaiters()).To(BeFalse(), "armed a timer once closed")
 		nodeClaims.Close()
 		s.Close()
 	})
-	ginkgo.It("should drop every subscriber, so a DerivedField from it into another store stops updating", func() {
+	ginkgo.It("should drop every subscriber, so a Deriver from it into another store stops updating", func() {
 		cpus := NewStore[string, int64, struct{}]()
-		s := newPools(WithDerived(DerivedFieldOf[string, string](cpus.Reader, func(string, Entry[int64, struct{}]) string { return "x" },
+		s := newPools(WithDeriver(DeriverOf[string, string](cpus.Reader, func(string, Entry[int64, struct{}]) string { return "x" },
 			func(_ string, e Entry[int64, struct{}]) Sum[int] { return Sum[int]{N: int(e.Object)} },
 			poolHandles.Claims)))
 		var notes int
@@ -588,23 +588,23 @@ var _ = ginkgo.Describe("Reader", func() {
 		Expect(ok).To(BeTrue())
 		again, _ := nodeClaims.Get(key)
 		Expect(again.Object).To(BeIdenticalTo(held.Object), "Get, want the store's own object")
-		unheld, _ := nodeClaims.Get(key, WithoutHolds())
-		Expect(unheld.Object).To(BeIdenticalTo(held.Object), "Get WithoutHolds, want the store's own object")
+		unheld, _ := nodeClaims.Get(key, WithoutPermits())
+		Expect(unheld.Object).To(BeIdenticalTo(held.Object), "Get WithoutPermits, want the store's own object")
 		for k, e := range nodeClaims.List() {
 			shared, _ := nodeClaims.Get(k)
 			Expect(e.Object).To(BeIdenticalTo(shared.Object), "List copied %s", k)
 		}
-		for k, e := range nodeClaims.List(WithoutHolds()) {
+		for k, e := range nodeClaims.List(WithoutPermits()) {
 			shared, _ := nodeClaims.Get(k)
-			Expect(e.Object).To(BeIdenticalTo(shared.Object), "List WithoutHolds copied %s", k)
+			Expect(e.Object).To(BeIdenticalTo(shared.Object), "List WithoutPermits copied %s", k)
 		}
 		var names []string
 		for _, e := range pool.List(nodeClaims.Reader, "x") {
 			Expect(e.Object).To(BeIdenticalTo(held.Object), "an Index's List copied")
 			names = append(names, e.Object.Name)
 		}
-		for _, e := range pool.List(nodeClaims.Reader, "x", WithoutHolds()) {
-			Expect(e.Object).To(BeIdenticalTo(held.Object), "an Index's List WithoutHolds copied")
+		for _, e := range pool.List(nodeClaims.Reader, "x", WithoutPermits()) {
+			Expect(e.Object).To(BeIdenticalTo(held.Object), "an Index's List WithoutPermits copied")
 		}
 		Expect(names).To(Equal([]string{"a"}))
 	})

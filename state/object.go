@@ -32,7 +32,7 @@ import (
 	"github.com/awslabs/operatorpkg/state/overlay"
 )
 
-// StoreOption configures a store as it's built: WithClock, WithIndex, WithDerived, WithGate, WithName, WithEqual for a store from
+// StoreOption configures a store as it's built: WithClock, WithIndex, WithDeriver, WithGate, WithName, WithEqual for a store from
 // NewStore, and WithFilter for an object store. An option is type-checked when the store is built: one of another store's types,
 // or one the store doesn't take, panics naming it.
 type StoreOption interface{ storeOption() }
@@ -53,7 +53,7 @@ func WithIndex[K comparable, O, D any](idx storeIndex[K, O, D]) StoreOption {
 	return indexOption[K, O, D]{index: idx}
 }
 
-// storeDerived is a DerivedField WithDerived builds into a store of K, O and D.
+// storeDerived is a Deriver WithDeriver builds into a store of K, O and D.
 type storeDerived[K comparable, O, D any] interface {
 	bind(s *Store[K, O, D])
 }
@@ -62,27 +62,31 @@ type derivedOption[K comparable, O, D any] struct{ derived storeDerived[K, O, D]
 
 func (derivedOption[K, O, D]) storeOption() {}
 
-// WithDerived builds df, a DerivedFieldOf or a DeriveFromSelf, into the store: the store follows df's source from the
+// WithDeriver builds df, an DeriverOf or a SelfDeriverOf, into the store: the store follows df's source from the
 // moment it's built, after its indexes, in the order of its options, so nothing attaches to a store once it's built.
-// One DerivedField may be built into any number of stores, into each once; a second WithDerived of it into one store
+// One Deriver may be built into any number of stores, into each once; a second WithDeriver of it into one store
 // panics.
-func WithDerived[K comparable, O, D any](df storeDerived[K, O, D]) StoreOption {
+func WithDeriver[K comparable, O, D any](df storeDerived[K, O, D]) StoreOption {
 	return derivedOption[K, O, D]{derived: df}
 }
 
-// bindings are the indexes and DerivedFields a store's options build into it.
+// bindings are the indexes and Derivers a store's options build into it.
 type bindings[K comparable, O, D any] struct {
 	indexes []storeIndex[K, O, D]
 	derived []storeDerived[K, O, D]
+	// writers are the Issuers and Notetakers WithIssuer and WithNotetaker attach, after the Derivers.
+	writers []storeWriter[K, O, D]
 }
 
-// add adds opt to b, if it's an index or a DerivedField of a store of K, O and D, and returns whether it is one.
+// add adds opt to b, if it's an index or a Deriver of a store of K, O and D, and returns whether it is one.
 func (b *bindings[K, O, D]) add(opt StoreOption) bool {
 	switch o := opt.(type) {
 	case indexOption[K, O, D]:
 		b.indexes = append(b.indexes, o.index)
 	case derivedOption[K, O, D]:
 		b.derived = append(b.derived, o.derived)
+	case writerOption[K, O, D]:
+		b.writers = append(b.writers, o.writer)
 	default:
 		return false
 	}
@@ -98,10 +102,14 @@ func (b *bindings[K, O, D]) index(c *core[K, O, D]) {
 	}
 }
 
-// derive builds b's DerivedFields into s, in order.
+// derive builds b's Derivers into s, in order, and then attaches its Issuers and Notetakers, each to the field it
+// writes, checking the field's wiring.
 func (b *bindings[K, O, D]) derive(s *Store[K, O, D]) {
 	for _, df := range b.derived {
 		df.bind(s)
+	}
+	for _, w := range b.writers {
+		w.attach(s)
 	}
 }
 
@@ -109,7 +117,7 @@ type clockOption struct{ clock clock.WithDelayedExecution }
 
 func (clockOption) storeOption() {}
 
-// WithClock makes the store's holds expire on clk, rather than on the real clock, such as the operator's clock, which a
+// WithClock makes the store's permits and notes expire on clk, rather than on the real clock, such as the operator's clock, which a
 // suite steps. clk has AfterFunc, as the real and fake clocks do, or WithClock panics.
 func WithClock(clk clock.Clock) StoreOption {
 	delayed, ok := clk.(clock.WithDelayedExecution)
@@ -134,7 +142,7 @@ type filterOption[S client.Object] struct{ in func(S) bool }
 func (filterOption[S]) storeOption() {}
 
 // WithFilter holds only the objects in accepts: those for which in returns true. A store holds every object of its
-// kind, and a DerivedField's zero key does the filtering; a filter is for a kind whose objects cost memory to hold,
+// kind, and a Deriver's zero key does the filtering; a filter is for a kind whose objects cost memory to hold,
 // measured first. in runs on each read of an object's newest version, on the goroutine of the source's notification or
 // of the store's sweep, under no store's lock, and again under this store's lock when a removal re-checks that the
 // source no longer serves the object the store holds: so in may read any store, whose reads take no lock, but never
@@ -159,13 +167,13 @@ func keyOf[K comparable]() func(types.NamespacedName) K {
 // keyed by K: by name for a string K, and by namespaced name for a types.NamespacedName K; any other K panics. It's
 // level-triggered: on each key from notifies, it reads that object's newest version from from and holds it, or drops
 // the entry once from no longer holds it, so a version from skips, repeats or delivers late never reaches it. A new UID
-// under a name replaces the object, which ends the holds on its entry. It's synced once from is and it has applied
+// under a name replaces the object, which ends the permits and notes for it. It's synced once from is and it has applied
 // every key from held then; Start waits for that, as a manager runnable. A nil from is a kind the client doesn't
 // overlay, such as one whose CRD only a feature gate installs: the store holds nothing, and is synced. It builds the
-// indexes and DerivedFields of opts into the store before it follows from, and joins g, which a controller registered
+// indexes and Derivers of opts into the store before it follows from, and joins g, which a controller registered
 // through g waits on; a nil g panics. It panics on an option that doesn't
 // configure an object store of S keyed by K, such as another store's, and as NewStore does on the indexes and
-// DerivedFields it builds in.
+// Derivers it builds in.
 func NewObjectStore[K comparable, S client.Object, D any](from *overlay.Source, g *Gate, opts ...StoreOption) *Store[K, S, D] {
 	if g == nil {
 		panic(fmt.Sprintf("NewObjectStore of %T without a gate: every object store joins the gate its readers wait on", *new(S)))
@@ -261,7 +269,7 @@ func (n *objects[K, S, D]) stop() { n.unsubscribe() }
 // sweep applies every key from holds, then delivers each one's entry to the store's subscribers on its own goroutine
 // before it reports the store swept. A notification can commit a key on another goroutine before the sweep reads it,
 // and notifies that goroutine's subscribers only after its unlock, so the sweep's own apply of the key, which then
-// commits nothing, would otherwise let the store report synced before the DerivedFields from it have run for an object
+// commits nothing, would otherwise let the store report synced before the Derivers from it have run for an object
 // the source held when it synced. Subscribers are level-based, so the extra delivery is a recompute that compares
 // equal.
 func (n *objects[K, S, D]) sweep() {

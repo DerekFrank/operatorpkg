@@ -27,12 +27,12 @@ func byPolicy(func(int) string) *state.Index[string, int, struct{}, string] {
 }
 
 // Unmarked builds a store, exported, but isn't marked.
-func Unmarked() *state.Store[string, int, struct{}] { // want `Unmarked builds a store, a DerivedField or an index: mark it //statelint:builder, or //statelint:wiring`
+func Unmarked() *state.Store[string, int, struct{}] { // want `Unmarked builds a store, a Deriver or an index: mark it //statelint:builder, or //statelint:wiring`
 	return state.NewStore[string, int, struct{}]()
 }
 
 // Indexes calls the package's own builder, exported, but isn't marked.
-func Indexes() { // want `Indexes builds a store, a DerivedField or an index: mark it //statelint:builder, or //statelint:wiring`
+func Indexes() { // want `Indexes builds a store, a Deriver or an index: mark it //statelint:builder, or //statelint:wiring`
 	_ = IndexByPolicy(nil)
 }
 

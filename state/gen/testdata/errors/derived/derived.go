@@ -1,4 +1,4 @@
-// Package derived has the errors of +state:derived and +state:holds.
+// Package derived has the errors of +state:derived, +state:permits and +state:notes.
 package derived
 
 import (
@@ -35,17 +35,27 @@ type DupOpt struct{}
 // +state:derived:key=string,object=*corev1.Node,novalue
 type NotKeyValue struct{}
 
-// Held holds on a field whose type is no contribution of itself.
+// Held issues permits on a field whose type is no contribution of itself, and marks another twice.
 //
 // +state:derived:key=string,object=*corev1.Node
 type Held struct {
-	// +state:holds
+	// +state:permits
 	Count int
+	// +state:permits
+	// +state:notes
+	Twice Twice
 }
 
-// NotDerived holds on a field of a struct that's no +state:derived.
+// Twice is a contribution of itself.
+type Twice int
+
+func (t Twice) Update(f, prev Twice) Twice { return f + t - prev }
+func (t Twice) Equal(o Twice) bool         { return t == o }
+func (t Twice) Covers(Twice) bool          { return t != 0 }
+
+// NotDerived notes a field of a struct that's no +state:derived.
 type NotDerived struct {
-	X int // +state:holds
+	X int // +state:notes
 }
 
 var _ corev1.Node
