@@ -18,16 +18,32 @@ func TestHolds(t *testing.T) {
 		Fields.Nominations)
 	var store *Store = state.NewObjectStore[string, *corev1.Node, NodeClaimDerived](nil, state.NewGate(), state.WithDerived(nominations))
 	// A held field's handle has Holds; another field's is a plain state.Field, which doesn't compile with Holds.
-	if Fields.Nominations.Holds(store) == nil || Fields.Usage.Holds(store) == nil {
+	nominationHolds, usageHolds := Fields.Nominations.Holds(store), Fields.Usage.Holds(store)
+	if nominationHolds == nil || usageHolds == nil {
 		t.Fatal("no holds")
 	}
 	var _ state.Field[string, *corev1.Node, NodeClaimDerived, bool] = Fields.Deleting
-	if got := state.VersionOf(state.NewEntry(&corev1.Node{}, NodeClaimDerived{}, 0, 0, 0, 7), Fields.Usage.Field); got != 7 {
-		t.Errorf("got Usage's version %d, want it at slot 3", got)
+	// A hold on one held field moves its version alone: each is at its own slot.
+	versions := func() (uint64, uint64) {
+		e, _ := store.Get("n")
+		return state.VersionOf(e, Fields.Nominations.Field), state.VersionOf(e, Fields.Usage.Field)
 	}
-	e := state.NewEntry(&corev1.Node{}, NodeClaimDerived{Nominations: 2, Usage: Usage{Pods: 1}}, 0, 5)
-	if got := state.VersionOf(e, Fields.Nominations.Field); got != 5 {
-		t.Errorf("got version %d", got)
+	admit := func(string, Entry) bool { return true }
+	if n, u := versions(); n != 0 || u != 0 {
+		t.Fatalf("got Nominations' version %d and Usage's %d before any hold, want neither moved", n, u)
+	}
+	if _, ok := usageHolds.Set("n", []string{"n"}, Usage{Pods: 1}, 0, admit); !ok {
+		t.Fatal("a Set of Usage refused")
+	}
+	nv, uv := versions()
+	if nv != 0 || uv == 0 {
+		t.Errorf("a Set of Usage: got Nominations' version %d and Usage's %d, want only Usage's moved", nv, uv)
+	}
+	if _, ok := nominationHolds.Set(types.NamespacedName{Name: "p"}, []string{"n"}, 2, 0, admit); !ok {
+		t.Fatal("a Set of Nominations refused")
+	}
+	if n2, u2 := versions(); n2 == nv || u2 != uv {
+		t.Errorf("a Set of Nominations: got Nominations' version %d from %d and Usage's %d from %d, want only Nominations' moved", n2, nv, u2, uv)
 	}
 	u := Usage{Pods: 1, CPU: 1000}
 	if got := u.Update(Usage{}, Usage{}); !got.Equal(u) {

@@ -52,12 +52,6 @@ type Entry[O, D any] struct {
 	unheld *D
 }
 
-// NewEntry returns an entry of o and d whose Derived fields are at versions, by slot, and whose object is at version 0:
-// an entry as a store would hold it, for a test of code that reads entries, such as a Subset's.
-func NewEntry[O, D any](o O, d D, versions ...uint64) Entry[O, D] {
-	return Entry[O, D]{Object: o, Derived: d, versions: slices.Clone(versions)}
-}
-
 // Equal reports whether e and o are one version of an entry: the same object as the store applied it, every Derived
 // field at the same version (VersionOf), and the same fields without holds. It compares no object or field, so it's as
 // cheap for any O and D: a store's touch, or a commit that left every field as it was, changes no version.

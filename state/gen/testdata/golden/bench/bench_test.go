@@ -45,9 +45,14 @@ func requirements() []Requirement {
 	}
 }
 
+// derived is an entry of the store each NodeClaim's Derived fields are derived from, by its key.
+type derived = state.Entry[NodeClaimDerived, struct{}]
+
 // entries returns two entries of one NodeClaim whose subsets are equal: a write between them, such as a pod binding to
 // its Node, moved nothing the subsets read. The objects are new versions, with maps and slices equal but not shared;
-// the Node, its requirements, and the instance types' launch options are shared, as the stores share them.
+// the Node, its requirements, and the instance types' launch options are shared, as the stores share them. They're
+// read from a store whose DerivedFields write the fields the subsets read, under two keys, so that neither shares the
+// other's objects.
 func entries() (Entry, Entry) {
 	node := &corev1.Node{}
 	nodeReqs := &[]Requirement{}
@@ -56,18 +61,39 @@ func entries() (Entry, Entry) {
 	for i := range 50 {
 		options[fmt.Sprintf("m5.%d", i)] = LaunchOption{Capacity: capacity(i), Offerings: []string{"us-west-2a/on-demand", "us-west-2a/spot", "us-west-2b/on-demand", "us-west-2b/spot", "us-west-2c/on-demand", "us-west-2c/spot"}}
 	}
-	entry := func(nominations uint64) Entry {
+	sources := state.NewStore[string, NodeClaimDerived, struct{}]()
+	self := func(k string, _ derived) string { return k }
+	store := state.NewStore[string, *NodeClaim, NodeClaimDerived](
+		state.WithDerived(state.DerivedFieldOf[string, *NodeClaim](sources.Reader, self,
+			func(_ string, e derived) state.Value[Linked] { return state.Value[Linked]{V: e.Object.Linked} }, Fields.Linked)),
+		state.WithDerived(state.DerivedFieldOf[string, *NodeClaim](sources.Reader, self,
+			func(_ string, e derived) state.Value[map[string]LaunchOption] {
+				return state.Value[map[string]LaunchOption]{V: e.Object.InstanceTypes}
+			}, Fields.InstanceTypes)),
+		state.WithDerived(state.DerivedFieldOf[string, *NodeClaim](sources.Reader, self,
+			func(_ string, e derived) state.Value[corev1.ResourceList] {
+				return state.Value[corev1.ResourceList]{V: e.Object.LaunchCapacity}
+			}, Fields.LaunchCapacity)),
+		state.WithDerived(state.DerivedFieldOf[string, *NodeClaim](sources.Reader, self,
+			func(_ string, e derived) state.Sum[int] { return state.Sum[int]{N: e.Object.Nominations} }, Fields.Nominations)))
+	entry := func(key string) Entry {
 		nc := &NodeClaim{Spec: NodeClaimSpec{Requirements: requirements(), NodeClassRef: ref}, Status: NodeClaimStatus{ProviderID: "aws:///us-west-2a/i-0123456789abcdef0", Capacity: capacity(3)}}
 		nc.Name, nc.Labels = "default-abcde", labels()
 		instanceTypes := make(map[string]LaunchOption, len(options))
 		for k, v := range options {
 			instanceTypes[k] = v
 		}
-		d := NodeClaimDerived{Linked: Linked{Node: node, Usage: &Usage{Pods: 12, Terminating: 1}, Requirements: nodeReqs},
-			InstanceTypes: instanceTypes, LaunchCapacity: capacity(3), Nominations: 1}
-		return state.NewEntry(nc, d, 0, 0, 0, 0, 0, nominations)
+		store.Feed(key, nc)
+		sources.Feed(key, NodeClaimDerived{Linked: Linked{Node: node, Usage: &Usage{Pods: 12, Terminating: 1}, Requirements: nodeReqs},
+			InstanceTypes: instanceTypes, LaunchCapacity: capacity(3), Nominations: 1})
+		e, ok := store.Get(key)
+		if !ok || e.Object != nc || e.Derived.Linked.Node != node || len(e.Derived.InstanceTypes) != len(options) ||
+			len(e.Derived.LaunchCapacity) == 0 || e.Derived.Nominations != 1 {
+			panic(fmt.Sprintf("the entry of %s doesn't hold what was fed: %t, %+v", key, ok, e.Derived))
+		}
+		return e
 	}
-	return entry(4), entry(4)
+	return entry("a"), entry("b")
 }
 
 type pair struct {
