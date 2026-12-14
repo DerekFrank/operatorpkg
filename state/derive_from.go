@@ -52,9 +52,9 @@ type KeysOf[K1 comparable, T any, K2 comparable] interface {
 // source slot changed, instead compare the subset with the one the source's committed record was computed from, under
 // the target's lock, and an equal one commits nothing; a source whose record contributes nothing and has no permit keeps
 // no subset to compare with, so that a pod that counts nowhere costs the target nothing, and recomputes. A source that
-// has a permit or a note is skipped as any is on a change that leaves its subset Equal, which moves no
+// has a permit is skipped as any is on a change that leaves its subset Equal, which moves no
 // contribution, but its touch or redone commit skips the comparison and commits, so a permit ends on the commit whose
-// contribution covers it, or when its object goes. A recompute that read a source slot before it changed is refused at
+// contribution replaces it, or when its object goes. A recompute that read a source slot before it changed is refused at
 // commit, and the change's own recompute holds. A Reader's whole entry is never compared: each change and touch of its
 // source recomputes it.
 //
@@ -75,7 +75,8 @@ type KeysOf[K1 comparable, T any, K2 comparable] interface {
 // sources, which their real ones cover. A Deriver's value is a function of the stores' facts: rebuilding the store from
 // its objects gives the same value. A value that fails this is a permit or a note.
 //
-// It panics if field is the zero Field, or a NoteField, which its Notetaker alone writes. Building it into a store panics
+// It panics if field is the zero Field. A NoteField isn't a FieldHandle, so a Deriver of one doesn't compile: its
+// Notetaker alone writes it. Building it into a store panics
 // if it's built into that store already.
 func DeriverOf[K2 comparable, O2 any, K1 comparable, O1, D1, N1 any, T Equaler[T], D2, N2, F any, C Contribution[F, C], KS KeysOf[K1, T, K2]](
 	source sourceOf[K1, O1, D1, N1, T], key KS, contribution func(K1, T) C, field FieldHandle[K2, O2, D2, N2, F]) *Deriver[K1, K2, O2, D2, N2, C] {
@@ -163,8 +164,8 @@ func derive[K1, K2 comparable, O1, D1, N1 any, T Equaler[T], O2, D2, N2, F any, 
 	selOf func(K1, T) GenericSelector[K2], set bool, contribution func(K1, T) C, field Field[K2, O2, D2, N2, F]) {
 	compares := how == compared
 	d.uidOf = src.uidOf
-	d.update = func(fields *D2, notes *N2, next, prev C) {
-		f := field.at(fields, notes)
+	d.update = func(fields *D2, next, prev C) {
+		f := field.at(fields)
 		*f = next.Update(*f, prev)
 	}
 	d.equal = func(prev, next C) bool { return next.Equal(prev) }
@@ -172,7 +173,6 @@ func derive[K1, K2 comparable, O1, D1, N1 any, T Equaler[T], O2, D2, N2, F any, 
 	d.fromSynced = src.synced
 	d.to = to.s
 	d.slots = map[K1]sourceSlot[K2, C]{}
-	d.covers = func(real, held C) bool { return real.Covers(held) }
 	d.set = set
 	if g, ok := src.core().(gated); ok && to.s.inherited == nil {
 		// The target joins the gate its first source joined, if it joins none WithGate.

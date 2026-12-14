@@ -51,7 +51,6 @@ type Twice int
 
 func (t Twice) Update(f, prev Twice) Twice { return f + t - prev }
 func (t Twice) Equal(o Twice) bool         { return t == o }
-func (t Twice) Covers(Twice) bool          { return t != 0 }
 
 // NotDerived notes a field of a struct that's no +state:derived.
 type NotDerived struct {

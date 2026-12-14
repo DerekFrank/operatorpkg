@@ -39,6 +39,11 @@ import (
 // never from the receiver or the Deriver's source key. Update returns a new field and leaves the one it gets
 // intact. Sum, Value and Resources are shared contributions, and a consumer may share its own; a
 // contribution of its own writes each of its fields through one of them where one fits.
+//
+// A source's permit on a permit field is replaced by the source's real contribution as soon as it isn't the zero C, so
+// a permit field's contribution keeps one rule: a source contributes the zero C until it counts what its permit stood
+// in for, such as a NodeClaim's usage once it has launched. A note's contribution is written by its Notetaker alone,
+// and folded as NoteField says.
 type Contribution[F, C any] interface {
 	// Update returns field with the receiver contributing to it in place of prev, the zero C if the source is new to
 	// the key. The zero receiver takes prev out.
@@ -46,20 +51,15 @@ type Contribution[F, C any] interface {
 	// Equal reports whether Update would leave the field the same holding the receiver or the other: only then is a
 	// recompute's contribution compared away. A false equal loses an update; a false unequal costs a write.
 	Equal(C) bool
-	// Covers reports whether the receiver, a source's real contribution, counts what a permit Issue issued for the
-	// source counted, such as a pod's requests once it's created for the most it could request, permitted before, so
-	// that the commit that counts it ends the permit. The shared contributions cover once the real one contributes
-	// something. No real record covers a note: a note field has no Deriver.
-	Covers(provisional C) bool
 }
 
 // builtField is a Deriver's state in the store it's built into: what each source contributes, and the permit an
-// Issuer issued or the note a Notetaker wrote for it, under the store's lock.
+// Issuer issued for it, under the store's lock.
 type builtField[K1, K2 comparable, O2, D2, N2, C any] struct {
 	// update writes next in place of prev to the field the Deriver names.
-	update func(fields *D2, notes *N2, next, prev C)
+	update func(fields *D2, next, prev C)
 	// field is the field the Deriver names, as the target registers it.
-	field *registeredField[D2, N2]
+	field *registeredField[D2]
 	// equal is the contribution's Equal: whether next would leave the field as prev did.
 	equal func(prev, next C) bool
 	// applyFrom applies a source key's latest entry: it recomputes the contribution only once the entry's subset changes.
@@ -71,14 +71,12 @@ type builtField[K1, K2 comparable, O2, D2, N2, C any] struct {
 	fromSynced func() bool
 	to         *core[K2, O2, D2, N2]
 
-	// slots are what each source key contributes, under to's lock: its real record, and its permit or note.
+	// slots are what each source key contributes, under to's lock: its real record, and its permit.
 	slots map[K1]sourceSlot[K2, C]
 	// set is whether the Deriver is keyed by a set, as a hold's record is then.
 	set bool
 	// selected is the state of a Deriver keyed by GenericSelectors, nil for one keyed by keys.
 	selected *selections[K1, K2]
-	// covers is C's Covers.
-	covers func(real, held C) bool
 	// onExpire, if set, is called under to's lock for each permit that expires: its Issuer's OnExpire.
 	onExpire func()
 	// stopped is whether the Deriver stopped, after which no hold expires, under to's lock.
@@ -261,7 +259,7 @@ func (d *builtField[K1, K2, O2, D2, N2, C]) Remove() {
 			w = writeHeld
 			if s.hasReal {
 				for _, k := range s.real.slice() {
-					d.to.derivedLocked(d.field, k, func(f *D2, n *N2) { d.remove(f, n, s.real.value) }, 0, writeUnheld)
+					d.to.derivedLocked(d.field, k, func(f *D2) { d.remove(f, s.real.value) }, 0, writeUnheld)
 				}
 			}
 		}
@@ -269,7 +267,7 @@ func (d *builtField[K1, K2, O2, D2, N2, C]) Remove() {
 			continue
 		}
 		for _, k := range r.slice() {
-			d.to.derivedLocked(d.field, k, func(f *D2, n *N2) { d.remove(f, n, r.value) }, -1, w)
+			d.to.derivedLocked(d.field, k, func(f *D2) { d.remove(f, r.value) }, -1, w)
 		}
 	}
 	d.slots = map[K1]sourceSlot[K2, C]{}
@@ -287,8 +285,8 @@ func (d *builtField[K1, K2, O2, D2, N2, C]) Remove() {
 func (d *builtField[K1, K2, O2, D2, N2, C]) apply(k K1) { d.applyFrom(k) }
 
 // commitLocked takes next, computed from the source slot read, as source k's real record. While k holds, the field
-// counts the hold, and a real record that changes underneath it moves nothing; one that covers the hold ends it in the
-// same commit, so the field moves from the held contribution straight to the real one: never both, never neither. So
+// counts the hold, and a real record that changes underneath it moves nothing; one that isn't the zero C replaces the
+// hold in the same commit, so the field moves from the held contribution straight to the real one: never both, never neither. So
 // does the source object the hold is for going, or another UID replacing it; a hold reserved before its source existed
 // is for the first object that appears. Without a hold, the move compares next with the real record before it, so an
 // equal one moves nothing.
@@ -331,7 +329,7 @@ func (d *builtField[K1, K2, O2, D2, N2, C]) commitLocked(k K1, read any, next re
 		d.moveLocked(before, had, next, contributes, writeBoth)
 	case s.held == nil:
 		d.moveLocked(before, had, next, contributes, writeHeld)
-	case contributes && d.covers(next.value, s.held.record.value):
+	case contributes && d.replaces(next.value):
 		d.endLocked(&s)
 		d.moveLocked(before, had, next, true, writeHeld)
 	}
@@ -342,16 +340,16 @@ func (d *builtField[K1, K2, O2, D2, N2, C]) commitLocked(k K1, read any, next re
 }
 
 // remove takes c out of fields, with the zero C's Update.
-func (d *builtField[K1, K2, O2, D2, N2, C]) remove(fields *D2, notes *N2, c C) {
+func (d *builtField[K1, K2, O2, D2, N2, C]) remove(fields *D2, c C) {
 	var zero C
-	d.update(fields, notes, zero, c)
+	d.update(fields, zero, c)
 }
 
 // moveSetLocked moves a source's contribution from the keys of prev to those of next, many, through a set.
 func (d *builtField[K1, K2, O2, D2, N2, C]) moveSetLocked(prev, next record[K2, C], same bool, w write) {
 	removed, added := diffSets(prev.keys, next.keys)
 	for _, k := range removed {
-		d.to.derivedLocked(d.field, k, func(f *D2, n *N2) { d.remove(f, n, prev.value) }, -1, w)
+		d.to.derivedLocked(d.field, k, func(f *D2) { d.remove(f, prev.value) }, -1, w)
 	}
 	if !same {
 		gone := make(map[K2]struct{}, len(removed)+len(added))
@@ -360,13 +358,13 @@ func (d *builtField[K1, K2, O2, D2, N2, C]) moveSetLocked(prev, next record[K2, 
 		}
 		for _, k := range next.keys.slice() {
 			if _, ok := gone[k]; !ok {
-				d.to.derivedLocked(d.field, k, func(f *D2, n *N2) { d.update(f, n, next.value, prev.value) }, 0, w)
+				d.to.derivedLocked(d.field, k, func(f *D2) { d.update(f, next.value, prev.value) }, 0, w)
 			}
 		}
 	}
 	var zero C
 	for _, k := range added {
-		d.to.derivedLocked(d.field, k, func(f *D2, n *N2) { d.update(f, n, next.value, zero) }, 1, w)
+		d.to.derivedLocked(d.field, k, func(f *D2) { d.update(f, next.value, zero) }, 1, w)
 	}
 }
 
@@ -432,7 +430,7 @@ func (d *builtField[K1, K2, O2, D2, N2, C]) moveLocked(prev record[K2, C], had b
 		if d.equal(prev.value, next.value) {
 			return
 		}
-		d.to.derivedLocked(d.field, next.key, func(f *D2, n *N2) { d.update(f, n, next.value, prev.value) }, 0, w)
+		d.to.derivedLocked(d.field, next.key, func(f *D2) { d.update(f, next.value, prev.value) }, 0, w)
 		return
 	}
 	same := !had || !contributes || d.equal(prev.value, next.value)
@@ -440,7 +438,7 @@ func (d *builtField[K1, K2, O2, D2, N2, C]) moveLocked(prev record[K2, C], had b
 		// The same keys, as a selector that resolves as it did keeps them: each takes next in place of prev.
 		if !same {
 			for _, k := range next.keys.slice() {
-				d.to.derivedLocked(d.field, k, func(f *D2, n *N2) { d.update(f, n, next.value, prev.value) }, 0, w)
+				d.to.derivedLocked(d.field, k, func(f *D2) { d.update(f, next.value, prev.value) }, 0, w)
 			}
 		}
 		return
@@ -461,9 +459,9 @@ func (d *builtField[K1, K2, O2, D2, N2, C]) moveLocked(prev record[K2, C], had b
 			k := prev.at(i)
 			switch {
 			case !contributes || !next.has(k):
-				d.to.derivedLocked(d.field, k, func(f *D2, n *N2) { d.remove(f, n, prev.value) }, -1, w)
+				d.to.derivedLocked(d.field, k, func(f *D2) { d.remove(f, prev.value) }, -1, w)
 			case !same:
-				d.to.derivedLocked(d.field, k, func(f *D2, n *N2) { d.update(f, n, next.value, prev.value) }, 0, w)
+				d.to.derivedLocked(d.field, k, func(f *D2) { d.update(f, next.value, prev.value) }, 0, w)
 			}
 		}
 	}
@@ -471,8 +469,15 @@ func (d *builtField[K1, K2, O2, D2, N2, C]) moveLocked(prev record[K2, C], had b
 		var zero C
 		for i := range next.len() {
 			if k := next.at(i); !had || !prev.has(k) {
-				d.to.derivedLocked(d.field, k, func(f *D2, n *N2) { d.update(f, n, next.value, zero) }, 1, w)
+				d.to.derivedLocked(d.field, k, func(f *D2) { d.update(f, next.value, zero) }, 1, w)
 			}
 		}
 	}
+}
+
+// replaces returns whether real, a source's real contribution, replaces the source's permit: whether it isn't the zero
+// C, as Contribution says.
+func (d *builtField[K1, K2, O2, D2, N2, C]) replaces(real C) bool {
+	var zero C
+	return !d.equal(zero, real)
 }

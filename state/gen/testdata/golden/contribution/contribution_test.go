@@ -64,9 +64,6 @@ func TestSumProperty(t *testing.T) {
 			t.Fatalf("step %d: got %+v, want %+v", i, f, want)
 		}
 	}
-	if (Usage{}).Covers(Usage{}) || !(Usage{CPU: 1}).Covers(Usage{}) {
-		t.Error("Covers is not whether the contribution adds anything")
-	}
 }
 
 // TestSumReference checks the counts against the state package's state.Sum, Karpenter's.
@@ -93,25 +90,19 @@ func TestSumReference(t *testing.T) {
 	}
 }
 
-// TestOwnCovers checks a sum with its own Covers keeps it, and sums as any other.
-func TestOwnCovers(t *testing.T) {
+// TestSelfSum checks a sum into itself sums as any other.
+func TestSelfSum(t *testing.T) {
 	f := (Disruption{Nodes: 1, Disrupting: 1}).Update(Disruption{Nodes: 2}, Disruption{Nodes: 1})
 	if f != (Disruption{Nodes: 2, Disrupting: 1}) {
 		t.Errorf("got %+v", f)
 	}
-	if (Disruption{Nodes: 1}).Covers(Disruption{}) || !(Disruption{}).Covers(Disruption{Nodes: 1}) {
-		t.Error("Covers is not the type's own")
-	}
 }
 
-// TestValue checks a value sets the field to itself, and covers once it isn't zero.
+// TestValue checks a value sets the field to itself.
 func TestValue(t *testing.T) {
 	q := Quota{UID: "a", Generation: 2}
 	if f := q.Update(Quota{UID: "b"}, Quota{UID: "b"}); !f.Equal(q) {
 		t.Errorf("got %+v, want %+v", f, q)
-	}
-	if !q.Covers(Quota{}) || (Quota{}).Covers(q) {
-		t.Error("Covers is not whether the value isn't zero")
 	}
 }
 

@@ -15,17 +15,18 @@ type Entry[O, D, N any] struct {
 | | Object | Derived | Notes |
 |---|---|---|---|
 | What | an API object, or a Go type the consumer defines | values computed from other stores, such as the pod requests on a Node; and the permits of decisions still in flight on them, such as a node marked for deletion | records about the object that no rebuild from the objects reproduces, such as a NodePool's drift back-off |
-| Written by | the informer and the overlay; a feed; nothing, for an entry of a key alone | the `Deriver`s built into the store, and the permits its `Issuer`s issue (`Issue`, `IssueEach`) | the notes its `Notetaker`s write (`Jot`, `JotAt`), one `Notetaker` a field |
-| Consistency | an entry reads as one version | each field may lag the object and other stores, and converges; each has a version that moves when a commit changes it | each field has a version that moves when a note moves it |
+| Written by | the informer and the overlay; a feed; nothing, for an entry of a key alone | the `Deriver`s built into the store, and the permits its `Issuer`s issue (`Issue`, `IssueEach`) | the notes its `Notetaker`s write (`Jot`), one `Notetaker` a field |
+| Consistency | an entry reads as one version | each field may lag the object and other stores, and converges; each has a version that moves when a commit changes it | each field is as its last `Jot` left it, until its `Until` passes or the entry's object goes |
 
 A decision that completes with one write, such as a taint, is a fact: it's
 written to the object, and the overlay serves it as soon as the write returns.
 A decision that takes a while to come true, and that other decisions count
 meanwhile, is a permit: a provisional contribution in `Derived`, in place of the
-one its object will make, which the object's real contribution covers. See
-[Permits and notes](#permits-and-notes). A record of a decision that nothing real
-covers is a note, in a note field of the entry's `Notes`, or the object of a plain
-`NewStore` store fed by its one writer. See [Handles](#handles).
+one its object will make, which the object's real contribution replaces once it
+isn't zero. See [Permits and notes](#permits-and-notes). A record about an
+object that nothing real reproduces is a note, in a note field of the entry's
+`Notes`, or the object of a plain `NewStore` store fed by its one writer. See
+[Handles](#handles).
 
 A Deriver's value is a function of the stores' facts: rebuilding the store from its objects gives the same value. A value that fails this is a permit or a note.
 `Derived` holds what a rebuild reproduces, and the permits; notes live on
@@ -43,11 +44,12 @@ only.
   (`DeriverOf`, `SelfDeriverOf`, `Contribution`) of a `Subset`
   (`SubsetOf`, `ObjectSubset`, or the source's `Reader` for the whole entry),
   the field
-  handles and versions (`DerivedField`, `PermitField`, `NoteField`, the
-  `Field` each embeds, and its `VersionOf`), the shared contributions `Sum`, `Value`, `Resources` and `Keyed`
+  handles and versions (`DerivedField` and `PermitField`, the `Field` each
+  embeds, and its `VersionOf`; and `NoteField`, which is no `Field`), the shared contributions `Sum`, `Value`, `Resources` and `Keyed`
   (of a persistent `Map`), the index descriptors (`IndexOn`, `LabelIndexOn`),
   the selectors (`GenericSelector`), the writers of permits and notes
-  (`Issuer`, `Permit`, `Notetaker`, `From`), the sources `Reader.Source` and `WakeSource`, the startup gate (`Gate`,
+  (`Issuer`, `Permit`, `Notetaker`, and their options `OnExpire`,
+  `InvalidatedBy`, `Since` and `Until`), the sources `Reader.Source` and `WakeSource`, the startup gate (`Gate`,
   `WithGate`), and the helpers over a `List`: `Objects` and `Where`.
 - **`state/statetest`** checks a `Contribution`'s laws
   (`ExpectContribution`, `ExpectContributionWith`), holds `Objects`, fake
@@ -150,8 +152,9 @@ There are two kinds of store. They differ only in where the object comes from:
   `Source` a controller starts. The subscription under them is unexported. A
   controller wakes on a `Source`, and a record about an object is a note
   field of its entry's `Notes` (a `NoteField` its one `Notetaker` writes), which goes
-  with the entry, so nothing drops it: a writer that read-modify-writes one
-  under concurrent writers jots it at the version it read (`JotAt`). A spec
+  with the entry, so nothing drops it: a writer that merges into one under
+  concurrent writers jots a contribution whose `Update` folds it in, under the
+  store's lock. A spec
   outside the state package that counts or checks a store's changes follows its
   `Source` with `statetest.Notified` and reads the entry each request names, or
   a `WakeSource` of it for a store keyed by neither a name nor a
@@ -246,8 +249,8 @@ contributes `contribution(k, t)`, of its subset `t`, to `field` in the
 `state.WithDeriver(df)` builds it into, whose key and object types `field`
 names. `field` is the field's generated handle, a `state.DerivedField` or a
 `state.PermitField` (each a `state.FieldHandle[K, O, D, N, F]`):
-`Fields.Pods`. A `state.NoteField` is a `FieldHandle` too, and `DeriverOf`
-of one panics: a note field is its `Notetaker`'s alone. `source` is the part of the
+`Fields.Pods`. A `state.NoteField` is no `FieldHandle`, so no `DeriverOf`
+takes one: a note field is its `Notetaker`'s alone. `source` is the part of the
 source entry the key and contribution read (see [Subsets](#subsets)):
 `state.ObjectSubset(store)` for the object alone, a `SubsetOf` for less, and
 the store's `Reader` itself for the whole
@@ -275,7 +278,9 @@ stay one struct field. The contribution is a type `C` that implements
   holding the receiver or `other`, so that a recompute that changed nothing
   costs a comparison and no write. A false equal loses an update; a false
   unequal only costs a write.
-- `Covers(provisional)`, for permits: see [Permits and notes](#permits-and-notes). All three are required.
+Both are required, and that's all a contribution is. A permit field's
+contribution keeps one more rule: a source contributes the zero `C` until it
+counts what its permit stood in for. See [Permits and notes](#permits-and-notes).
 
 **`key` returns one key or a set of keys** (`state.KeysOf`): a `func(K1, T)
 K2`, a `func(K1, T) []K2`, whose keys count once each however often it returns
@@ -388,15 +393,18 @@ nodes := state.NewObjectStore[string, *corev1.Node, NodeDerived](from, g, state.
 - **A permit is checked on each commit of its source**: a change that leaves
   its subset Equal moves no contribution, so it is skipped as any is, while its
   touch or redone commit skips the comparison and commits, and the permit ends
-  on the commit whose real contribution covers it or when its object goes. See
+  on the commit whose real contribution isn't zero, which replaces it, or when
+  its object goes. See
   [Permits and notes](#permits-and-notes).
 
 ### Versions
 
-Every top-level `Derived` and `Notes` field has a version, which the store
-stamps on the commit that changes it, whoever wrote it: a `Deriver`'s
-contribution, a permit issued or ended, or a note jotted or ended. Every write of
-a field goes through the store, so the version is exact.
+Every top-level `Derived` field has a version, which the store stamps on the
+commit that changes it, whoever wrote it: a `Deriver`'s contribution, or a permit
+issued or ended. Every write of a field goes through the store, so the version
+is exact. Note fields are versioned apart, in a space of their own, which only
+the state package reads: a `Jot` or a note's end moves its field's, and a
+`Subset` or `Source` of the entry wakes on it as on any change.
 
 - **A field's version moves exactly when a commit changes it.** A contribution
   `Equal` to the one before writes nothing, so it moves nothing; a commit that
@@ -414,13 +422,14 @@ a field goes through the store, so the version is exact.
   `state.DerivedField[K, O, D, N, F]` (`DerivedFieldAt[K, O, N](slot, name,
   ptr, equal)`, `equal` from the `+state:equal` rules rather than reflection)
   for a field only `Deriver`s write; a `state.PermitField[KS, K, O, D, N, F]`
-  (`PermitFieldAt[KS, K, O, N]`) for a `+state:permits` field; and a
-  `state.NoteField[KS, K, O, D, N, F]` (`NoteFieldAt[KS, K, O, D]`, whose `ptr`
-  picks the field out of an `N`) for a `+state:notes` field of the kind's Notes
-  struct, the last two compared with `F`'s own `Equal`. Each constructor names
-  the store's types its `ptr` doesn't infer. Each embeds a
+  (`PermitFieldAt[KS, K, O, N]`), compared with `F`'s own `Equal`, for a
+  `+state:permits` field; and a `state.NoteField[K, O, D, N, F, C]`
+  (`NoteFieldAt[K, O, D, C](slot, name, ptr, equal)`, whose `ptr` picks the
+  field out of an `N`) for a `+state:notes` field of the kind's Notes struct,
+  whose `Jot`s take a `C`. Each constructor names the store's types its `ptr`
+  doesn't infer. A `DerivedField` and a `PermitField` embed a
   `state.Field[K, O, D, N, F]` (`FieldAt`), the base a reader of any kind
-  names. It's the one way to name a field: a `DeriverOf` or `SelfDeriverOf`
+  names; a `NoteField` is no `Field`, and has no `VersionOf`. It's the one way to name a field: a `DeriverOf` or `SelfDeriverOf`
   takes a `DerivedField` or a `PermitField`, `IssuerOf` a `PermitField` and
   `NotetakerOf` a `NoteField`. Read a Derived field from `e.Derived`, and a note
   field from `e.Notes`.
@@ -429,10 +438,9 @@ a field goes through the store, so the version is exact.
 - **The versions live beside `Derived` and `Notes`, in the entry**, an
   unexported slice indexed by each field's slot, shared and never changed as
   `Derived` is, so a read of one is an index, and a commit that changes one
-  copies the slice. A store's `Derived` and note fields share its slots: state-gen
-  numbers the Notes struct's fields after the Derived struct's, and a store whose
-  Derived field and note field take one slot panics as it's built. A slot is per
-  type, not per store: its handle supplies it.
+  copies the slice. A store's `Derived` and note fields have slot spaces of their
+  own: state-gen numbers each struct's fields from 0. A slot is per type, not per
+  store: its handle supplies it.
 
 ### GenericSelector
 
@@ -511,7 +519,7 @@ contribution's arithmetic is written and tested once:
   contributor, as a source's own store key is.
 - **A contribution of the consumer's own** writes each of its fields through
   one of these where one fits, and keeps in its own methods only what is the
-  consumer's, such as a `Covers` that counts a resource besides the list.
+  consumer's.
 
 ### Writing a contribution
 
@@ -520,15 +528,16 @@ contribution's arithmetic is written and tested once:
 - **A contribution to a struct field is a named type over its struct**, which
   its `Deriver`'s `field` names. Its `Update` writes each field of the
   struct through a shared contribution: `f.Pods = p.pods.Update(f.Pods,
-  prev.pods)`, so its zero value removes `prev` part by part. A contribution
-  can carry what isn't in its field for its `Covers`, beside what it writes. It
+  prev.pods)`, so its zero value removes `prev` part by part. It
   stays small, since a `Deriver` keeps one per source in a map, which
   holds a record over 128 bytes in an allocation of its own: keep flags, and
   turn them into a `state.OneIf` as you write them.
 - **A standard contribution is generated**: state-gen writes the methods of a
-  struct marked `+state:contribution=sum|value|latest`. A permit or note field, whose
+  struct marked `+state:contribution=sum|value|latest`. A permit field, whose
   type is its own contribution, is a generated `sum` or `value` struct, since
-  a shared contribution's `Update` folds into another type.
+  a shared contribution's `Update` folds into another type. A note field's
+  contribution is its own type, a `state.Value` of it, or the type its
+  `contribution=` names, which folds a `Jot` in (see [Handles](#handles)).
 - **A custom fold is kept only where neither fits**, with the reason in its
   comment.
 - **`Update` is correct on a zero receiver.** A contribution carries only its
@@ -586,6 +595,10 @@ with no request behind them.
   `Equal` stops a change that moves nothing it reads from writing it. A value
   that reads what another store contributes to its own entry needs nothing
   more: the other store's change reaches it as a change of its entry.
+- **A note's contribution's `Update` and an `InvalidatedBy` sub are pure
+  too**: they run under the store's lock on what they're given, and read no
+  store and no clock. A time a note needs is a field of its contribution,
+  read before the `Jot`.
 - **A key that depends on another store's entries** is a `GenericSelector`,
   which the commit resolves under the target's lock, and a target write that
   moves a term it registered re-checks, in the same commit.
@@ -617,25 +630,28 @@ error.
   for a field with no writer marker. `store=` is needed only in a package of
   more than one, and prefixes the names (`NodeEntry`, `NodeFields`). `notes=`
   names the kind's Notes struct, in the same package, whose fields' handles
-  follow the Derived struct's in `Fields`, at the slots after theirs; a kind
+  follow the Derived struct's in `Fields`, at slots of their own from 0; a kind
   without one has `struct{}` Notes.
 - **`+state:permits[,source=<KeyType>]`** on a field of a `+state:derived`
   struct, whose type is its own `state.Contribution`, makes its handle in
   `Fields` a `state.PermitField` (`PermitFieldAt`), of sources keyed by the
   store's key, or by the `source=` type.
-- **`+state:notes[,source=<KeyType>]`** on each field of a Notes struct, whose
-  type is its own `state.Contribution`, makes its handle a `state.NoteField`
-  (`NoteFieldAt`), of sources keyed as a permit's. A Notes struct's every field
+- **`+state:notes[,contribution=<Type>]`** on each field of a Notes struct
+  makes its handle a `state.NoteField` (`NoteFieldAt`) whose `Jot`s take the
+  `contribution=` type, a `state.Contribution` of the field's type, such as a
+  failure that folds into a back-off, whose `Equal` may be the one
+  `+state:equal` generates; or else the field's type, if it's its own
+  `state.Contribution`; or else a `state.Value` of it, which replaces it. A
+  note has no source: it's about its own entry. A Notes struct's every field
   is a note, and a `+state:notes` on a field of a `+state:derived` struct is an
   error: its fields are what a rebuild reproduces.
 - **`+state:contribution=<kind>[,into=F]`** on a struct generates its
-  `Update(f F, prev T) F`, `Equal` and `Covers`, `F` being the struct itself
-  unless `into=` names it. A type with its own `Covers` keeps it:
+  `Update(f F, prev T) F` and `Equal`, `F` being the struct itself unless
+  `into=` names it:
   - `sum`: each field, a number, adds to `F`'s field of its name, converting
-    to its type; it covers once it adds anything. A sum into a number is a
-    `state.Sum`.
-  - `value` (no options): sets the field to the struct; it covers once it
-    isn't the zero value. A value of another type is a `state.Value`.
+    to its type. A sum into a number is a `state.Sum`.
+  - `value` (no options): sets the field to the struct. A value of another
+    type is a `state.Value`.
   - `latest` (`into=`, `by=` and `tiebreak=` required, `count=` optional): the
     newest sample by `by` (a `time.Time` or an ordered type), then `tiebreak`,
     kept until one at least as new replaces it; `count=` names `F`'s integer
@@ -644,10 +660,10 @@ error.
 ## Handles
 
 ```go
-permit, refused, ok := issuer.Issue(source, keys, value, ttl, nil, admit) // admitted under the store's lock
-defer permit.Surrender()                                                  // unless the write it was for succeeds
-notetaker.Jot(source, keys, value, ttl, admit)                            // a note, which ends on its own
-store.Feed(key, obj)                                                      // a plain store's object, fed by its one writer
+permit, refused, ok := issuer.Issue(source, keys, value, nil, admit, state.Until(clk.Now().Add(ttl))) // admitted under the store's lock
+defer permit.Surrender()                                                                            // unless the write it was for succeeds
+next, ok := notetaker.Jot(key, c, state.Until(deadline))                                            // a note on key's entry, ended with its object
+store.Feed(key, obj)                                                                                // a plain store's object, fed by its one writer
 ```
 
 What a consumer decided and is still doing is a permit, a note or a plain
@@ -657,134 +673,144 @@ the handle can't write it.
 
 - **A decision other decisions count, or that a reader admits against, and
   that the object it's for will record, is a permit** on a field of the entry
-  it's about, which the object's real contribution covers. Its `admit` checks,
+  it's about, which the object's real contribution replaces. Its `admit` checks,
   under the target's lock, what the decision depends on, such as a value it was
   computed from still being held, so of two writers deciding from the same read
   only one is issued a permit: a compare-and-swap. See
   [Permits and notes](#permits-and-notes).
-- **A record nothing real covers is a note in a note field of the entry it's
-  about** (a `+state:notes` field of its Notes), which its handle `Jot`s and `Discard`s
-  through the field's `Notetaker`, so it goes with the entry, and an object
-  recreated under the name never reads its predecessor's. A writer `Jot`s
-  values that read no other field, or is the field's one writer per key: values
-  with different writers, or that a writer writes apart, go in different
-  fields. A record whose writers read-modify-write it concurrently reads it
-  with its version and writes it with `JotAt`, with no mutex and no subscriber.
-  A note's `admit` refuses as a permit's does.
+- **A record about an object that nothing real reproduces is a note in a note
+  field of the object's own entry** (a `+state:notes` field of its Notes), which
+  its handle `Jot`s through the field's `Notetaker`, so it goes with the entry,
+  and an object recreated under the name never reads its predecessor's. A note
+  has no source and no receipt. Values with different lifetimes or writers go in
+  different fields; one field has one `Notetaker`. A record that concurrent
+  writers merge into, such as a ring of outcomes, is a contribution whose
+  `Update` folds each `Jot` in under the store's lock: no read-modify-write
+  loop, no mutex. A decision that must not land on a moved entry is jotted
+  `Since` the entry it was decided on, which a `Notetaker` built
+  `InvalidatedBy` what moves it compares.
 - **A write for an entry the store doesn't hold writes nothing**, since a
-  decision about an object the store doesn't hold would outlive it: an `admit`
-  refuses it, and its handle skips it or returns `NotFound`.
+  decision about an object the store doesn't hold would outlive it: an `Issue`'s
+  `admit` refuses it, a `Jot` refuses it always, and its handle skips it or
+  returns `NotFound`.
 
 ## Permits and notes
 
 A permit is a provisional contribution a field's `Issuer` counts for a source
 in place of its real one, for a decision whose object will record it, such as
 an object about to be created against a limit, so a decision counts what is
-already on its way, until the real one covers it. A note is a value a field's
-`Notetaker` writes for a source that nothing real covers, such as a back-off
-level, until its TTL, `Discard` or its object ends it. A Deriver's value is a
+already on its way, until the real one replaces it. A note is a value a field's
+`Notetaker` writes on an entry, such as a back-off level, until its `Until`,
+a `Jot` of the zero contribution, or its object ends it. A Deriver's value is a
 function of the stores' facts: rebuilding the store from its objects gives the
 same value. A value that fails this is a permit or a note.
 
 Each source's record in the `Deriver` that writes a permit field is a slot: its
-real record and an optional permit. The field counts the permit while there is
-one, and the real record otherwise, so the field moves from one to the other in
-one commit: never both, never neither. A note field has no `Deriver`: its
-`Notetaker` keeps each source's note, and the field in `Entry.Notes` counts the
-notes of its sources, combined by its type's `Update`, such as the pods
-nominated onto one NodeClaim. Admission and the handoff happen under the target
-store's one lock.
+real record and an optional permit, keyed by the source. The field counts the
+permit while there is one, and the real record otherwise, so the field moves
+from one to the other in one commit: never both, never neither. A note field has
+no `Deriver`: its `Notetaker` folds each `Jot` into the field in `Entry.Notes`
+with the contribution's `Update`. Admission, the handoff and each fold happen
+under the target store's one lock.
 
 - **Each writer is attached as its store is built.** `state.IssuerOf(Fields.X,
   opts...)` returns the `*state.Issuer` of a `PermitField`, and
-  `state.NotetakerOf(Fields.X)`, or `state.NotetakerOf(Fields.X,
-  state.From(reader))`, the `*state.Notetaker` of a `NoteField`; the
-  store's builder takes them with `state.WithIssuer(iss)` and
+  `state.NotetakerOf(Fields.X, opts...)` the `*state.Notetaker` of a
+  `NoteField`; the store's builder takes them with `state.WithIssuer(iss)` and
   `state.WithNotetaker(n)`, after its `Deriver`s, and hands them to the
   controllers that write through them. Each is attached to one store: a second
   store panics, and an `Issuer` or `Notetaker` used before it's attached panics
   naming `WithIssuer` or `WithNotetaker`. `OnExpire(fn)` is the one
-  `IssuerOption`.
+  `IssuerOption`, and `InvalidatedBy(sub)` the one `NotetakerOption`.
 - **A Derived field is written by Derivers, or by Derivers plus one Issuer;
   a Notes field by one Notetaker.** The store checks it as it's built, and
   panics on a second `Issuer` or `Notetaker` of a field. A permit field needs a
-  covering `Deriver`: the first, in construction order, from a source keyed by
-  its `KS` contributing an `F`, whose real contributions cover the permits and
-  whose source objects they bind to by UID; without one the build panics. A
-  note field has no `Deriver`: `DeriverOf` of a `NoteField` panics. Its
-  `Notetaker` binds each note to its source's object by UID: for a note field of
-  the store's own key, the entry it's on, and it takes no option; for one of
-  another key type (`source=<KeyType>`), such as the pods a NodeClaim is
-  nominated for, the store `From(reader)` names, which it follows, so a note
-  ends once its source object goes or another replaces it. `NotetakerOf`
-  panics on `From` of a note of the store's own key, and on a note of another
-  key without it.
-- **`issuer.Issue(source, keys, value, ttl, replacing, admit) (permit, refused,
-  ok)`** counts `value(real, exists)` as `source`'s contribution to every one
-  of `keys`, all or none: one key for a field whose `Deriver` is keyed by one,
-  a set for one keyed by a set. `admit(key, e)` sees each key's entry with the
-  permit counted in `e.Derived`: the source's current contribution and what
-  `replacing` contribute, each credited once, taken out, and `value` put in. A
-  refusal issues nothing, leaves a permit the source had as it was, and returns
-  the key that refused. `admit` reads the entry's object too, under the lock;
-  it's pure, cheap and never blocks. `IssueEach(sources, keys, value, ttl,
-  replacing, admit)` issues for each source an iterator yields, under one hold
-  of the lock, until one is refused, for a decision for several objects at
-  once. There is no revoke by source: a permit ends by its receipt, its cover,
-  its TTL or its object.
+  `Deriver` of its real contributions: the first, in construction order, from a
+  source keyed by its `KS` contributing an `F`, whose real contributions replace
+  the permits and whose source objects they bind to by UID; without one the
+  build panics. A note field has no `Deriver`, and no `DeriverOf` takes a
+  `NoteField`. A note is about its own entry: it ends once the entry's object
+  goes or another UID replaces it.
+- **`issuer.Issue(source, keys, value, replacing, admit, opts...) (permit,
+  refused, ok)`** counts `value(real, exists)` as `source`'s contribution to
+  every one of `keys`, all or none: one key for a field whose `Deriver` is
+  keyed by one, a set for one keyed by a set. `admit(key, e)` sees each key's
+  entry with the permit counted in `e.Derived`: the source's current
+  contribution and what `replacing` contribute, each credited once, taken out,
+  and `value` put in. A refusal issues nothing, leaves a permit the source had
+  as it was, and returns the key that refused. `admit` reads the entry's object
+  too, under the lock; it's pure, cheap and never blocks. `opts` is at most an
+  `Until(deadline)`; `Since` panics. `IssueEach(sources, keys, value,
+  replacing, admit, opts...)` issues for each source an iterator yields, under
+  one hold of the lock, until one is refused, for a decision for several
+  objects at once. There is no revoke by source: a permit ends by its receipt,
+  its real contribution, its `Until` or its object.
 - **A source is named before its object exists.** Choose the name on the
   client, in the shape `generateName` gives, so the permit is for the source it
   will be; a create that returns `AlreadyExists` surrenders its permits and
   fails.
-- **`Contribution.Covers(provisional)`** says whether a real record counts what
-  the permit counted, so the commit that counts it ends the permit. The shared
-  contributions cover once the real one contributes anything: a `Sum` that
-  isn't zero, a `Value` that isn't the zero `V`, a `Resources` that isn't
-  empty, a `Keyed` that sets its key. A permit field's type is its
-  contribution, so one whose permits need more has its own `Covers`. A real
-  record that doesn't cover the permit changes nothing the field counts.
+- **A source's real contribution replaces its permit as soon as it isn't the
+  zero `F`**, whatever it counts: the commit drops the permit by its source key
+  and counts the real contribution. There's no coverage to compute, so a permit
+  field's contribution keeps one rule: **a source contributes the zero `F`
+  until it counts what its permit stood in for**, such as a NodeClaim's usage
+  of its NodePool's limits, nothing until it has launched, or a node's count
+  toward a disruption budget, nothing until its deletion mark reaches the
+  store. A count that's known before then, such as a NodePool's node count, is
+  a Derived field of its own beside the permit field. A source that counts
+  something too early ends its permit too early.
 - **A real record counts what its permit counted, as soon as it can,** so the
   commit that counts the object ends the permit: an object about to launch
   counts the capacity it was permitted, computed from its own entry, before its
-  status reports one.
-- **A source whose real record already covers `value`** is counted already, so
-  `Issue` issues nothing and succeeds with an empty `Permit`. So does an
-  `Issue` of no keys. Either ends a permit the source had.
+  status reports one. Until then the permit lingers, up to its `Until`, or its
+  object going.
+- **A source whose real record isn't zero** is counted already, so `Issue`
+  issues nothing and succeeds with an empty `Permit`. So does an `Issue` of no
+  keys. Either ends a permit the source had.
 - **An `Issue` for a source that has a permit replaces it**, all or none, as
   one move of the field. One of what the permit counts, to the same keys, only
-  moves its expiry, and writes and notifies nothing. The permit it replaced is
-  ended, so its stale `Surrender` does nothing.
-- **Every permit ends**, at the first of: its source's real record covering it;
-  `Surrender`, for a write that definitely failed (an ambiguous failure leaves
-  it to expire); its TTL on the store's clock, a deadline in the store's expiry
-  heap, counted by its `Issuer`'s `OnExpire`; the source object it's for going,
-  or another UID replacing it, the object being the one the source held at
-  `Issue`, or the first to appear for a source that didn't exist yet; and a
-  target entry's object going, which ends the permit on that key, and the
-  permit once it's on no key. A TTL that isn't positive never expires, nor does
-  any permit once its store closes. `Surrender` is idempotent, and safe on a
-  nil or empty `Permit`.
-- **`notetaker.Jot(source, keys, value, ttl, admit) (refused, ok)`** admits
-  and counts as `Issue` does, `admit` seeing the note counted in `e.Notes`, but
-  returns no receipt: a note ends by
-  `Discard(source)`, its TTL, or with the source object it was jotted for,
-  never passing to one that appears or replaces it, where a permit binds to the
-  first object that appears; and a target entry's object going. A note running
-  out its TTL is normal, so nothing counts it. Its writer ends it by its source,
-  so values that replace each other need no receipts. A `Jot` for a source that
-  has a note replaces it; one of the same value to the same keys only moves its
-  expiry. A `Jot` of no keys ends the source's note.
-- **`notetaker.JotAt(version, source, keys, value, ttl, admit) (refused, ok,
-  err)` is a read-modify-write**: `Jot` of a value computed from the field as
-  read at `version`, `Fields.X.VersionOf(e)`. If the field's
-  version in the entry of any of `keys` has moved since, it's rejected with an
-  error, writing nothing; it doesn't retry. The caller rereads and decides:
-  recompute and `JotAt` again, such as to append to a record, or drop the
-  write, when the other writer already made its effect.
+  moves its expiry to its `Until`, and writes and notifies nothing. The permit
+  it replaced is ended, so its stale `Surrender` does nothing.
+- **Every permit ends**, at the first of: its source's real record replacing
+  it; `Surrender`, for a write that definitely failed (an ambiguous failure
+  leaves it to expire); its `Until` on the store's clock, a deadline in the
+  store's expiry heap, counted by its `Issuer`'s `OnExpire`; the source object
+  it's for going, or another UID replacing it, the object being the one the
+  source held at `Issue`, or the first to appear for a source that didn't exist
+  yet; and a target entry's object going, which ends the permit on that key,
+  and the permit once it's on no key. An `Issue` without `Until` never expires,
+  nor does any permit once its store closes. `Surrender` is idempotent, and safe
+  on a nil or empty `Permit`.
+- **`notetaker.Jot(key, c, opts...) (field, ok)`** folds `c` into the note
+  field of `key`'s entry, `c.Update(field, prev)` with the field as it is and
+  the previous `Jot`'s contribution, and returns the field it wrote. A
+  contribution that replaces is a `state.Value`; one that merges, such as a
+  first-wins timestamp, a capped back-off level or a ring of outcomes, is a
+  type of its own whose `Update` keeps what it should of `field`. The zero `C`
+  ends the note: what its `Update` returns is written, and the note keeps no
+  deadline. `Update` is pure: it reads no store and no clock, so a time it
+  needs is a field of the contribution, read before the `Jot`. A `Jot` that
+  leaves the field equal notifies nothing, though it moves the deadline.
+- **A `Jot` refuses, returning the zero field and false,** when the store
+  doesn't hold `key`'s object, and, for a `Notetaker` built
+  `InvalidatedBy(sub)`, when `sub` of the entry differs from `sub` of the
+  `Since(read)` entry the caller decided on: a compare-and-swap on what
+  invalidates the note, such as the NodeClaim's UID and deletion for a
+  nomination, without a version or a retry. A `Notetaker` built `InvalidatedBy`
+  takes `Since` on every `Jot`, and one built without takes none: either
+  mismatch panics, and the lint reports it. `sub` is pure, as `Update` is.
+- **`Until(deadline)` is a permit's or a note's one lifetime**, a deadline on
+  the store's clock: the caller computes it, `clk.Now().Add(d)`. Without it,
+  neither expires. A later `Jot` or `Issue` moves it. A note past its deadline
+  ends at its expiry, which notifies its entry, and a `Get` or `List` reads it
+  as ended from its deadline on, before the expiry runs; a permit is counted
+  until its expiry runs.
 - **A store expires permits and notes on its clock** (`state.WithClock`): one
   timer per store fires at the head of its expiry heap. An expiry ends the
   permit or note and notifies the entry. One that ends or is replaced drops its
-  deadline, and `Close` stops the timer.
+  deadline, and `Close` stops the timer. `Get` and `List` read the clock, to
+  hide a note past its deadline, so never read a store under a lock a fake
+  clock's `AfterFunc` takes, such as in an `admit`.
 - **A suite steps its fake clock to expire them.** The timer fires through the
   clock's `AfterFunc`, which a fake clock runs in the `Step` that passes it, so
   once `Step` returns, the permits and notes due have expired and their
@@ -794,8 +820,8 @@ store's one lock.
   deadline and then another waits for the clock to hold the re-armed timer
   before the second `Step`.
 - **A note field has one lifetime: values that end at different times go in
-  different fields**, such as a back-off level noted until it's reset, and its
-  window, noted until its end.
+  different fields**, or in one field whose readers compare a deadline it holds
+  with now, such as a back-off level and the end of its window.
 - **A field a decision admits against counts permits; a reader of what exists
   reads it without them.** A status writer, or a controller that acts on
   existing objects, reads the permit field `WithoutPermits()` and wakes on a
@@ -831,7 +857,7 @@ node := e.Object.DeepCopy()     // a copy to change and write
 - **`state.WithoutPermits()` is the one read option**: it reads the fields
   without their permits, each permit field as its sources' real records alone
   make it, as though no permit were, such as a published usage that counts only
-  what exists, and `Notes` as they are, since nothing real covers a note.
+  what exists, and `Notes` as they are, since nothing real replaces a note.
   It's the one read of a field without its permits, so no field
   duplicates a permit field without them. Each entry keeps its fields without
   permits beside `Derived`, set apart from the commit that issues a permit, or
@@ -1060,7 +1086,13 @@ follow in `readonly` too.
   - a `Contribution` type without a `statetest.ExpectContribution` test of its
     laws in the package that declares it, the state package included: a
     package that only uses one owes no test of it, nor one whose `Update`
-    state-gen wrote, which its golden tests check;
+    state-gen wrote, which its golden tests check, nor a note's contribution,
+    the `C` of a `NoteField` the package names and of nothing else, which no
+    `Deriver` folds;
+  - outside tests, a note's contribution's `Update`, and an `InvalidatedBy`'s
+    sub, that reads a store (`Get`, `List`, `Keys`) or the clock (`time.Now`,
+    `time.Since`, `time.Until`, or any `Now` method): each runs under the
+    store's lock;
   - outside tests, a store built `WithDeriver`, assigned to a variable or
     field of the package, read only as a source (`Source`, `Synced`, `Close`,
     a Subset a `Source` takes): wake on the source store's narrowed `Source`
@@ -1099,7 +1131,13 @@ follow in `readonly` too.
   nothing was issued: such a path surrenders what it was given all the same.
   Whether a read gates an `Issue` whose `admit` doesn't check it again isn't
   checked. A store built with a `WithIssuer` or `WithNotetaker` is read by its
-  writer, so `derived` doesn't report it as read only as a source.
+  writer, so `derived` doesn't report it as read only as a source. Outside
+  tests, it also reports a second `NotetakerOf` of one note field in a
+  package, and a `Jot` whose `Since` doesn't match its `Notetaker`: one
+  without `Since` of a `Notetaker` built `InvalidatedBy`, or one with `Since` of
+  one built without. It follows the `Notetaker` through the variable or field
+  its `NotetakerOf` is assigned to, in any package, by a fact; a `NotetakerOf`
+  or `Jot` whose options are spread isn't checked.
 - `wakes`: outside tests, a `RequeueAfter` in a package that depends on the
   state package, directly or through a package it imports, such as one of the
   consumer's typed aliases of its stores, unless the line carries
@@ -1146,12 +1184,12 @@ and who may write them, are the consumer's own lint.
 4. Mark the `Derived` struct `+state:derived` (and a permit field
    `+state:permits`, with `source=<KeyType>` for the permits of another store's
    sources) for state-gen, and put each note in a field of the kind's Notes
-   struct, marked `+state:notes[,source=<KeyType>]`, which the `Derived`
+   struct, marked `+state:notes[,contribution=<Type>]`, which the `Derived`
    struct's `notes=` names. Make each Derived field's `DeriverOf` or
    `SelfDeriverOf` on its own, of the subset its key and contribution read,
    naming the field it writes by its handle (`Fields.X`), build it in with
    `WithDeriver`, attach a permit field's `IssuerOf` with `WithIssuer` or a note
-   field's `NotetakerOf`, `From` its sources' store for a note of another key,
+   field's `NotetakerOf`, `InvalidatedBy` what moves a decision it records,
    with `WithNotetaker` in the same builder, and check a contribution type's
    laws with `statetest`.
 5. Read it through its store's `Reader`.
@@ -1198,8 +1236,8 @@ Tests are Ginkgo specs, one `RunSpecs` suite per package.
   and leave its entries"; "Close should drop every subscriber, so a
   Deriver from it into another store stops updating").
 - Test a note field as the note specs of `provisional_test.go` and
-  `writers_test.go` do, such as "should expire at its TTL, notifying the
-  target's subscribers", and its wiring as "Issuer and Notetaker" does, and a
+  `writers_test.go` do, such as "Notetaker should expire a note at its Until
+  on the store's clock, notifying, and never without one", and a
   `NewStore`
   store as "Store should hold an entry while it's fed or contributed to" does.
 - Test reads as "Reader should return the store's own object from every

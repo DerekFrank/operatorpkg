@@ -26,7 +26,8 @@ limitations under the License.
 //     value read no store, since nothing recomputes them on another store's change; a Subset's value compares by an
 //     Equal state-gen writes, from +state:equal, since a hand-written one that misses a field misses wakes; a
 //     Contribution has a statetest.ExpectContribution test of its laws in the package that declares it, but for one
-//     state-gen writes; and a store built WithDeriver has a reader besides a source, as does every field of a
+//     state-gen writes and a note's, which no Deriver folds; a note's contribution's Update and an InvalidatedBy sub,
+//     which run under the store's lock, read no store and no clock; and a store built WithDeriver has a reader besides a source, as does every field of a
 //     +state:derived struct, outside tests: a read outside a source's subset, a mapTo and a WakeSource's count, that is no
 //     Deriver's input, or is one of a field that has a reader, followed through any chain of them. A field's
 //     readers are in every package, so the analyzer's result, a FieldReads, is what UnreadFields joins of all of
@@ -36,7 +37,8 @@ limitations under the License.
 //     issues aren't lost: every path from an Issue* that returns permits, such as an Issuer's Issue or IssueEach,
 //     surrenders them, returns them, stores them on a field or passes them on, such as to a write that surrenders them
 //     if it definitely fails, before it returns or loops back to the Issue*. The check is approximate; checkIssue says how.
-//     Tests excluded.
+//     A note field has one NotetakerOf in its package, and a Jot passes Since exactly when its Notetaker was built
+//     InvalidatedBy, through a variable or field the NotetakerOf is assigned to, in any package. Tests excluded.
 //   - wakes: a controller that reads stores wakes on their sources: in a package that depends on the state package, a
 //     RequeueAfter is a wall-clock deadline, on a line that says so with //statelint:deadline <reason>, or a poll of
 //     what no store holds, with //statelint:poll <what it polls>. Tests excluded.
@@ -169,8 +171,8 @@ const derivedRule = "derived"
 
 var rules = []rule{
 	{name: "readonly", doc: "reports a write of what a store holds: an object, which is its informer's, an entry's Derived, which is its Derivers', or its Notes, which are its Notetakers'", checks: []func(*checker){checkClientWrites, checkStatusConditions, checkHeldWrites, checkDerivedWrites}},
-	{name: derivedRule, doc: "reports a derived value that isn't exactly a function of its source, or that nothing reads: a key or value that reads a store, a Subset value without a generated Equal, a Contribution without a law test, a store built WithDeriver read only as a source, and, through UnreadFields, a +state:derived field without a reader besides a source, a Deriver of one, or a test", facts: []analysis.Fact{new(equalMarked)}, checks: []func(*checker){checkPureValues, checkSubsetValues, checkContributions, checkWakeFilters}},
-	{name: "writers", doc: "reports an Issue* whose permits a path drops; a field's writers, Derivers or Derivers plus one Issuer for a Derived field and one Notetaker for a Notes field, are checked as its store is built", ssa: true, checks: []func(*checker){checkPermits}},
+	{name: derivedRule, doc: "reports a derived value that isn't exactly a function of its source, or that nothing reads: a key or value that reads a store, a Subset value without a generated Equal, a Contribution without a law test, a note's contribution Update or InvalidatedBy sub that reads a store or the clock, a store built WithDeriver read only as a source, and, through UnreadFields, a +state:derived field without a reader besides a source, a Deriver of one, or a test", facts: []analysis.Fact{new(equalMarked)}, checks: []func(*checker){checkPureValues, checkPureNotes, checkSubsetValues, checkContributions, checkWakeFilters}},
+	{name: "writers", doc: "reports an Issue* whose permits a path drops, a second NotetakerOf of a note field, and a Jot whose Since doesn't match its Notetaker's InvalidatedBy; a field's writers, Derivers or Derivers plus one Issuer for a Derived field and one Notetaker for a Notes field, are checked as its store is built", ssa: true, facts: []analysis.Fact{new(invalidates)}, checks: []func(*checker){checkPermits, checkNotetakers}},
 	{name: "wakes", doc: "reports a RequeueAfter in a package that depends on the state package without a //statelint:deadline or //statelint:poll directive", checks: []func(*checker){checkRequeueAfter}},
 	{name: "gate", doc: "reports state wired around a Gate: a controller registered other than through it, a store added to a manager, a builder called outside a Register", facts: []analysis.Fact{new(builds)}, checks: []func(*checker){checkGateRegister, checkStoreAdds, checkBuilderCalls}},
 }

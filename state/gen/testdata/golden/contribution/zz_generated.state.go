@@ -24,13 +24,6 @@ func (x nodeCount) Update(f NodeCounts, prev nodeCount) NodeCounts {
 	return f
 }
 
-// Covers returns whether x adds anything.
-func (x nodeCount) Covers(nodeCount) bool {
-	return x.nodes != 0 ||
-		x.unhealthy != 0 ||
-		x.cost != 0
-}
-
 // Equal reports whether a and b are equal, field by field.
 func (a Usage) Equal(b Usage) bool {
 	return a.Pods == b.Pods &&
@@ -44,13 +37,6 @@ func (x Usage) Update(f Usage, prev Usage) Usage {
 	f.Cost = f.Cost + (x.Cost - prev.Cost)
 	f.CPU = f.CPU + (x.CPU - prev.CPU)
 	return f
-}
-
-// Covers returns whether x adds anything.
-func (x Usage) Covers(Usage) bool {
-	return x.Pods != 0 ||
-		x.Cost != 0 ||
-		x.CPU != 0
 }
 
 // Equal reports whether a and b are equal, field by field.
@@ -76,11 +62,6 @@ func (a Quota) Equal(b Quota) bool {
 // Update returns x, which sets the field: the zero Quota, which removes a source, zeroes it.
 func (x Quota) Update(Quota, Quota) Quota {
 	return x
-}
-
-// Covers returns whether x isn't the zero Quota, compared as Equal compares.
-func (x Quota) Covers(Quota) bool {
-	return !x.Equal(Quota{})
 }
 
 // Equal reports whether a and b are equal, field by field.
@@ -111,12 +92,6 @@ func (x latestContribution) Update(f Latest, prev latestContribution) Latest {
 	return f
 }
 
-// Covers returns whether x is a contribution: its pod isn't zero.
-func (x latestContribution) Covers(latestContribution) bool {
-	var none types.NamespacedName
-	return x.pod != none
-}
-
 // Equal reports whether a and b are equal, field by field.
 func (a revisionByID) Equal(b revisionByID) bool {
 	return a.id == b.id &&
@@ -134,12 +109,6 @@ func (x revisionByID) Update(f Revision, prev revisionByID) Revision {
 	return f
 }
 
-// Covers returns whether x is a contribution: its id isn't zero.
-func (x revisionByID) Covers(revisionByID) bool {
-	var none string
-	return x.id != none
-}
-
 // Equal reports whether a and b are equal, field by field.
 func (a idCount) Equal(b idCount) bool {
 	return a.ids == b.ids
@@ -149,11 +118,6 @@ func (a idCount) Equal(b idCount) bool {
 func (x idCount) Update(f IDCounts, prev idCount) IDCounts {
 	f.IDs = f.IDs + (x.ids - prev.ids)
 	return f
-}
-
-// Covers returns whether x adds anything.
-func (x idCount) Covers(idCount) bool {
-	return x.ids != 0
 }
 
 // Equal reports whether a and b are equal, field by field.
@@ -171,10 +135,4 @@ func (x revisionSample) Update(f LatestRevision, prev revisionSample) LatestRevi
 		f.Name, f.Revision = x.name, x.revision
 	}
 	return f
-}
-
-// Covers returns whether x is a contribution: its name isn't zero.
-func (x revisionSample) Covers(revisionSample) bool {
-	var none string
-	return x.name != none
 }

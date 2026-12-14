@@ -33,16 +33,19 @@ import (
 // package's directory, so a Contribution an external test checks through an export_test.go alias counts too. A shared
 // contribution, such as state.Sum, is checked once, in the package that declares it, the state package included; a
 // package that only uses one declares no Contribution and owes no test of it. A Contribution state-gen generates, whose
-// Update is in a file state-gen wrote, owes none either: state-gen's golden tests check the laws of what it writes.
+// Update is in a file state-gen wrote, owes none either: state-gen's golden tests check the laws of what it writes. Nor
+// does a note's contribution, the C of a NoteField the package names and of nothing else: its Notetaker folds each Jot
+// in, merging or replacing, and no Deriver's laws apply to it.
 func checkContributions(c *checker) {
 	pass := c.pass
 	if len(pass.Files) == 0 {
 		return
 	}
 	covered := testedNames(c)
+	notes := noteContributions(pass)
 	for _, name := range pass.Pkg.Scope().Names() {
 		tn, ok := pass.Pkg.Scope().Lookup(name).(*types.TypeName)
-		if !ok || tn.IsAlias() || isTest(pass, tn.Pos()) || covered[tn.Name()] || !contribution(tn) || generated(pass, tn) {
+		if !ok || tn.IsAlias() || isTest(pass, tn.Pos()) || covered[tn.Name()] || notes[tn] || !contribution(tn) || generated(pass, tn) {
 			continue
 		}
 		c.reportf(tn.Pos(), "%s is a Contribution without a statetest.ExpectContribution test in its package", tn.Name())

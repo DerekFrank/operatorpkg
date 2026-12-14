@@ -107,13 +107,14 @@ func markerText(c *ast.Comment) (string, bool) {
 	return text, strings.HasPrefix(text, markerPrefix)
 }
 
-// fieldMarker is a +state:permits or +state:notes of a field, by name, which marker it is, and its source key type
-// expression, empty for the store's key.
+// fieldMarker is a +state:permits or +state:notes of a field, by name, which marker it is, a permit field's source key
+// type expression, empty for the store's key, and a note field's contribution type expression, empty for the default.
 type fieldMarker struct {
-	name   string
-	pos    token.Pos
-	marker string
-	source string
+	name         string
+	pos          token.Pos
+	marker       string
+	source       string
+	contribution string
 }
 
 // markType returns ts's markers, of the type and of its fields, nil for none.
@@ -155,13 +156,20 @@ func (g *pkgGen) markType(ts *ast.TypeSpec, doc *ast.CommentGroup, seen map[*ast
 						for _, name := range fieldNames(f) {
 							writers = append(writers, fieldMarker{name: name, pos: c.Pos(), marker: fm})
 						}
-					case strings.HasPrefix(rest, ",source="):
+					case fm == permitsMarker && strings.HasPrefix(rest, ",source="):
 						source := strings.TrimPrefix(rest, ",source=")
 						for _, name := range fieldNames(f) {
 							writers = append(writers, fieldMarker{name: name, pos: c.Pos(), marker: fm, source: source})
 						}
-					default:
+					case fm == notesMarker && strings.HasPrefix(rest, ",contribution="):
+						contribution := strings.TrimPrefix(rest, ",contribution=")
+						for _, name := range fieldNames(f) {
+							writers = append(writers, fieldMarker{name: name, pos: c.Pos(), marker: fm, contribution: contribution})
+						}
+					case fm == permitsMarker:
 						g.errorf(c.Pos(), "%s takes only source=<KeyType>", fm)
+					default:
+						g.errorf(c.Pos(), "%s takes only contribution=<Type>", fm)
 					}
 				}
 			}

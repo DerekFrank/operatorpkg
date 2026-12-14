@@ -20,11 +20,13 @@ type kind struct {
 	// fields are the Derived struct's fields, by slot.
 	fields []*types.Var
 	// notes is the kind's Notes struct, its marker's notes=, nil for a kind without notes, and noteFields its fields,
-	// by slot after the Derived struct's: a store's Derived and note fields share its slots.
+	// by slot: a store's note fields have slots of their own, apart from its Derived fields'.
 	notes      *marked
 	noteFields []*types.Var
-	// sources are the source key types of the permit and note fields' permits and notes.
+	// sources are the source key types of the permit fields' permits.
 	sources map[*types.Var]types.Type
+	// contributions are the contribution types of the note fields: what a Jot of each takes.
+	contributions map[*types.Var]types.Type
 }
 
 func (k *kind) entry() string  { return k.prefix + "Entry" }
@@ -118,7 +120,7 @@ func (g *pkgGen) derivedKinds(all []*marked) map[*types.TypeName]*kind {
 
 // kindOf returns m's kind, resolving its key and object types in the scope of its declaration.
 func (g *pkgGen) kindOf(m *marked) *kind {
-	k := &kind{m: m, store: m.derived.opts["store"], sources: map[*types.Var]types.Type{}}
+	k := &kind{m: m, store: m.derived.opts["store"], sources: map[*types.Var]types.Type{}, contributions: map[*types.Var]types.Type{}}
 	var ok bool
 	if k.key, ok = g.resolveType(m.derived.pos, m.obj.Pos(), "derived", "key", m.derived.opts["key"]); !ok {
 		return nil
@@ -150,8 +152,8 @@ func (g *pkgGen) kindOf(m *marked) *kind {
 	return k
 }
 
-// notesOf records n as k's Notes struct, each of whose fields is a note field, resolving their sources, and reporting
-// a field without +state:notes or one named as a field of k's Derived struct, which share k's Fields.
+// notesOf records n as k's Notes struct, each of whose fields is a note field, resolving their contributions, and
+// reporting a field without +state:notes or one named as a field of k's Derived struct, which share k's Fields.
 func (g *pkgGen) notesOf(k *kind, n *marked) {
 	derived := map[string]bool{}
 	for _, f := range k.fields {
@@ -176,20 +178,41 @@ func (g *pkgGen) notesOf(k *kind, n *marked) {
 			g.errorf(h.pos, "note field %s.%s has the name of %s.%s, and the two share Fields", n.obj.Name(), f.Name(), k.m.obj.Name(), f.Name())
 			return
 		}
-		source, ok := g.writerSource(k, n, f, h)
+		c, ok := g.noteContribution(n, f, h)
 		if !ok {
 			return
 		}
-		k.sources[f] = source
+		k.contributions[f] = c
 		fields = append(fields, f)
 	}
 	k.notes, k.noteFields = n, fields
 }
 
-// writerSource returns the source key type of m's field f, which h marks +state:permits or +state:notes, of k: the
-// marker's source=, or k's key. It reports a field that isn't its own Contribution, or a source that doesn't resolve.
+// noteContribution returns the contribution type of n's note field f, which h marks +state:notes: the marker's
+// contribution=, which folds into f's type, or else f's type, if it's its own Contribution, or else state.Value of it,
+// nil for that last. It reports a contribution= that doesn't resolve or isn't a Contribution of f's type.
+func (g *pkgGen) noteContribution(n *marked, f *types.Var, h fieldMarker) (types.Type, bool) {
+	if h.contribution == "" {
+		if g.notContribution(f.Type(), f.Type()) == "" {
+			return f.Type(), true
+		}
+		return nil, true
+	}
+	c, ok := g.resolveType(h.pos, n.obj.Pos(), strings.TrimPrefix(h.marker, markerPrefix), "contribution", h.contribution)
+	if !ok {
+		return nil, false
+	}
+	if why := g.notContribution(c, f.Type()); why != "" {
+		g.errorf(h.pos, "%s field %s.%s: %s", h.marker, n.obj.Name(), f.Name(), why)
+		return nil, false
+	}
+	return c, true
+}
+
+// writerSource returns the source key type of m's field f, which h marks +state:permits, of k: the marker's source=,
+// or k's key. It reports a field that isn't its own Contribution, or a source that doesn't resolve.
 func (g *pkgGen) writerSource(k *kind, m *marked, f *types.Var, h fieldMarker) (types.Type, bool) {
-	if why := g.notContribution(f.Type()); why != "" {
+	if why := g.notContribution(f.Type(), f.Type()); why != "" {
 		g.errorf(h.pos, "%s field %s.%s: %s", h.marker, m.obj.Name(), f.Name(), why)
 		return nil, false
 	}
@@ -207,40 +230,47 @@ func (g *pkgGen) writerSource(k *kind, m *marked, f *types.Var, h fieldMarker) (
 	return source, true
 }
 
-// notContribution returns why t isn't its own Contribution, as a permit or note field is, empty if it is: its methods are
-// Update(field, prev t) t, Equal(t) bool and Covers(t) bool.
-func (g *pkgGen) notContribution(t types.Type) string {
-	if n, ok := types.Unalias(t).(*types.Named); ok && g.selfContributions[n.Obj()] {
+// notContribution returns why c isn't a Contribution of field type f, as a permit field's type is of itself and a
+// note field's contribution is of it, empty if it is: its methods are Update(field f, prev c) f and Equal(c) bool.
+func (g *pkgGen) notContribution(c, f types.Type) string {
+	if n, ok := types.Unalias(c).(*types.Named); ok && g.selfContributions[n.Obj()] && types.Identical(c, f) {
 		return ""
 	}
-	name := g.typeString(t)
+	name, field := g.typeString(c), g.typeString(f)
 	want := map[string]string{
-		"Update": "Update(field " + name + ", prev " + name + ") " + name,
+		"Update": "Update(field " + field + ", prev " + name + ") " + field,
 		"Equal":  "Equal(" + name + ") bool",
-		"Covers": "Covers(" + name + ") bool",
 	}
-	mset := types.NewMethodSet(t)
+	mset := types.NewMethodSet(c)
+	named, _ := types.Unalias(c).(*types.Named)
 	var missing []string
-	for _, method := range []string{"Update", "Equal", "Covers"} {
+	for _, method := range []string{"Update", "Equal"} {
+		if method == "Equal" && named != nil && g.equal[named.Obj()] {
+			// +state:equal generates Equal(c) bool, which isn't declared while the packages load.
+			continue
+		}
 		sel := mset.Lookup(nil, method)
-		if sel == nil || !g.contributes(sel.Type().(*types.Signature), method, t) {
+		if sel == nil || !g.contributes(sel.Type().(*types.Signature), method, c, f) {
 			missing = append(missing, want[method])
 		}
 	}
 	if len(missing) == 0 {
 		return ""
 	}
-	return name + " is not a state.Contribution of itself: it has no method " + strings.Join(missing, ", nor ")
+	if types.Identical(c, f) {
+		return name + " is not a state.Contribution of itself: it has no method " + strings.Join(missing, ", nor ")
+	}
+	return name + " is not a state.Contribution of " + field + ": it has no method " + strings.Join(missing, ", nor ")
 }
 
-// contributes reports whether sig is the signature of a Contribution's method of t.
-func (g *pkgGen) contributes(sig *types.Signature, method string, t types.Type) bool {
+// contributes reports whether sig is the signature of a Contribution's method of c, folding into f.
+func (g *pkgGen) contributes(sig *types.Signature, method string, c, f types.Type) bool {
 	params, results := sig.Params(), sig.Results()
 	if method == "Update" {
-		return params.Len() == 2 && types.Identical(params.At(0).Type(), t) && types.Identical(params.At(1).Type(), t) &&
-			results.Len() == 1 && types.Identical(results.At(0).Type(), t)
+		return params.Len() == 2 && types.Identical(params.At(0).Type(), f) && types.Identical(params.At(1).Type(), c) &&
+			results.Len() == 1 && types.Identical(results.At(0).Type(), f)
 	}
-	return params.Len() == 1 && types.Identical(params.At(0).Type(), t) &&
+	return params.Len() == 1 && types.Identical(params.At(0).Type(), c) &&
 		results.Len() == 1 && types.Identical(results.At(0).Type(), types.Typ[types.Bool])
 }
 
@@ -300,18 +330,28 @@ func (g *pkgGen) writeDerived(w *bytes.Buffer, k *kind) {
 		fmt.Fprintf(&decl, "\t%s %s[%s, %s]\n", f.Name(), g.stateRef("DerivedField"), params, t)
 		fmt.Fprintf(&init, "\t%s: %s[%s, %s, %s](%d, %q, %s, %s),\n", f.Name(), g.stateRef("DerivedFieldAt"), key, object, n, slot, name, ptr, equal)
 	}
-	for i, f := range k.noteFields {
+	for slot, f := range k.noteFields {
 		t := g.typeString(f.Type())
 		name := g.pkg.Name + "." + n + "." + f.Name()
 		ptr := fmt.Sprintf("func(n *%s) *%s { return &n.%s }", n, t, f.Name())
-		source := g.typeString(k.sources[f])
-		fmt.Fprintf(&decl, "\t%s %s[%s, %s, %s]\n", f.Name(), g.stateRef("NoteField"), source, params, t)
-		fmt.Fprintf(&init, "\t%s: %s[%s, %s, %s, %s](%d, %q, %s),\n", f.Name(), g.stateRef("NoteFieldAt"), source, key, object, d, len(k.fields)+i, name, ptr)
+		c := g.stateRef("Value") + "[" + t + "]"
+		if k.contributions[f] != nil {
+			c = g.typeString(k.contributions[f])
+		}
+		eq, err := g.compare(f.Type())
+		if err != nil {
+			g.errorf(f.Pos(), "note field %s.%s, which a Jot compares to version it: %v", n, f.Name(), err)
+			continue
+		}
+		equal := fmt.Sprintf("func(a, b %s) bool { return %s }", t, eq.expr("a", "b"))
+		fmt.Fprintf(&decl, "\t%s %s[%s, %s, %s]\n", f.Name(), g.stateRef("NoteField"), params, t, c)
+		fmt.Fprintf(&init, "\t%s: %s[%s, %s, %s, %s](%d, %q, %s, %s),\n", f.Name(), g.stateRef("NoteFieldAt"), key, object, d, c, slot, name, ptr, equal)
 	}
 	if k.notes != nil {
-		fmt.Fprintf(w, "// %s are %s's fields, by slot, in declaration order, and then %s's: a state.PermitField for\n", k.fieldsVar(), d, n)
-		fmt.Fprintf(w, "// one marked %s, which an Issuer issues permits on, a state.DerivedField, which only\n", permitsMarker)
-		fmt.Fprintf(w, "// Derivers write, for any other of %s's, and a state.NoteField, which a Notetaker writes, for each of %s's.\n", d, n)
+		fmt.Fprintf(w, "// %s are %s's fields, by slot, in declaration order, and then %s's, by slots of their own: a\n", k.fieldsVar(), d, n)
+		fmt.Fprintf(w, "// state.PermitField for one marked %s, which an Issuer issues permits on, a state.DerivedField,\n", permitsMarker)
+		fmt.Fprintf(w, "// which only Derivers write, for any other of %s's, and a state.NoteField, which a Notetaker writes, for each\n", d)
+		fmt.Fprintf(w, "// of %s's, with the contribution each Jot takes.\n", n)
 	} else {
 		fmt.Fprintf(w, "// %s are %s's fields, by slot, in declaration order: a state.PermitField for one marked\n", k.fieldsVar(), d)
 		fmt.Fprintf(w, "// %s, which an Issuer issues permits on, and a state.DerivedField, which only Derivers\n", permitsMarker)

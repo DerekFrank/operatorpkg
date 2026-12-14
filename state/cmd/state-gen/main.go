@@ -5,24 +5,28 @@
 //
 // on a struct type generates its Equal, field by field;
 //
-//	// +state:derived:store=Node,key=string,object=*corev1.Node
+//	// +state:derived:store=Node,key=string,object=*corev1.Node[,notes=NodeNotes]
 //
 // on a Derived struct generates the aliases of its store's types, Entry, Reader, Change and Store, and its
 // Fields, by slot, store= being needed, and prefixing them, only in a package of more than one;
 //
 //	// +state:permits[,source=<KeyType>]
-//	// +state:notes[,source=<KeyType>]
 //
 // on a field of a +state:derived struct, one whose type is its own state.Contribution, makes its handle in Fields a
-// state.PermitField, whose one Issuer issues permits on it, or a state.NoteField, whose one Notetaker writes notes on
-// it, of sources keyed by the store's key, or by the KeyType source= names; any other field's handle is a
-// state.DerivedField, which only Derivers write; and
+// state.PermitField, whose one Issuer issues permits on it, of sources keyed by the store's key, or by the KeyType
+// source= names; any other field's handle is a state.DerivedField, which only Derivers write;
+//
+//	// +state:notes[,contribution=<Type>]
+//
+// on each field of the Notes struct a +state:derived's notes= names makes its handle in Fields a state.NoteField, at
+// slots of the notes' own, whose one Notetaker jots the contribution= type, a state.Contribution of the field's
+// type, or else the field's type, if it's its own state.Contribution, or else a state.Value of it, which replaces it;
+// and
 //
 //	// +state:contribution=sum|value|latest[,into=F]
 //
-// on a struct type generates its Update(f F, prev T) F, Equal and Covers, of the kind's semantics, F being T unless
-// into= names it, and a value's always T; a latest also takes by=, tiebreak= and count=. A type with its own Covers
-// keeps it.
+// on a struct type generates its Update(f F, prev T) F and Equal, of the kind's semantics, F being T unless into=
+// names it, and a value's always T; a latest also takes by=, tiebreak= and count=.
 //
 // A field of a type marked in another package, the run's or a dependency, reads what that type's markers generate,
 // not that package's generated file, so one run of many packages writes what a run of each writes, and a run writes

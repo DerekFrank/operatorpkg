@@ -25,7 +25,8 @@ import (
 )
 
 // A field's slot is its index among the fields of its type, a Derived or a Notes type: what its version is kept at. A
-// store's Derived and note fields share its slots, which its handles supply. Only a top-level field of a struct has one,
+// store's Derived fields and its note fields each number their own slots from 0, which its handles supply, and keep
+// their versions apart (Entry.versions, noteMeta.versions). Only a top-level field of a struct has one,
 // or the whole Derived of a type that isn't a struct: a FieldAt of a field nested in
 // another, or of a promoted one, panics. Slots are per type, not per store, so a Field names its field in every store
 // of the type, and a generated handle supplies its slot. A field is told apart from the type's other fields by the
@@ -108,46 +109,31 @@ func (v fieldVersions) same(o fieldVersions) bool {
 	return len(v) == len(o) && (len(v) == 0 || &v[0] == &o[0])
 }
 
-// registeredField is one field of a store's entries that some writer writes, a Derived field or a note field,
-// registered with the store once, however many Derivers write it: what a commit that writes the field compares and
-// versions. A Derived field and a note field share the store's slots, one slot space per store, so a field's version
-// is at its slot in Entry.versions whichever struct it's in.
-type registeredField[D, N any] struct {
+// registeredField is one Derived field of a store's entries that some writer writes, registered with the store once,
+// however many Derivers write it: what a commit that writes the field compares and versions.
+type registeredField[D any] struct {
 	slot int
 	name string
-	// changed returns whether a Derived field differs in b from a, by the equal FieldAt gave its slot: a false unequal
-	// costs only a version. It's nil for a note field.
+	// changed returns whether the field differs in b from a, by the equal FieldAt gave its slot: a false unequal costs
+	// only a version.
 	changed func(a, b *D) bool
-	// notesChanged is changed of a note field, which is in Entry.Notes, nil for a Derived field.
-	notesChanged func(a, b *N) bool
-	// notes is whether the field is a note field, in Entry.Notes, which a Notetaker alone writes and the entry's fields
-	// without permits keep. permits is whether an Issuer issues permits on the field, which the entry's fields without
-	// permits (Entry.unheld) leave out, set once, as the store is built, under its lock.
-	notes, permits bool
+	// permits is whether an Issuer issues permits on the field, which the entry's fields without permits
+	// (Entry.unheld) leave out, set once, as the store is built, under its lock.
+	permits bool
 }
 
 // newRegisteredField returns the registeredField of f, which compares it with the equal FieldAt gave it.
-func newRegisteredField[K comparable, O, D, N, F any](f Field[K, O, D, N, F]) *registeredField[D, N] {
+func newRegisteredField[K comparable, O, D, N, F any](f Field[K, O, D, N, F]) *registeredField[D] {
 	slotsMu.Lock()
 	defer slotsMu.Unlock()
-	r := &registeredField[D, N]{slot: f.slot, name: f.describe(), notes: f.note}
-	if f.note {
-		r.notesChanged = typeSlotsLocked[N]().changed[f.slot].(func(a, b *N) bool)
-	} else {
-		r.changed = typeSlotsLocked[D]().changed[f.slot].(func(a, b *D) bool)
-	}
-	return r
+	return &registeredField[D]{slot: f.slot, name: f.describe(), changed: typeSlotsLocked[D]().changed[f.slot].(func(a, b *D) bool)}
 }
 
 // fieldLocked returns the store's registered field of f's slot, registering f if none is: every Deriver of one
-// field versions it as one. It panics if a Derived field and a note field take one slot, which would share a version.
-func (c *core[K, O, D, N]) fieldLocked(f *registeredField[D, N]) *registeredField[D, N] {
+// field versions it as one.
+func (c *core[K, O, D, N]) fieldLocked(f *registeredField[D]) *registeredField[D] {
 	for _, g := range c.fields {
 		if g.slot == f.slot {
-			if g.notes != f.notes {
-				panic(fmt.Sprintf("%s and %s take slot %d of a store of %s and %s: a Derived field and a note field share "+
-					"a store's slots, so give them distinct ones", g.name, f.name, f.slot, reflect.TypeFor[D](), reflect.TypeFor[N]()))
-			}
 			return g
 		}
 	}
@@ -157,47 +143,38 @@ func (c *core[K, O, D, N]) fieldLocked(f *registeredField[D, N]) *registeredFiel
 
 // versionLocked returns next's versions with f at a new version if the write changed it from cur's: the store's
 // versions only grow, so a field's version never repeats, even across the entry's going and coming back.
-func (c *core[K, O, D, N]) versionLocked(f *registeredField[D, N], cur, next *Entry[O, D, N]) fieldVersions {
-	if f.notes {
-		if !f.notesChanged(&cur.Notes, &next.Notes) {
-			return next.versions
-		}
-	} else if !f.changed(&cur.Derived, &next.Derived) {
+func (c *core[K, O, D, N]) versionLocked(f *registeredField[D], cur, next *Entry[O, D, N]) fieldVersions {
+	if !f.changed(&cur.Derived, &next.Derived) {
 		return next.versions
 	}
 	c.version++
 	return next.versions.with(f.slot, c.version)
 }
 
-// Field is a handle on one top-level field of a store of K, O, D and N: of its Derived type D, or of its Notes type N
-// for a note field: its slot, its name and its address in a D or an N. K and O name the store, so that a DeriverOf
-// infers its target from the handle it writes. It's the base the three kinds of field handle embed, DerivedField,
-// PermitField and NoteField, which a reader of any of them names, as its VersionOf does. Make one with FieldAt, as a
+// Field is a handle on one top-level field of the Derived type D of a store of K, O, D and N: its slot, its name and
+// its address in a D. K and O name the store, so that a DeriverOf infers its target from the handle it writes. It's
+// the base the two kinds of Derived field handle embed, DerivedField and PermitField, which a reader of either names,
+// as its VersionOf does. A note field's handle is a NoteField, which embeds none. Make one with FieldAt, as a
 // generated handle does, as a package-level value.
 type Field[K comparable, O, D, N, F any] struct {
 	slot int
 	name string
-	// note is whether the field is in Entry.Notes rather than Entry.Derived.
-	note bool
 	// set is whether a constructor made the field, which the zero Field, naming no field, isn't.
 	set bool
-	// offset is the field's offset in a D, or an N for a note field: a read through it (at) takes the fields' address
-	// without calling the field func, which escape analysis can't see through, so that reading a field of an entry, as
-	// a commit does on every change, copies no entry to the heap.
+	// offset is the field's offset in a D: a read through it (at) takes the field's address without calling the field
+	// func, which escape analysis can't see through, so that reading a field of an entry, as a commit does on every
+	// change, copies no entry to the heap.
 	offset uintptr
 }
 
-// at returns the field in d, or in n for a note field.
-func (f Field[K, O, D, N, F]) at(d *D, n *N) *F {
-	if f.note {
-		return (*F)(unsafe.Add(unsafe.Pointer(n), f.offset))
-	}
+// at returns the field in d.
+func (f Field[K, O, D, N, F]) at(d *D) *F {
 	return (*F)(unsafe.Add(unsafe.Pointer(d), f.offset))
 }
 
 // VersionOf returns the version of the field in e: it moves on every commit that writes the field to a value the
-// equal its FieldAt was given says differs from the one before, whoever wrote it: a Deriver's contribution, a permit
-// Issue issued or one that ended, or a note Jot wrote or one that ended. A commit whose contribution is Equal to the
+// equal its FieldAt was given says differs from the one before, whoever wrote it: a Deriver's contribution, or a
+// permit Issue issued or one that ended. A commit whose contribution is Equal to the
 // one before writes nothing, so it moves nothing. A field no commit has changed is at version 0, and a field's
 // version never repeats within its store, nor moves with writes of the entry's object or its other fields. It doesn't
 // allocate. A handle reaches it through the Field it embeds: Fields.X.VersionOf(e).
@@ -242,30 +219,20 @@ func FieldAt[K comparable, O, N, D, F any](slot int, name string, ptr func(*D) *
 	return Field[K, O, D, N, F]{slot: slot, name: name, set: true, offset: slotAt(slot, name, ptr, equal)}
 }
 
-// noteFieldAt is FieldAt of a note field, ptr picking it out of an N, the store's Notes. Its slot is in the store's one
-// slot space, which its Derived fields share.
-func noteFieldAt[K comparable, O, D, N, F any](slot int, name string, ptr func(*N) *F, equal func(a, b F) bool) Field[K, O, D, N, F] {
-	return Field[K, O, D, N, F]{slot: slot, name: name, note: true, set: true, offset: slotAt(slot, name, ptr, equal)}
-}
-
-// FieldHandle is a field's handle, a DerivedField, a PermitField or a NoteField, the generated one in its Fields, or
-// the Field they embed: what DeriverOf and SelfDeriverOf name the field they write by, a Derived field: they panic on a
-// NoteField, which its Notetaker alone writes.
+// FieldHandle is a Derived field's handle, a DerivedField or a PermitField, the generated one in its Fields, or the
+// Field they embed: what DeriverOf and SelfDeriverOf name the field they write by. A NoteField is none, so a Deriver
+// of a note field doesn't compile: its Notetaker alone writes it.
 type FieldHandle[K comparable, O, D, N, F any] interface {
 	field() Field[K, O, D, N, F]
 }
 
 func (f Field[K, O, D, N, F]) field() Field[K, O, D, N, F] { return f }
 
-// handleOf returns h's Field, and panics if it's the zero Field, which names no field, or a note field.
+// handleOf returns h's Field, and panics if it's the zero Field, which names no field.
 func handleOf[K comparable, O, D, N, F any](h FieldHandle[K, O, D, N, F]) Field[K, O, D, N, F] {
 	f := h.field()
 	if !f.set {
 		panic(fmt.Sprintf("a Deriver of the zero Field of %s: name the field by its handle in the generated Fields", reflect.TypeFor[D]()))
-	}
-	if f.note {
-		panic(fmt.Sprintf("a Deriver of %s, a note field: a note field is written by its one Notetaker alone, and a "+
-			"value a Deriver computes is a Derived field", f.describe()))
 	}
 	return f
 }

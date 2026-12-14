@@ -113,7 +113,6 @@ func WithDeriver[K1, K2 comparable, O2, D2, N2 any](*Deriver[K1, K2, O2, D2, N2]
 type Contribution[F, C any] interface {
 	Update(field F, prev C) F
 	Equal(C) bool
-	Covers(C) bool
 }
 
 // Count is a shared contribution, with a law test.
@@ -121,14 +120,12 @@ type Count int
 
 func (n Count) Update(f int, prev Count) int { return f + int(n) - int(prev) }
 func (n Count) Equal(o Count) bool           { return n == o }
-func (n Count) Covers(Count) bool            { return n != 0 }
 
 // Sum is a shared contribution without one.
 type Sum float64 // want `Sum is a Contribution without a statetest.ExpectContribution test`
 
 func (x Sum) Update(f float64, prev Sum) float64 { return f + float64(x-prev) }
 func (x Sum) Equal(o Sum) bool                   { return x == o }
-func (x Sum) Covers(Sum) bool                    { return x != 0 }
 
 // Subset is the part of each entry of a store a reader depends on.
 type Subset[K comparable, O, D, N, T any] struct{}
@@ -154,13 +151,13 @@ func (t *Subset[K, O, D, N, T]) sourceSubset() *Subset[K, O, D, N, T] { return t
 // Deriver keeps a field of the entries of the store WithDeriver builds it into up to date.
 type Deriver[K1, K2 comparable, O2, D2, N2 any] struct{}
 
-// Field is a handle on one field of a Derived type D, or of a Notes type N.
+// Field is a handle on one field of a Derived type D.
 type Field[D, N, F any] struct{}
 
 // DerivedField is a field only Derivers write.
 type DerivedField[D, N, F any] struct{ Field[D, N, F] }
 
-// FieldHandle is a DerivedField, a PermitField or a NoteField.
+// FieldHandle is a DerivedField or a PermitField.
 type FieldHandle[D, N, F any] interface {
 	field() Field[D, N, F]
 }
@@ -182,38 +179,41 @@ type PermitField[KS, K comparable, O, D, N, F any] struct {
 	Field[D, N, F]
 }
 
-// NoteField is a field of a store's Notes, which its Notetaker writes.
-type NoteField[KS, K comparable, O, D, N, F any] struct {
-	Field[D, N, F]
-}
+// NoteField is a field of a store's Notes, which its Notetaker writes, folding in each Jot's C.
+type NoteField[K comparable, O, D, N, F any, C Contribution[F, C]] struct{}
 
 func IssuerOf[KS, K comparable, O, D, N, F any](PermitField[KS, K, O, D, N, F], ...IssuerOption) *Issuer[KS, K, O, D, N, F] {
 	return &Issuer[KS, K, O, D, N, F]{}
 }
 
-func NotetakerOf[KS, K comparable, O, D, N, F any](NoteField[KS, K, O, D, N, F], ...NotetakerOption[KS]) *Notetaker[KS, K, O, D, N, F] {
-	return &Notetaker[KS, K, O, D, N, F]{}
+func NotetakerOf[K comparable, O, D, N, F any, C Contribution[F, C]](NoteField[K, O, D, N, F, C], ...NotetakerOption) *Notetaker[K, O, D, N, F, C] {
+	return &Notetaker[K, O, D, N, F, C]{}
 }
 
 func WithIssuer[KS, K comparable, O, D, N, F any](*Issuer[KS, K, O, D, N, F]) StoreOption {
 	return option{}
 }
 
-func WithNotetaker[KS, K comparable, O, D, N, F any](*Notetaker[KS, K, O, D, N, F]) StoreOption {
+func WithNotetaker[K comparable, O, D, N, F any, C Contribution[F, C]](*Notetaker[K, O, D, N, F, C]) StoreOption {
 	return option{}
 }
 
-// NotetakerOption is an option of a Notetaker: From.
-type NotetakerOption[KS comparable] interface{ notetakerOption() }
+// NotetakerOption is an option of a Notetaker: InvalidatedBy.
+type NotetakerOption struct{}
 
-type fromOption[KS comparable] struct{}
-
-func (fromOption[KS]) notetakerOption() {}
-
-// From names the store a Notetaker's notes' sources are in.
-func From[KS comparable, O, D, N any](Reader[KS, O, D, N]) NotetakerOption[KS] {
-	return fromOption[KS]{}
+// InvalidatedBy refuses a Jot Since an entry whose sub has moved.
+func InvalidatedBy[T Equaler[T], O, D, N any](sub func(Entry[O, D, N]) T) NotetakerOption {
+	return NotetakerOption{}
 }
+
+// JotOption is an option of a Jot or an Issue: Since or Until.
+type JotOption struct{}
+
+// Since is the entry a Jot was decided on.
+func Since[O, D, N any](read Entry[O, D, N]) JotOption { return JotOption{} }
+
+// Until is a deadline.
+func Until(deadline time.Time) JotOption { return JotOption{} }
 
 // IssuerOption is an option of an Issuer.
 type IssuerOption interface{ issuerOption() }
@@ -221,29 +221,22 @@ type IssuerOption interface{ issuerOption() }
 // Issuer issues the permits on one PermitField of a store's entries.
 type Issuer[KS, K comparable, O, D, N, F any] struct{}
 
-func (*Issuer[KS, K, O, D, N, F]) Issue(source KS, keys []K, value func(F, bool) F, ttl time.Duration, replacing []KS, admit func(K, Entry[O, D, N]) bool) (*Permit, K, bool) {
+func (*Issuer[KS, K, O, D, N, F]) Issue(source KS, keys []K, value func(F, bool) F, replacing []KS, admit func(K, Entry[O, D, N]) bool, opts ...JotOption) (*Permit, K, bool) {
 	var none K
 	return nil, none, false
 }
 
-func (*Issuer[KS, K, O, D, N, F]) IssueEach(sources iter.Seq[KS], keys []K, value func(F, bool) F, ttl time.Duration, replacing []KS, admit func(K, Entry[O, D, N]) bool) []*Permit {
+func (*Issuer[KS, K, O, D, N, F]) IssueEach(sources iter.Seq[KS], keys []K, value func(F, bool) F, replacing []KS, admit func(K, Entry[O, D, N]) bool, opts ...JotOption) []*Permit {
 	return nil
 }
 
 // Notetaker writes the notes on one NoteField of a store's entries.
-type Notetaker[KS, K comparable, O, D, N, F any] struct{}
+type Notetaker[K comparable, O, D, N, F any, C Contribution[F, C]] struct{}
 
-func (*Notetaker[KS, K, O, D, N, F]) Jot(source KS, keys []K, value F, ttl time.Duration, admit func(K, Entry[O, D, N]) bool) (K, bool) {
-	var none K
+func (*Notetaker[K, O, D, N, F, C]) Jot(key K, c C, opts ...JotOption) (F, bool) {
+	var none F
 	return none, false
 }
-
-func (*Notetaker[KS, K, O, D, N, F]) JotAt(version uint64, source KS, keys []K, value F, ttl time.Duration, admit func(K, Entry[O, D, N]) bool) (K, bool, error) {
-	var none K
-	return none, false, nil
-}
-
-func (*Notetaker[KS, K, O, D, N, F]) Discard(KS) {}
 
 // Permit is what Issue issues.
 type Permit struct{}
@@ -253,5 +246,5 @@ func (*Permit) Surrender() {}
 // commit is the state package's own: it writes Derived, and issues for a caller, which only outside it are reported.
 func commit[O, D, N any](e *Entry[O, D, N], d D, iss *Issuer[string, string, O, D, N, int]) {
 	e.Derived = d
-	iss.Issue("a", nil, nil, 0, nil, nil)
+	iss.Issue("a", nil, nil, nil, nil)
 }

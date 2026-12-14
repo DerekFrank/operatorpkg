@@ -47,7 +47,7 @@ func one(int, bool) int { return 1 }
 func (p *NodePools) IssueNodes(name string, limit, wanted int) NodePermits {
 	var permits NodePermits
 	for range max(0, wanted) {
-		permit, _, _ := p.nodes.Issue(name, []string{"pool"}, one, 0, nil, func(string, state.Entry[string, Counts, struct{}]) bool { return limit > 0 })
+		permit, _, _ := p.nodes.Issue(name, []string{"pool"}, one, nil, func(string, state.Entry[string, Counts, struct{}]) bool { return limit > 0 })
 		if permit == nil {
 			break
 		}
@@ -63,7 +63,7 @@ func (p *NodePools) IssueSome(name string, wanted int) (NodePermits, bool) {
 
 // IssueOne issues a permit for one node, or returns nil.
 func (p *NodePools) IssueOne(name string) NodePermit {
-	permit, _, _ := p.nodes.Issue(name, []string{"pool"}, one, 0, nil, nil)
+	permit, _, _ := p.nodes.Issue(name, []string{"pool"}, one, nil, nil)
 	return permit
 }
 
@@ -102,19 +102,19 @@ func (r *permitter) discarded() {
 
 // discardedEach never looks at the permits an Issuer's IssueEach issued.
 func (r *permitter) discardedEach(names []string) {
-	r.pools.nodes.IssueEach(slices.Values(names), []string{"pool"}, one, 0, nil, nil) // want `the permits IssueEach returns are dropped on a path to the end of the function`
+	r.pools.nodes.IssueEach(slices.Values(names), []string{"pool"}, one, nil, nil) // want `the permits IssueEach returns are dropped on a path to the end of the function`
 }
 
 // discardedPermit drops the permit an Issuer's Issue issued, but for its key, and a permit of a package-level Issuer.
 func (r *permitter) discardedPermit() string {
-	_, key, _ := r.pools.nodes.Issue("a", []string{"pool"}, one, 0, nil, nil) // want `the permits Issue returns are dropped on a path to the return at line 112`
-	activeIssuer.Issue("b", nil, one, 0, nil, nil)                            // want `the permits Issue returns are dropped on a path to the return at line 112`
+	_, key, _ := r.pools.nodes.Issue("a", []string{"pool"}, one, nil, nil) // want `the permits Issue returns are dropped on a path to the return at line 112`
+	activeIssuer.Issue("b", nil, one, nil, nil)                            // want `the permits Issue returns are dropped on a path to the return at line 112`
 	return key
 }
 
 // keptPermit stores the permit a package-level Issuer issued.
 func (r *permitter) keptPermit() {
-	r.last, _, _ = activeIssuer.Issue("a", nil, one, 0, nil, nil)
+	r.last, _, _ = activeIssuer.Issue("a", nil, one, nil, nil)
 }
 
 // guarded returns early only when it was issued nothing, and stores each permit otherwise.

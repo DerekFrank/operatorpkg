@@ -25,7 +25,7 @@ import (
 	"k8s.io/utils/clock"
 )
 
-// expiry expires the holds against a store at their TTL, as ttlcache expires its items: each is a deadline in a
+// expiry expires the holds and notes of a store at their Until, as ttlcache expires its items: each is a deadline in a
 // min-heap, and one timer, on the store's clock, fires at the heap's head. An expiry ends the hold, which notifies the
 // entry once the store's lock is released. A hold that ends or no longer expires drops its own deadline. The heap is
 // kept under the store's lock, and the timer outside it: nothing calls the clock under the lock.

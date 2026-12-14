@@ -148,14 +148,12 @@ type tested int
 
 func (t tested) Update(f int, prev tested) int { return f + int(t-prev) }
 func (t tested) Equal(o tested) bool           { return t == o }
-func (t tested) Covers(tested) bool            { return t != 0 }
 
 // untested is a Contribution without one.
 type untested int // want `untested is a Contribution without a statetest.ExpectContribution test`
 
 func (u untested) Update(f int, prev untested) int { return f + int(u-prev) }
 func (u untested) Equal(o untested) bool           { return u == o }
-func (u untested) Covers(untested) bool            { return u != 0 }
 
 // generatedSum is a Contribution state-gen generates, which owes no law test: state-gen's golden tests check it.
 //

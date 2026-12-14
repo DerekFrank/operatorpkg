@@ -32,7 +32,6 @@ type TB interface {
 type Contribution[F, C any] interface {
 	Update(fields F, prev C) F
 	Equal(C) bool
-	Covers(provisional C) bool
 }
 
 // ExpectContribution checks that prev and next keep the laws state.Contribution states, on fields that start as base:

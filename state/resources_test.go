@@ -39,8 +39,6 @@ var _ = ginkgo.Describe("Resources", func() {
 			statetest.ExpectContribution(ginkgo.GinkgoT(), base, Resources(resources("cpu", "2")), Resources(resources("cpu", "500m", "pods", "3")))
 			statetest.ExpectContribution(ginkgo.GinkgoT(), base, Resources(resources("memory", "1Gi")), nil)
 		}
-		Expect(Resources(resources("cpu", "1")).Covers(nil)).To(BeTrue(), "resources that add cover a hold")
-		Expect(Resources(nil).Covers(Resources(resources("cpu", "1")))).To(BeFalse(), "no resources covered a hold")
 	})
 	ginkgo.It("should drop what it sums to zero, and leave the field it gets intact", func() {
 		f := resources("cpu", "2", "memory", "1Gi")

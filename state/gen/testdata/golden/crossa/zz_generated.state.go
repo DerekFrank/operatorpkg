@@ -24,8 +24,3 @@ func (a Usage) Equal(b Usage) bool {
 func (x Usage) Update(Usage, Usage) Usage {
 	return x
 }
-
-// Covers returns whether x isn't the zero Usage, compared as Equal compares.
-func (x Usage) Covers(Usage) bool {
-	return !x.Equal(Usage{})
-}

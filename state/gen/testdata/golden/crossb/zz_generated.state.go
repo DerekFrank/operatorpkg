@@ -28,13 +28,14 @@ type Reader = state.Reader[string, *corev1.Node, NodeDerived, NodeNotes]
 // Store is the store of NodeDerived and its writes.
 type Store = state.Store[string, *corev1.Node, NodeDerived, NodeNotes]
 
-// Fields are NodeDerived's fields, by slot, in declaration order, and then NodeNotes's: a state.PermitField for
-// one marked +state:permits, which an Issuer issues permits on, a state.DerivedField, which only
-// Derivers write, for any other of NodeDerived's, and a state.NoteField, which a Notetaker writes, for each of NodeNotes's.
+// Fields are NodeDerived's fields, by slot, in declaration order, and then NodeNotes's, by slots of their own: a
+// state.PermitField for one marked +state:permits, which an Issuer issues permits on, a state.DerivedField,
+// which only Derivers write, for any other of NodeDerived's, and a state.NoteField, which a Notetaker writes, for each
+// of NodeNotes's, with the contribution each Jot takes.
 var Fields = struct {
 	Cost  state.DerivedField[string, *corev1.Node, NodeDerived, NodeNotes, float64]
-	Usage state.NoteField[string, string, *corev1.Node, NodeDerived, NodeNotes, crossa.Usage]
+	Usage state.NoteField[string, *corev1.Node, NodeDerived, NodeNotes, crossa.Usage, crossa.Usage]
 }{
 	Cost:  state.DerivedFieldAt[string, *corev1.Node, NodeNotes](0, "crossb.NodeDerived.Cost", func(d *NodeDerived) *float64 { return &d.Cost }, func(a, b float64) bool { return a == b }),
-	Usage: state.NoteFieldAt[string, string, *corev1.Node, NodeDerived](1, "crossb.NodeNotes.Usage", func(n *NodeNotes) *crossa.Usage { return &n.Usage }),
+	Usage: state.NoteFieldAt[string, *corev1.Node, NodeDerived, crossa.Usage](0, "crossb.NodeNotes.Usage", func(n *NodeNotes) *crossa.Usage { return &n.Usage }, func(a, b crossa.Usage) bool { return a.Equal(b) }),
 }

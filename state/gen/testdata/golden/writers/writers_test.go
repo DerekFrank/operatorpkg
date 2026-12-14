@@ -3,49 +3,52 @@ package writers
 import (
 	"testing"
 
-	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/types"
-
 	"github.com/awslabs/operatorpkg/state"
 )
 
 func TestWriters(t *testing.T) {
-	pods := state.NewObjectStore[types.NamespacedName, *corev1.Pod, struct{}, struct{}](nil, state.NewGate())
-	// Usage's permits are of the NodeClaims themselves, so a Deriver from the store's own entries covers them.
-	usage := state.SelfDeriverOf(func(_ string, e Entry) state.Object[*corev1.Node] {
-		return state.Object[*corev1.Node]{Object: e.Object}
+	// Usage's permits are of the NodeClaims themselves, so a Deriver from the store's own entries replaces them.
+	usage := state.SelfDeriverOf(func(_ string, e Entry) state.Object[string] {
+		return state.Object[string]{Object: e.Object}
 	},
-		func(string, state.Object[*corev1.Node]) string { return "" },
-		func(string, state.Object[*corev1.Node]) Usage { return Usage{} },
+		func(string, state.Object[string]) string { return "" },
+		func(string, state.Object[string]) Usage { return Usage{} },
 		Fields.Usage)
-	// A permit field's handle takes an Issuer, a note field's a Notetaker, From the pods for notes of pods, and
-	// another field's is a state.DerivedField, which takes neither.
-	notetaker, issuer := state.NotetakerOf(Fields.Nominations, state.From(pods.Reader)), state.IssuerOf(Fields.Usage)
-	var store *Store = state.NewObjectStore[string, *corev1.Node, NodeClaimDerived, NodeClaimNotes](nil, state.NewGate(),
-		state.WithDeriver(usage), state.WithNotetaker(notetaker), state.WithNotetaker(state.NotetakerOf(Fields.Drift)),
+	// A permit field's handle takes an Issuer, a note field's a Notetaker, and another field's is a
+	// state.DerivedField, which takes neither.
+	notetaker, issuer := state.NotetakerOf(Fields.Nominations), state.IssuerOf(Fields.Usage)
+	drift, reason := state.NotetakerOf(Fields.Drift), state.NotetakerOf(Fields.Reason)
+	var store *Store = state.NewStore[string, string, NodeClaimDerived, NodeClaimNotes](
+		state.WithDeriver(usage), state.WithNotetaker(notetaker), state.WithNotetaker(drift), state.WithNotetaker(reason),
 		state.WithIssuer(issuer))
-	var _ state.DerivedField[string, *corev1.Node, NodeClaimDerived, NodeClaimNotes, bool] = Fields.Deleting
-	// A permit or a note on one field moves its version alone: each is at its own slot.
-	versions := func() (uint64, uint64) {
-		e, _ := store.Get("n")
-		return Fields.Nominations.VersionOf(e), Fields.Usage.VersionOf(e)
-	}
+	var _ state.DerivedField[string, string, NodeClaimDerived, NodeClaimNotes, bool] = Fields.Deleting
+	// A permit moves its field's version, and a note, versioned apart from the Derived fields, moves none.
 	admit := func(string, Entry) bool { return true }
-	if n, u := versions(); n != 0 || u != 0 {
-		t.Fatalf("got Nominations' version %d and Usage's %d before any write, want neither moved", n, u)
+	usageVersion := func() uint64 {
+		e, _ := store.Get("n")
+		return Fields.Usage.VersionOf(e)
 	}
-	if _, _, ok := issuer.Issue("n", []string{"n"}, func(Usage, bool) Usage { return Usage{Pods: 1} }, 0, nil, admit); !ok {
+	store.Feed("n", "node n")
+	if _, _, ok := issuer.Issue("n", []string{"n"}, func(Usage, bool) Usage { return Usage{Pods: 1} }, nil, admit); !ok {
 		t.Fatal("an Issue of Usage refused")
 	}
-	nv, uv := versions()
-	if nv != 0 || uv == 0 {
-		t.Errorf("an Issue of Usage: got Nominations' version %d and Usage's %d, want only Usage's moved", nv, uv)
+	uv := usageVersion()
+	if uv == 0 {
+		t.Error("an Issue of Usage moved no version of Usage")
 	}
-	if _, ok := notetaker.Jot(types.NamespacedName{Name: "p"}, []string{"n"}, 2, 0, admit); !ok {
-		t.Fatal("a Jot of Nominations refused")
+	if got, ok := notetaker.Jot("n", 2); !ok || got != 2 {
+		t.Fatalf("a Jot of Nominations: got %d, %t, want 2, true", got, ok)
 	}
-	if n2, u2 := versions(); n2 == nv || u2 != uv {
-		t.Errorf("a Jot of Nominations: got Nominations' version %d from %d and Usage's %d from %d, want only Nominations' moved", n2, nv, u2, uv)
+	if e, _ := store.Get("n"); e.Notes.Nominations != 2 || usageVersion() != uv {
+		t.Errorf("a Jot of Nominations: got the note %d and Usage's version %d from %d, want 2 and Usage's unmoved", e.Notes.Nominations, usageVersion(), uv)
+	}
+	// A note of another contribution folds each Jot in; one of a state.Value replaces it.
+	drift.Jot("n", Failure{Max: 2})
+	if got, _ := drift.Jot("n", Failure{Max: 2}); got != (Backoff{Level: 2}) {
+		t.Errorf("got %+v after two failures, want level 2", got)
+	}
+	if got, _ := reason.Jot("n", state.Value[string]{V: "drifted"}); got != "drifted" {
+		t.Errorf("got reason %q, want drifted", got)
 	}
 	u := Usage{Pods: 1, CPU: 1000}
 	if got := u.Update(Usage{}, Usage{}); !got.Equal(u) {

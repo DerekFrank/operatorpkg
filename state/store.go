@@ -41,11 +41,14 @@ type Entry[O, D, N any] struct {
 	// hold until their objects count.
 	Derived D
 	// Notes are the fields Notetakers write, one each: records about the object that no rebuild from the objects
-	// reproduces, such as a NodePool's drift back-off. A store without notes has a struct{}.
+	// reproduces, such as a NodePool's drift back-off. A store without notes has a struct{}. A read hides a note
+	// whose Until passed, as its expiry will.
 	Notes N
-	// versions are the versions of the Derived and note fields commits changed, which a Field's VersionOf reads, by
-	// slot: the two share a store's slots.
+	// versions are the versions of the Derived fields commits changed, which a Field's VersionOf reads, by slot.
 	versions fieldVersions
+	// meta are the versions of the note fields Jots changed and the notes' deadlines, nil for an entry no Jot wrote.
+	// Shared and never changed, as Derived is.
+	meta *noteMeta[N]
 	// objectVersion is the version the store gave Object when it applied it, from the counter its field versions take
 	// theirs from, so that two reads of an entry hold one object exactly when their objectVersions are equal.
 	objectVersion uint64
@@ -58,10 +61,11 @@ type Entry[O, D, N any] struct {
 }
 
 // Equal reports whether e and o are one version of an entry: the same object as the store applied it, every Derived
-// field at the same version (VersionOf), and the same fields without holds. It compares no object or field, so it's as
-// cheap for any O and D: a store's touch, or a commit that left every field as it was, changes no version.
+// field at the same version (VersionOf), every note at the same version and deadline, and the same fields without
+// holds. It compares no object or field, so it's as cheap for any O, D and N: a store's touch, or a commit that left
+// every field as it was, changes no version.
 func (e Entry[O, D, N]) Equal(o Entry[O, D, N]) bool {
-	return e.objectVersion == o.objectVersion && e.versions.same(o.versions) && e.unheld == o.unheld
+	return e.objectVersion == o.objectVersion && e.versions.same(o.versions) && e.meta == o.meta && e.unheld == o.unheld
 }
 
 // withoutPermits returns e with its Derived fields without what's held on them, and its Notes as they are.
@@ -154,7 +158,7 @@ type core[K comparable, O, D, N any] struct {
 	clock  clock.WithDelayedExecution
 	expiry expiry[K]
 	// fields are the Derived fields the Derivers into the store write, each once, under mu.
-	fields []*registeredField[D, N]
+	fields []*registeredField[D]
 	// version is the store's newest version, under mu: each object the store applies, and each field a commit changes,
 	// takes the next.
 	version uint64
@@ -165,8 +169,10 @@ type core[K comparable, O, D, N any] struct {
 	derived map[any]any
 	// writers are the *builtFields writing each Derived field, by its slot, in the order they were built, under mu.
 	writers map[int][]any
-	// written are the slots of the fields an Issuer or a Notetaker writes, each once, under mu.
+	// written are the slots of the Derived fields an Issuer writes, each once, under mu.
 	written map[int]bool
+	// noted are the slots of the note fields a Notetaker writes, each once, under mu.
+	noted map[int]bool
 	// gate is the Gate the store joined as it was built, or nil, and inherited the gate of the first store a
 	// Deriver into it is from that joined one, which it joins without WithGate. Both are written only as the store
 	// is built.
@@ -184,14 +190,14 @@ type Store[K comparable, O, D, N any] struct{ Reader[K, O, D, N] }
 func newCore[K comparable, O, D, N any](clk clock.WithDelayedExecution) *core[K, O, D, N] {
 	c := &core[K, O, D, N]{refs: map[K]int{}, sources: map[any]func() bool{}, stops: map[any]func(){}, gones: map[any]func(K){},
 		clock: clk, equal: func(a, b O) bool { return reflect.DeepEqual(a, b) }, indexStates: map[any]any{}, derived: map[any]any{},
-		writers: map[int][]any{}, written: map[int]bool{}}
+		writers: map[int][]any{}, written: map[int]bool{}, noted: map[int]bool{}}
 	c.stops[&c.expiry] = c.stopExpiry
 	return c
 }
 
 // NewStore returns a store of Go types a feed reports, such as a PVC's resolved driver, or of keys alone, such as the
 // singleton Cluster{} or a zone's unhealthy Node counts: an entry exists while a feed reports its object (Feed) or
-// something contributes to it, a Deriver, a permit or a note. An entry that exists only by its contributions holds the
+// something contributes to it, a Deriver or a permit: a note is only ever on an entry whose object is fed. An entry that exists only by its contributions holds the
 // zero O, so its reader reads its key. Its permits and notes expire on the clock WithClock gives, or on the real clock;
 // Feed compares objects by WithEqual's func, or by reflect.DeepEqual. WithIndex and WithDeriver build indexes and
 // Derivers into it as it's built, WithIssuer and WithNotetaker attach its writers after them, and WithGate makes it join a Gate, as a Deriver from a store that joined one
@@ -239,7 +245,9 @@ func NewStore[K comparable, O, D, N any](opts ...StoreOption) *Store[K, O, D, N]
 // Get returns key's entry, and whether it exists. An entry that doesn't exist can hold Derived contributions waiting
 // for its object, which Get returns. The object is the store's own, which every reader shares: a caller never changes
 // it, and changes a DeepCopy instead, such as one it writes through the client. Derived is shared too, and never
-// changes. With WithoutPermits, its fields leave out the permits on them, and keep the notes.
+// changes. With WithoutPermits, its fields leave out the permits on them, and keep the notes. A note past its Until
+// reads as ended, before its expiry runs, so Get reads the store's clock for an entry with a note that expires: never
+// call it under a lock the clock's AfterFunc takes, as a fake clock's does.
 func (r Reader[K, O, D, N]) Get(key K, opts ...ReadOption) (Entry[O, D, N], bool) {
 	if withoutPermitsIn(opts) {
 		return r.unheld(key)
@@ -254,7 +262,7 @@ type ReadOption struct {
 
 // WithoutPermits is the option of a read, a Reader's Get or List or an Index's List, that returns each entry's Derived
 // fields without the permits on them: each permit field as its sources' real records alone make it, as though no
-// permit were, and its Notes as they are, since nothing real covers a note. Each entry keeps them beside
+// permit were, and its Notes as they are, since nothing real replaces a note. Each entry keeps them beside
 // its Derived fields while a permit sets them apart, so such a read takes no lock, and is of the same moment as the
 // entry.
 func WithoutPermits() ReadOption { return ReadOption{withoutPermits: true} }
@@ -281,11 +289,12 @@ func (r Reader[K, O, D, N]) get(key K) (Entry[O, D, N], bool) {
 	if !ok {
 		return Entry[O, D, N]{}, false
 	}
-	return sl.entry, sl.exists
+	return r.s.visible(sl.entry), sl.exists
 }
 
 // List returns every entry that exists. Each entry is from one moment, but different entries may be from different
-// moments. Each object is the store's own, as Get's is, and its fields leave out the permits WithoutPermits. Listing the
+// moments. Each object is the store's own, as Get's is, its notes are as Get reads them, and its fields leave out the
+// permits WithoutPermits. Listing the
 // entries that return a value, such as the pods bound to a Node, is an Index's List.
 func (r Reader[K, O, D, N]) List(opts ...ReadOption) iter.Seq2[K, Entry[O, D, N]] {
 	if !withoutPermitsIn(opts) {
@@ -304,7 +313,7 @@ func (r Reader[K, O, D, N]) List(opts ...ReadOption) iter.Seq2[K, Entry[O, D, N]
 func (r Reader[K, O, D, N]) list() iter.Seq2[K, Entry[O, D, N]] {
 	return func(yield func(K, Entry[O, D, N]) bool) {
 		r.s.slots.Range(func(k K, sl *slot[O, D, N]) bool {
-			return !sl.exists || yield(k, sl.entry)
+			return !sl.exists || yield(k, r.s.visible(sl.entry))
 		})
 	}
 }
@@ -445,31 +454,19 @@ const (
 	writeUnheld
 )
 
-// derivedLocked updates key's Derived field f, or its field without holds, as w says, or its note field f, in the
-// copy of its slot it stores, and adds refs to the key's contributions, unless it writes only the field without holds:
-// update replaces the field, in the D or the N it's given, the other nil, and shares the rest, changing no map or
-// slice they hold, and f takes a new version if it changed. An entry of a store from NewStore exists while it's fed or
-// has a contribution. The fields without holds are kept apart from Derived only while some field differs between them;
-// a note field has no copy without holds, so a write of it moves Notes alone.
-func (c *core[K, O, D, N]) derivedLocked(f *registeredField[D, N], key K, update func(*D, *N), refs int, w write) {
-	if f.notes {
-		if w == writeUnheld {
-			// A note is in Notes alone, which WithoutPermits keeps: a real record a note counts in place of moves nothing.
-			return
-		}
-		cur, _ := c.load(key)
-		next := *cur
-		update(nil, &next.entry.Notes)
-		c.committedLocked(f, key, cur, &next, refs)
-		return
-	}
+// derivedLocked updates key's Derived field f, or its field without holds, as w says, in the copy of its slot it
+// stores, and adds refs to the key's contributions, unless it writes only the field without holds: update replaces the
+// field, in the D it's given, and shares the rest, changing no map or slice it holds, and f takes a new version if it
+// changed. An entry of a store from NewStore exists while it's fed or has a contribution. The fields without holds are
+// kept apart from Derived only while some field differs between them.
+func (c *core[K, O, D, N]) derivedLocked(f *registeredField[D], key K, update func(*D), refs int, w write) {
 	cur, _ := c.load(key)
 	next := *cur
 	switch w {
 	case writeUnheld:
 		before := cur.entry.withoutPermits().Derived
 		unheld := before
-		update(&unheld, nil)
+		update(&unheld)
 		if !f.changed(&before, &unheld) {
 			return
 		}
@@ -481,13 +478,13 @@ func (c *core[K, O, D, N]) derivedLocked(f *registeredField[D, N], key K, update
 			unheld := cur.entry.Derived
 			next.entry.unheld = &unheld
 		}
-		update(&next.entry.Derived, nil)
+		update(&next.entry.Derived)
 		next.entry.unheld = c.apartLocked(&next.entry.Derived, next.entry.unheld)
 	case writeBoth:
-		update(&next.entry.Derived, nil)
+		update(&next.entry.Derived)
 		if cur.entry.unheld != nil {
 			unheld := *cur.entry.unheld
-			update(&unheld, nil)
+			update(&unheld)
 			next.entry.unheld = c.apartLocked(&next.entry.Derived, &unheld)
 		}
 	}
@@ -496,7 +493,7 @@ func (c *core[K, O, D, N]) derivedLocked(f *registeredField[D, N], key K, update
 
 // committedLocked versions f in next, the copy of key's slot cur a write of f made, adds refs to the key's
 // contributions, and stores next.
-func (c *core[K, O, D, N]) committedLocked(f *registeredField[D, N], key K, cur, next *slot[O, D, N], refs int) {
+func (c *core[K, O, D, N]) committedLocked(f *registeredField[D], key K, cur, next *slot[O, D, N], refs int) {
 	next.entry.versions = c.versionLocked(f, &cur.entry, &next.entry)
 	if c.refs[key] += refs; c.refs[key] == 0 {
 		delete(c.refs, key)

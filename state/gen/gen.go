@@ -1,9 +1,8 @@
 // Package gen generates the code a package of state stores repeats by hand: the Equal of a struct, field by field
 // (+state:equal); a Derived struct's aliases of its store's types and its Fields, each a DerivedFieldAt compared as
 // +state:equal compares, a permit field's a PermitField and a note field's a NoteField (+state:derived,
-// +state:permits, +state:notes); and a contribution's Update,
-// Equal and Covers, of a standard kind (+state:contribution). It loads packages with go/packages and writes one file per package, zz_generated.state.go by
-// default, whose bytes depend only on the package's source and its dependencies', so that verify can diff a rerun.
+// +state:permits, +state:notes); and a contribution's Update and Equal, of a standard kind (+state:contribution). It
+// loads packages with go/packages and writes one file per package, zz_generated.state.go by default, whose bytes depend only on the package's source and its dependencies', so that verify can diff a rerun.
 package gen
 
 import (
@@ -57,8 +56,8 @@ type File struct {
 }
 
 // Error is a problem with a marker or the type it marks, at a position in the source. Pos is where the problem is: the
-// marker's comment, at the column of its //, for a malformed marker, a bad option or argument of one, such as a key= or
-// source= type that doesn't resolve, a marker where none belongs, and a generated name that clashes; the type name's
+// marker's comment, at the column of its //, for a malformed marker, a bad option or argument of one, such as a key=,
+// source= or contribution= type that doesn't resolve, a marker where none belongs, and a generated name that clashes; the type name's
 // identifier for a type that can't have its markers or already has a method they generate; and the field's name for a
 // field of a marked type that can't be generated, such as one whose type isn't comparable. Pos is never the column of
 // an argument within a marker.

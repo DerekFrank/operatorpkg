@@ -103,6 +103,15 @@ func newSelected(derived ...func(*selectingStore, *LabelIndex[string, *corev1.No
 }
 
 // labelUsage is the Deriver of each source's usage onto the targets its label selectors select.
+// launchedUsage is a source's usage once it has launched, and nothing before: what a permit field's source
+// contributes, which replaces its hold once it counts.
+func launchedUsage(k string, e Entry[selecting, struct{}, struct{}]) launchUsage {
+	if !e.Object.Launched {
+		return launchUsage{}
+	}
+	return selectingUsage(k, e)
+}
+
 func labelUsage(sources *selectingStore, idx *LabelIndex[string, *corev1.Node, poolFields, poolNotes]) *Deriver[string, string, *corev1.Node, poolFields, poolNotes, launchUsage] {
 	return DeriverOf[string, *corev1.Node](sources.Reader, labelSelected(idx), selectingUsage, targetUsage)
 }
@@ -483,37 +492,37 @@ var _ = ginkgo.Describe("GenericSelector holds", func() {
 	ginkgo.It("should move a live hold with its source's selector edit, recomputing the old and the new targets", func() {
 		var d *Deriver[string, string, *corev1.Node, poolFields, poolNotes, launchUsage]
 		sources, targets, _ := newSelected(func(sources *selectingStore, idx *LabelIndex[string, *corev1.Node, poolFields, poolNotes]) *Deriver[string, string, *corev1.Node, poolFields, poolNotes, launchUsage] {
-			d = labelUsage(sources, idx)
+			d = DeriverOf[string, *corev1.Node](sources.Reader, labelSelected(idx), launchedUsage, targetUsage)
 			return d
 		})
 		put(targets, target("a", 1, "zone=a"))
 		put(targets, target("b", 1, "zone=b"))
 		sources.Feed("nc", selecting{Selectors: []string{"zone=a"}, CPU: 1})
-		_, _, ok := d.in(targets).Issue("nc", []string{"a"}, func(launchUsage, bool) launchUsage { return launchUsage{usage: usage{CPU: 8, Count: 1}} }, 0, nil, admitAll)
+		_, _, ok := d.in(targets).issue("nc", []string{"a"}, func(launchUsage, bool) launchUsage { return launchUsage{usage: usage{CPU: 8, Count: 1}} }, 0, nil, admitAll)
 		Expect(ok).To(BeTrue())
 		Expect([]int64{usageAt(targets, "a").CPU, usageAt(targets, "b").CPU}).To(Equal([]int64{8, 0}), "the hold counts in place of the real 1")
-		Expect(unheldCPUs(targets, "a", "b")).To(Equal([]int64{1, 0}), "without the hold, the real 1 where the selector resolves")
+		Expect(unheldCPUs(targets, "a", "b")).To(Equal([]int64{0, 0}), "without the hold, nothing: the source hasn't launched")
 		sources.Feed("nc", selecting{Selectors: []string{"zone=b"}, CPU: 1})
 		Expect([]int64{usageAt(targets, "a").CPU, usageAt(targets, "b").CPU}).To(Equal([]int64{0, 8}), "the hold moved with the selector")
-		Expect(unheldCPUs(targets, "a", "b")).To(Equal([]int64{0, 1}), "without the hold, the real 1 moved with the selector")
+
 		put(targets, target("a", 2, "zone=b"))
 		Expect([]int64{usageAt(targets, "a").CPU, usageAt(targets, "b").CPU}).To(Equal([]int64{8, 8}), "and with a relabel that joins it")
-		Expect(unheldCPUs(targets, "a", "b")).To(Equal([]int64{1, 1}), "without the hold, the real 1 joined the relabeled target")
+		Expect(unheldCPUs(targets, "a", "b")).To(Equal([]int64{0, 0}), "without the hold, still nothing")
 		sources.Feed("nc", selecting{Selectors: []string{"zone=b"}, CPU: 2, Launched: true})
-		Expect([]int64{usageAt(targets, "a").CPU, usageAt(targets, "b").CPU}).To(Equal([]int64{2, 2}), "covered, the real contribution where the selector resolves")
-		Expect(unheldCPUs(targets, "a", "b")).To(Equal([]int64{2, 2}), "covered, the same without holds")
+		Expect([]int64{usageAt(targets, "a").CPU, usageAt(targets, "b").CPU}).To(Equal([]int64{2, 2}), "launched, the real contribution in place of the hold where the selector resolves")
+		Expect(unheldCPUs(targets, "a", "b")).To(Equal([]int64{2, 2}), "launched, the same without holds")
 	})
 	ginkgo.It("should not admit a moved hold again", func() {
 		var d *Deriver[string, string, *corev1.Node, poolFields, poolNotes, launchUsage]
 		sources, targets, _ := newSelected(func(sources *selectingStore, idx *LabelIndex[string, *corev1.Node, poolFields, poolNotes]) *Deriver[string, string, *corev1.Node, poolFields, poolNotes, launchUsage] {
-			d = labelUsage(sources, idx)
+			d = DeriverOf[string, *corev1.Node](sources.Reader, labelSelected(idx), launchedUsage, targetUsage)
 			return d
 		})
 		put(targets, target("a", 1, "zone=a"))
 		put(targets, target("b", 1, "zone=b"))
 		sources.Feed("nc", selecting{Selectors: []string{"zone=a"}, CPU: 1})
 		admitted := map[string]int{}
-		_, _, ok := d.in(targets).Issue("nc", []string{"a"}, func(launchUsage, bool) launchUsage { return launchUsage{usage: usage{CPU: 8, Count: 1}} }, 0, nil,
+		_, _, ok := d.in(targets).issue("nc", []string{"a"}, func(launchUsage, bool) launchUsage { return launchUsage{usage: usage{CPU: 8, Count: 1}} }, 0, nil,
 			func(k string, _ targetEntry) bool { admitted[k]++; return k == "a" })
 		Expect(ok).To(BeTrue())
 		sources.Feed("nc", selecting{Selectors: []string{"zone=b"}, CPU: 1})
@@ -523,12 +532,12 @@ var _ = ginkgo.Describe("GenericSelector holds", func() {
 	ginkgo.It("should re-resolve a planned hold once its source appears", func() {
 		var d *Deriver[string, string, *corev1.Node, poolFields, poolNotes, launchUsage]
 		sources, targets, _ := newSelected(func(sources *selectingStore, idx *LabelIndex[string, *corev1.Node, poolFields, poolNotes]) *Deriver[string, string, *corev1.Node, poolFields, poolNotes, launchUsage] {
-			d = labelUsage(sources, idx)
+			d = DeriverOf[string, *corev1.Node](sources.Reader, labelSelected(idx), launchedUsage, targetUsage)
 			return d
 		})
 		put(targets, target("a", 1, "zone=a"))
 		put(targets, target("b", 1, "zone=b"))
-		_, _, ok := d.in(targets).Issue("planned", []string{"a"}, func(launchUsage, bool) launchUsage { return launchUsage{usage: usage{CPU: 8, Count: 1}} }, 0, nil, admitAll)
+		_, _, ok := d.in(targets).issue("planned", []string{"a"}, func(launchUsage, bool) launchUsage { return launchUsage{usage: usage{CPU: 8, Count: 1}} }, 0, nil, admitAll)
 		Expect(ok).To(BeTrue())
 		put(targets, target("b", 2, "zone=a"))
 		Expect([]int64{usageAt(targets, "a").CPU, usageAt(targets, "b").CPU}).To(Equal([]int64{8, 0}), "a planned hold keeps Reserve's keys")

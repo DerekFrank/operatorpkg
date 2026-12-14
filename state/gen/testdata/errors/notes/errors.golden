@@ -1,7 +1,11 @@
-notes.go:20:2: +state:notes marks a field of a kind's Notes struct, and PoolDerived is its +state:derived struct, whose fields a rebuild from the objects reproduces: move PoolDerived.Backoff to the struct its notes= names
-notes.go:27:2: field PoolNotes.Plain of a Notes struct has no +state:notes: each field of a kind's Notes is a note, which its Notetaker writes
-notes.go:32:1: +state:derived notes=Missing names no struct of the package whose fields are marked +state:notes
-notes.go:37:1: +state:derived notes=PoolNotes is PoolDerived's notes too: a Notes struct is one kind's
-notes.go:41:6: Orphan has fields marked +state:notes, but no +state:derived names it notes=Orphan
-notes.go:52:16: note field PodNotes.Count has the name of PodDerived.Count, and the two share Fields
-notes.go:55:1: +state:derived notes="a-b" is not an identifier
+notes.go:19:2: +state:notes marks a field of a kind's Notes struct, and PoolDerived is its +state:derived struct, whose fields a rebuild from the objects reproduces: move PoolDerived.Backoff to the struct its notes= names
+notes.go:26:2: field PoolNotes.Plain of a Notes struct has no +state:notes: each field of a kind's Notes is a note, which its Notetaker writes
+notes.go:31:1: +state:derived notes=Missing names no struct of the package whose fields are marked +state:notes
+notes.go:36:1: +state:derived notes=PoolNotes is PoolDerived's notes too: a Notes struct is one kind's
+notes.go:40:6: Orphan has fields marked +state:notes, but no +state:derived names it notes=Orphan
+notes.go:51:16: note field PodNotes.Count has the name of PodDerived.Count, and the two share Fields
+notes.go:54:1: +state:derived notes="a-b" is not an identifier
+notes.go:59:1: +state:derived notes=SourcedNotes names no struct of the package whose fields are marked +state:notes
+notes.go:63:18: +state:notes takes only contribution=<Type>
+notes.go:72:12: +state:notes field WrongNotes.Level: Backoff is not a state.Contribution of int: it has no method Update(field int, prev Backoff) int
+notes.go:81:18: +state:notes contribution=Unknown doesn't resolve: eval:1:1: undefined: Unknown; import its package in the file

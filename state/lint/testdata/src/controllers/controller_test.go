@@ -55,5 +55,5 @@ func TestUnreported(t *testing.T) {
 	wakes := state.NewStore[string, string, Counts, struct{}](state.WithDeriver(state.DeriverOf[string, string](fleets.Reader, nil, nil, active)))
 	_ = wakes.Source(nil)
 	var iss *state.Issuer[string, string, string, Counts, struct{}, int]
-	iss.Issue("a", nil, nil, 0, nil, nil)
+	iss.Issue("a", nil, nil, nil, nil)
 }

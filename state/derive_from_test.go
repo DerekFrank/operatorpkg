@@ -127,7 +127,11 @@ func newSubsetVolumes() *subsetVolumes {
 			for _, size := range p.Sizes.All() {
 				u.CPU += int64(size)
 			}
-			u.launched = u.CPU > 0
+			if u.CPU == 0 {
+				// Unlaunched: it contributes nothing until it counts what a hold stood in for.
+				return launchUsage{}
+			}
+			u.launched = true
 			return u
 		}, usageField)
 	v.nodes = newPools(WithDeriver(v.d))
@@ -390,11 +394,11 @@ var _ = ginkgo.Describe("DeriverOf", func() {
 		Expect(computes.Load()).To(Equal(int64(2)))
 		Expect(pooled(pools)).To(Equal(map[string]poolFields{"x": {poolUsage: poolUsage{CPU: 4, Count: 1}}}))
 	})
-	ginkgo.It("should hold a Reserve through changes that leave the subsets equal, until the contribution covers it", func() {
+	ginkgo.It("should hold a Reserve through changes that leave the subsets equal, until the contribution replaces it", func() {
 		v := newSubsetVolumes()
 		v.nodes.Feed("n", "node-n")
 		v.volumes.Feed(pvc("x"), testVolume{Seen: 1})
-		hold, _, ok := v.d.in(v.nodes).Issue(pod("a"), []string{"n"}, cpu(4), time.Minute, nil, fitsHold)
+		hold, _, ok := v.d.in(v.nodes).issue(pod("a"), []string{"n"}, cpu(4), time.Minute, nil, fitsHold)
 		Expect(ok).To(BeTrue())
 		Expect(fields(v.nodes, "n")).To(cpuAndCount(4, 1), "the hold")
 
@@ -407,11 +411,11 @@ var _ = ginkgo.Describe("DeriverOf", func() {
 		v.d.in(v.nodes).apply(pod("a"))
 		Expect(v.work(pod("a"))).To(Equal([2]int64{held[0] + 1, held[1] + 1}), "skipped the comparison's work for a source that holds")
 		v.volumes.Feed(pvc("x"), testVolume{Size: 3})
-		Expect(fields(v.nodes, "n")).To(cpuAndCount(3, 1), "the real contribution that covers the hold, in its place")
+		Expect(fields(v.nodes, "n")).To(cpuAndCount(3, 1), "the real contribution, in place of the hold")
 		hold.Surrender()
 		Expect(fields(v.nodes, "n")).To(cpuAndCount(3, 1), "after a Release of a hold that ended")
 
-		hold, _, ok = v.d.in(v.nodes).Issue(pod("b"), []string{"n"}, cpu(5), time.Minute, nil, fitsHold)
+		hold, _, ok = v.d.in(v.nodes).issue(pod("b"), []string{"n"}, cpu(5), time.Minute, nil, fitsHold)
 		Expect(ok).To(BeTrue())
 		Expect(fields(v.nodes, "n")).To(cpuAndCount(8, 2))
 		hold.Surrender()
@@ -429,18 +433,19 @@ var _ = ginkgo.Describe("DeriverOf", func() {
 		})
 		d := DeriverOf[string, string](poolSubset, func(_ types.NamespacedName, p Object[string]) string { return p.Object },
 			func(types.NamespacedName, Object[string]) launchUsage {
-				return launchUsage{usage: usage{Count: 1}}
+				// Never launched: it contributes nothing, and the hold counts in its place.
+				return launchUsage{}
 			}, usageField)
 		nodes := newPools(WithDeriver(d))
 		nodes.Feed("x", "pool-x")
 		put(nodeClaims, nodeClaim("a", "x", 1, "0"))
-		_, _, ok := d.in(nodes).Issue(types.NamespacedName{Name: "a"}, []string{"x"}, cpu(4), time.Minute, nil, fitsHold)
+		_, _, ok := d.in(nodes).issue(types.NamespacedName{Name: "a"}, []string{"x"}, cpu(4), time.Minute, nil, fitsHold)
 		Expect(ok).To(BeTrue())
 		Expect(fields(nodes, "x")).To(cpuAndCount(4, 1), "the hold")
 		replaced := nodeClaim("a", "x", 2, "0")
 		replaced.UID = "other"
 		put(nodeClaims, replaced)
-		Expect(fields(nodes, "x")).To(cpuAndCount(0, 1), "the real contribution, once another object replaced the one the hold is for")
+		Expect(fields(nodes, "x")).To(cpuAndCount(0, 0), "the real contribution, once another object replaced the one the hold is for")
 	})
 	ginkgo.It("should converge under concurrent changes of the pods and the PVCs they mount", func() {
 		v := newSubsetVolumes()
@@ -472,14 +477,23 @@ var _ = ginkgo.Describe("DeriverOf", func() {
 		wg.Wait()
 		want := map[string]poolFields{}
 		for k, e := range v.pods.List() {
-			f := want[e.Object.Node]
-			f.Count++
+			var cpu int64
 			pvcs := slices.Clone(e.Object.PVCs)
 			slices.Sort(pvcs)
 			for _, name := range slices.Compact(pvcs) {
 				pvc, _ := v.volumes.Get(types.NamespacedName{Namespace: k.Namespace, Name: name})
-				f.CPU += pvc.Object.Size
+				cpu += pvc.Object.Size
 			}
+			if cpu == 0 {
+				// A pod whose volumes size nothing contributes nothing, as an unlaunched NodeClaim.
+				if _, ok := want[e.Object.Node]; !ok && e.Object.Node != "" {
+					want[e.Object.Node] = poolFields{}
+				}
+				continue
+			}
+			f := want[e.Object.Node]
+			f.Count++
+			f.CPU += cpu
 			want[e.Object.Node] = f
 		}
 		Expect(pooled(v.nodes)).To(Equal(want), "the nodes, against a recount of the pods and their volumes")

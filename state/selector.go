@@ -377,7 +377,7 @@ func (d *builtField[K1, K2, O2, D2, N2, C]) placeKeyLocked(source K1, s *sourceS
 		pos[key] = len(keys)
 		s.real.keys = sliceKeys(append(keys, key))
 		var zero C
-		d.to.derivedLocked(d.field, key, func(f *D2, n *N2) { d.update(f, n, s.real.value, zero) }, 1, s.realWrite())
+		d.to.derivedLocked(d.field, key, func(f *D2) { d.update(f, s.real.value, zero) }, 1, s.realWrite())
 		return
 	}
 	last := len(keys) - 1
@@ -385,7 +385,7 @@ func (d *builtField[K1, K2, O2, D2, N2, C]) placeKeyLocked(source K1, s *sourceS
 	pos[keys[i]] = i
 	delete(pos, key)
 	s.real.keys = sliceKeys(keys[:last])
-	d.to.derivedLocked(d.field, key, func(f *D2, n *N2) { d.remove(f, n, s.real.value) }, -1, s.realWrite())
+	d.to.derivedLocked(d.field, key, func(f *D2) { d.remove(f, s.real.value) }, -1, s.realWrite())
 }
 
 // shareKeyLocked moves key into or out of source's real record, as in says, for an indexedSelector: the record takes
@@ -412,9 +412,9 @@ func (d *builtField[K1, K2, O2, D2, N2, C]) shareKeyLocked(s *sourceSlot[K2, C],
 	switch moved {
 	case 1:
 		var zero C
-		d.to.derivedLocked(d.field, key, func(f *D2, n *N2) { d.update(f, n, s.real.value, zero) }, 1, w)
+		d.to.derivedLocked(d.field, key, func(f *D2) { d.update(f, s.real.value, zero) }, 1, w)
 	case -1:
-		d.to.derivedLocked(d.field, key, func(f *D2, n *N2) { d.remove(f, n, s.real.value) }, -1, w)
+		d.to.derivedLocked(d.field, key, func(f *D2) { d.remove(f, s.real.value) }, -1, w)
 	}
 }
 

@@ -116,8 +116,6 @@ var _ = ginkgo.Describe("Keyed", func() {
 			statetest.ExpectContributionWith(ginkgo.GinkgoT(), equalWeights, base, Keyed[string, weight]{Key: "a", Value: 1, Set: true}, Keyed[string, weight]{})
 			statetest.ExpectContributionWith(ginkgo.GinkgoT(), equalWeights, base, Keyed[string, weight]{Key: "a", Value: 1, Set: true}, Keyed[string, weight]{Key: "b", Value: 1, Set: true})
 		}
-		Expect(Keyed[string, weight]{Key: "a", Set: true}.Covers(Keyed[string, weight]{})).To(BeTrue())
-		Expect(Keyed[string, weight]{}.Covers(Keyed[string, weight]{Key: "a", Set: true})).To(BeFalse())
 	})
 	ginkgo.It("should equal a recount of a random history of many sources, each under its own key", func() {
 		r := rand.New(rand.NewPCG(4, 4)) //nolint:gosec // a seeded source makes failures reproducible

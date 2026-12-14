@@ -16,8 +16,6 @@ const timePath = "time"
 type contribution struct {
 	kind string
 	into types.Type
-	// covers is whether T has its own Covers, which the generated code leaves it.
-	covers bool
 
 	// terms are a sum's fields, each added to F's field of its name.
 	terms []sumTerm
@@ -68,13 +66,10 @@ func (g *pkgGen) contributionOf(m *marked) *contribution {
 	c := &contribution{kind: mk.kind, into: m.obj.Type()}
 	if n, ok := m.obj.Type().(*types.Named); ok {
 		for i := range n.NumMethods() {
-			switch fn := n.Method(i); fn.Name() {
-			case "Update":
+			if fn := n.Method(i); fn.Name() == "Update" {
 				g.errorf(m.obj.Pos(), "%s has its own Update method, at %s; remove it, or the +state:contribution that generates one",
 					name, g.pkg.Fset.Position(fn.Pos()))
 				return nil
-			case "Covers":
-				c.covers = true
 			}
 		}
 	}
@@ -254,7 +249,7 @@ func (g *pkgGen) orderedFields(t types.Type) bool {
 	return true
 }
 
-// writeContribution writes m's Update and Covers.
+// writeContribution writes m's Update.
 func (g *pkgGen) writeContribution(w *bytes.Buffer, m *marked) {
 	c := m.contrib
 	t, f := m.obj.Name(), g.typeString(c.into)
@@ -264,34 +259,22 @@ func (g *pkgGen) writeContribution(w *bytes.Buffer, m *marked) {
 	case "value":
 		fmt.Fprintf(w, "// Update returns x, which sets the field: the zero %s, which removes a source, zeroes it.\n", t)
 		fmt.Fprintf(w, "func (x %s) Update(%s, %s) %s {\n\treturn x\n}\n\n", t, f, t, f)
-		g.writeCovers(w, c, t, "x isn't the zero "+t+", compared as Equal compares", "!x.Equal("+t+"{})")
 	case "latest":
 		g.writeLatest(w, t, f, c)
 	}
 }
 
-// writeCovers writes T's Covers, returning expr, which what explains, unless T has its own.
-func (g *pkgGen) writeCovers(w *bytes.Buffer, c *contribution, t, what, expr string) {
-	if c.covers {
-		return
-	}
-	fmt.Fprintf(w, "// Covers returns whether %s.\nfunc (x %s) Covers(%s) bool {\n\treturn %s\n}\n\n", what, t, t, expr)
-}
-
 func (g *pkgGen) writeSum(w *bytes.Buffer, t, f string, c *contribution) {
 	fmt.Fprintf(w, "// Update returns f with x in place of prev, field by field: the zero %s contributes nothing.\n", t)
 	fmt.Fprintf(w, "func (x %s) Update(f %s, prev %s) %s {\n", t, f, t, f)
-	var covers []string
 	for _, term := range c.terms {
 		xv, pv := "x."+term.field.Name(), "prev."+term.field.Name()
 		if term.conv != "" {
 			xv, pv = term.conv+"("+xv+")", term.conv+"("+pv+")"
 		}
 		fmt.Fprintf(w, "\tf.%s = f.%s + (%s - %s)\n", term.into, term.into, xv, pv)
-		covers = append(covers, "x."+term.field.Name()+" != 0")
 	}
 	w.WriteString("\treturn f\n}\n\n")
-	g.writeCovers(w, c, t, "x adds anything", strings.Join(covers, " ||\n\t\t"))
 }
 
 func (g *pkgGen) writeLatest(w *bytes.Buffer, t, f string, c *contribution) {
@@ -319,10 +302,6 @@ func (g *pkgGen) writeLatest(w *bytes.Buffer, t, f string, c *contribution) {
 	}
 	fmt.Fprintf(w, "\tif x.%s != none && (%s == none || %s) {\n\t\t%s = %s\n\t}\n\treturn f\n}\n\n",
 		id, fID, g.newer(c), strings.Join(dsts, ", "), strings.Join(srcs, ", "))
-	if !c.covers {
-		fmt.Fprintf(w, "// Covers returns whether x is a contribution: its %s isn't zero.\n", id)
-		fmt.Fprintf(w, "func (x %s) Covers(%s) bool {\n\tvar none %s\n\treturn x.%s != none\n}\n\n", t, t, idType, id)
-	}
 }
 
 // newer returns whether x is at least as new as f's sample: later by by, or as late and at least as great by

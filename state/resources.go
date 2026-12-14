@@ -58,6 +58,3 @@ func (r Resources) Update(f corev1.ResourceList, prev Resources) corev1.Resource
 func (r Resources) Equal(o Resources) bool {
 	return maps.EqualFunc(r, o, func(x, y resource.Quantity) bool { return x.Cmp(y) == 0 })
 }
-
-// Covers returns whether r adds anything.
-func (r Resources) Covers(Resources) bool { return len(r) != 0 }

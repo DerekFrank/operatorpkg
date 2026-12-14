@@ -19,6 +19,7 @@ package state
 import (
 	"context"
 	"fmt"
+	"iter"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -56,7 +57,6 @@ type backoff struct{ Level int }
 
 func (b backoff) Update(backoff, backoff) backoff { return b }
 func (b backoff) Equal(o backoff) bool            { return b == o }
-func (b backoff) Covers(backoff) bool             { return false }
 
 // poolHandles are poolFields' handles, by slot in declaration order, as state-gen generates them: each field compared
 // with its equal, so a write that leaves it equal moves no version.
@@ -65,13 +65,13 @@ var poolHandles = struct {
 	Reserved Field[string, string, poolFields, poolNotes, int]
 	Claims   Field[string, string, poolFields, poolNotes, int]
 	Backoff  Field[string, string, poolFields, poolNotes, backoff]
-	Noted    NoteField[string, string, string, poolFields, poolNotes, backoff]
+	Noted    NoteField[string, string, poolFields, poolNotes, backoff, backoff]
 }{
 	Usage:    FieldAt[string, string, poolNotes](0, "poolFields.poolUsage", func(f *poolFields) *poolUsage { return &f.poolUsage }, func(a, b poolUsage) bool { return a == b }),
 	Reserved: FieldAt[string, string, poolNotes](1, "poolFields.Reserved", func(f *poolFields) *int { return &f.Reserved }, func(a, b int) bool { return a == b }),
 	Claims:   FieldAt[string, string, poolNotes](2, "poolFields.Claims", func(f *poolFields) *int { return &f.Claims }, func(a, b int) bool { return a == b }),
 	Backoff:  FieldAt[string, string, poolNotes](3, "poolFields.Backoff", func(f *poolFields) *backoff { return &f.Backoff }, func(a, b backoff) bool { return a == b }),
-	Noted:    NoteFieldAt[string, string, string, poolFields](4, "poolNotes.Backoff", func(n *poolNotes) *backoff { return &n.Backoff }),
+	Noted:    NoteFieldAt[string, string, poolFields, backoff](0, "poolNotes.Backoff", func(n *poolNotes) *backoff { return &n.Backoff }, func(a, b backoff) bool { return a == b }),
 }
 
 // backoffField is the NoteField of each NodePool's back-off.
@@ -94,8 +94,6 @@ func (u usage) Update(f poolUsage, prev usage) poolUsage {
 	f.Count += u.Count - prev.Count
 	return f
 }
-
-func (usage) Covers(usage) bool { return false }
 
 func (u usage) Equal(o usage) bool { return u == o }
 
@@ -195,8 +193,6 @@ func (c poolCPU) Update(f int64, prev poolCPU) int64 {
 	return f + int64(c-prev)
 }
 
-func (poolCPU) Covers(poolCPU) bool { return false }
-
 func (c poolCPU) Equal(o poolCPU) bool { return c == o }
 
 var cpuField = FieldAt[string, string, struct{}](0, "clusterFields.CPU", func(f *clusterFields) *int64 { return &f.CPU }, func(a, b int64) bool { return a == b })
@@ -225,8 +221,6 @@ func (c counted) Update(f dispatches, prev counted) dispatches {
 	f.CPU += c.CPU - prev.CPU
 	return f
 }
-
-func (counted) Covers(counted) bool { return false }
 
 func (c counted) Equal(o counted) bool { return c == o }
 
@@ -345,7 +339,7 @@ var _ = ginkgo.Describe("Store", func() {
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		Expect(fields(first, "x")).To(cpuAndCount(2, 1))
 		Expect(fields(second, "x")).To(cpuAndCount(2, 1))
-		_, _, ok := d.in(first).Issue(types.NamespacedName{Name: "h"}, []string{"x"}, func(usage, bool) usage { return usage{CPU: 1, Count: 1} },
+		_, _, ok := d.in(first).issue(types.NamespacedName{Name: "h"}, []string{"x"}, func(usage, bool) usage { return usage{CPU: 1, Count: 1} },
 			time.Minute, nil, func(string, Entry[string, poolFields, poolNotes]) bool { return true })
 		Expect(ok).To(BeTrue())
 		Expect(fields(first, "x")).To(cpuAndCount(3, 2), "the store holding")
@@ -493,7 +487,7 @@ var _ = ginkgo.Describe("Deriver", func() {
 		s := newPools(derived...)
 		for _, df := range removed {
 			d := df.in(s)
-			_, _, ok := d.Issue(types.NamespacedName{Name: "h"}, []string{"x"}, func(usage, bool) usage { return usage{CPU: 1, Count: 1} },
+			_, _, ok := d.issue(types.NamespacedName{Name: "h"}, []string{"x"}, func(usage, bool) usage { return usage{CPU: 1, Count: 1} },
 				time.Minute, nil, func(string, Entry[string, poolFields, poolNotes]) bool { return true })
 			Expect(ok).To(BeTrue())
 			d.Remove()
@@ -531,7 +525,7 @@ var _ = ginkgo.Describe("Close", func() {
 		built := df.in(s)
 		hold := func() {
 			ginkgo.GinkgoHelper()
-			_, _, ok := built.Issue(types.NamespacedName{Name: "h"}, []string{"x"}, func(usage, bool) usage { return usage{CPU: 1, Count: 1} },
+			_, _, ok := built.issue(types.NamespacedName{Name: "h"}, []string{"x"}, func(usage, bool) usage { return usage{CPU: 1, Count: 1} },
 				time.Minute, nil, func(string, Entry[string, poolFields, poolNotes]) bool { return true })
 			Expect(ok).To(BeTrue())
 		}
@@ -687,3 +681,23 @@ var _ = ginkgo.Describe("NewStore WithEqual", func() {
 		}).To(Panic())
 	})
 })
+
+// issue is Issue of a permit that ends ttl from now on the store's clock, never for a ttl that isn't positive, as an
+// Issuer's caller computes its Until.
+func (d *builtField[K1, K2, O2, D2, N2, C]) issue(source K1, keys []K2, value func(real C, exists bool) C, ttl time.Duration,
+	replacing []K1, admit func(key K2, e Entry[O2, D2, N2]) bool) (*Permit, K2, bool) {
+	return d.Issue(source, keys, value, d.untilAfter(ttl), replacing, admit)
+}
+
+// issueEach is IssueEach of permits that end ttl from now, as issue is.
+func (d *builtField[K1, K2, O2, D2, N2, C]) issueEach(sources iter.Seq[K1], keys []K2, value func(real C, exists bool) C, ttl time.Duration,
+	replacing []K1, admit func(key K2, e Entry[O2, D2, N2]) bool) []*Permit {
+	return d.IssueEach(sources, keys, value, d.untilAfter(ttl), replacing, admit)
+}
+
+func (d *builtField[K1, K2, O2, D2, N2, C]) untilAfter(ttl time.Duration) time.Time {
+	if ttl <= 0 {
+		return time.Time{}
+	}
+	return d.to.now().Add(ttl)
+}

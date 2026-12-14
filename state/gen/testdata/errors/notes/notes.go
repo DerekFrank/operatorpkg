@@ -10,7 +10,6 @@ type Backoff int
 
 func (b Backoff) Update(f, prev Backoff) Backoff { return f + b - prev }
 func (b Backoff) Equal(o Backoff) bool           { return b == o }
-func (b Backoff) Covers(Backoff) bool            { return false }
 
 // PoolDerived notes a field of its Derived struct, which is no note.
 //
@@ -54,5 +53,32 @@ type PodNotes struct {
 
 // +state:derived:store=Bad,key=string,object=*corev1.Node,notes=a-b
 type BadNotes struct{}
+
+// SourcedDerived's note has a source, which no note has.
+//
+// +state:derived:store=Sourced,key=string,object=*corev1.Node,notes=SourcedNotes
+type SourcedDerived struct{ Count int }
+
+type SourcedNotes struct {
+	Backoff Backoff // +state:notes,source=string
+}
+
+// WrongDerived's note's contribution doesn't fold into its type.
+//
+// +state:derived:store=Wrong,key=string,object=*corev1.Node,notes=WrongNotes
+type WrongDerived struct{ Count int }
+
+type WrongNotes struct {
+	Level int // +state:notes,contribution=Backoff
+}
+
+// UnknownDerived's note's contribution doesn't resolve.
+//
+// +state:derived:store=Unknown,key=string,object=*corev1.Node,notes=UnknownNotes
+type UnknownDerived struct{ Count int }
+
+type UnknownNotes struct {
+	Backoff Backoff // +state:notes,contribution=Unknown
+}
 
 var _ corev1.Node

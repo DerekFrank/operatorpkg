@@ -33,10 +33,6 @@ func (s Sum[N]) Update(f N, prev Sum[N]) N { return f + (s.N - prev.N) }
 // Equal compares sums directly, so an unchanged one costs a comparison and no reflection.
 func (s Sum[N]) Equal(o Sum[N]) bool { return s.N == o.N }
 
-// Covers returns whether the real sum adds anything. A field whose permits need more of the real record to end has a
-// contribution of its own.
-func (s Sum[N]) Covers(Sum[N]) bool { return s.N != 0 }
-
 // OneIf is the Sum of one if set is, and the zero Sum otherwise. A contribution that counts flags keeps them as
 // bools and counts them as it writes, f.Terminating = OneIf(p.terminating).Update(f.Terminating,
 // OneIf(prev.terminating)), so it stays small.
@@ -73,6 +69,3 @@ func (v Value[V]) Equal(o Value[V]) bool {
 	}
 	return reflect.DeepEqual(v.V, o.V)
 }
-
-// Covers returns whether the real value isn't the zero V, compared as Equal compares.
-func (v Value[V]) Covers(Value[V]) bool { return !v.Equal(Value[V]{}) }

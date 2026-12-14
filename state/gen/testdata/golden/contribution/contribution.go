@@ -37,16 +37,13 @@ type Usage struct {
 	CPU  int32
 }
 
-// Disruption is a sum into itself with its own Covers, shaped as Karpenter's NodePool disruption counts.
+// Disruption is a sum into itself, shaped as Karpenter's NodePool disruption counts.
 //
 // +state:contribution=sum
 type Disruption struct {
 	Nodes      int
 	Disrupting int
 }
-
-// Covers returns whether the node counts as disrupting, or counts toward no budget at all.
-func (d Disruption) Covers(Disruption) bool { return d.Disrupting != 0 || d.Nodes == 0 }
 
 // Quota is a value into itself.
 //

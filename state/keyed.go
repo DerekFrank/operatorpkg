@@ -293,6 +293,3 @@ func (c Keyed[K, V]) Update(f Map[K, V], prev Keyed[K, V]) Map[K, V] {
 func (c Keyed[K, V]) Equal(o Keyed[K, V]) bool {
 	return c.Set == o.Set && (!c.Set || (c.Key == o.Key && c.Value.Equal(o.Value)))
 }
-
-// Covers returns whether the real contribution sets a key.
-func (c Keyed[K, V]) Covers(Keyed[K, V]) bool { return c.Set }
