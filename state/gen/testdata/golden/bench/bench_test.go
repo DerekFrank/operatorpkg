@@ -46,7 +46,7 @@ func requirements() []Requirement {
 }
 
 // derived is an entry of the store each NodeClaim's Derived fields are derived from, by its key.
-type derived = state.Entry[NodeClaimDerived, struct{}]
+type derived = state.Entry[NodeClaimDerived, struct{}, struct{}]
 
 // entries returns two entries of one NodeClaim whose subsets are equal: a write between them, such as a pod binding to
 // its Node, moved nothing the subsets read. The objects are new versions, with maps and slices equal but not shared;
@@ -61,9 +61,9 @@ func entries() (Entry, Entry) {
 	for i := range 50 {
 		options[fmt.Sprintf("m5.%d", i)] = LaunchOption{Capacity: capacity(i), Offerings: []string{"us-west-2a/on-demand", "us-west-2a/spot", "us-west-2b/on-demand", "us-west-2b/spot", "us-west-2c/on-demand", "us-west-2c/spot"}}
 	}
-	sources := state.NewStore[string, NodeClaimDerived, struct{}]()
+	sources := state.NewStore[string, NodeClaimDerived, struct{}, struct{}]()
 	self := func(k string, _ derived) string { return k }
-	store := state.NewStore[string, *NodeClaim, NodeClaimDerived](
+	store := state.NewStore[string, *NodeClaim, NodeClaimDerived, struct{}](
 		state.WithDeriver(state.DeriverOf[string, *NodeClaim](sources.Reader, self,
 			func(_ string, e derived) state.Value[Linked] { return state.Value[Linked]{V: e.Object.Linked} }, Fields.Linked)),
 		state.WithDeriver(state.DeriverOf[string, *NodeClaim](sources.Reader, self,

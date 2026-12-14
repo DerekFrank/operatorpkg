@@ -20,11 +20,15 @@ type Quota struct {
 	Window crossa.Window
 }
 
-// NodeDerived notes crossa's Usage, a contribution of itself generated in crossa.
+// NodeDerived's notes, NodeNotes, note crossa's Usage, a contribution of itself generated in crossa.
 //
-// +state:derived:key=string,object=*corev1.Node
+// +state:derived:key=string,object=*corev1.Node,notes=NodeNotes
 type NodeDerived struct {
-	Cost  float64
+	Cost float64
+}
+
+// NodeNotes are NodeDerived's notes.
+type NodeNotes struct {
 	Usage crossa.Usage // +state:notes
 }
 

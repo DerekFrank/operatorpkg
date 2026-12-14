@@ -88,7 +88,7 @@ func (d *deadlines) Pop() any {
 var firing atomic.Int32
 
 // scheduleLocked adds a deadline that runs fire, under the store's lock, once until passes.
-func (c *core[K, O, D]) scheduleLocked(until time.Time, fire func()) *deadline {
+func (c *core[K, O, D, N]) scheduleLocked(until time.Time, fire func()) *deadline {
 	dl := &deadline{until: until, fire: fire}
 	heap.Push(&c.expiry.heap, dl)
 	c.dueLocked()
@@ -96,7 +96,7 @@ func (c *core[K, O, D]) scheduleLocked(until time.Time, fire func()) *deadline {
 }
 
 // unscheduleLocked drops a deadline, if it's still in the heap.
-func (c *core[K, O, D]) unscheduleLocked(dl *deadline) {
+func (c *core[K, O, D, N]) unscheduleLocked(dl *deadline) {
 	if dl == nil || dl.index < 0 {
 		return
 	}
@@ -105,7 +105,7 @@ func (c *core[K, O, D]) unscheduleLocked(dl *deadline) {
 }
 
 // dueLocked moves due to the heap's head, and has unlock re-arm the timer if it moved.
-func (c *core[K, O, D]) dueLocked() {
+func (c *core[K, O, D, N]) dueLocked() {
 	e := &c.expiry
 	var due time.Time
 	if !e.stopped && len(e.heap) > 0 {
@@ -118,7 +118,7 @@ func (c *core[K, O, D]) dueLocked() {
 
 // arm arms the timer at due, or stops it once nothing expires, unless it's armed at due already. It runs without the
 // store's lock, on a goroutine while a timer fires (see firing).
-func (c *core[K, O, D]) arm() {
+func (c *core[K, O, D, N]) arm() {
 	if firing.Load() > 0 {
 		go c.armNow()
 		return
@@ -126,7 +126,7 @@ func (c *core[K, O, D]) arm() {
 	c.armNow()
 }
 
-func (c *core[K, O, D]) armNow() {
+func (c *core[K, O, D, N]) armNow() {
 	e := &c.expiry
 	e.timerMu.Lock()
 	c.mu.Lock()
@@ -163,7 +163,7 @@ func (c *core[K, O, D]) armNow() {
 // for, or the time a fake clock's Step set, which the timer's channel holds, if it's later; which notifies their
 // entries, and re-arms the timer at the next deadline. A timer whose deadline is no longer due, as a write moved it,
 // does nothing.
-func (c *core[K, O, D]) fire(at time.Time, timer *clock.Timer) {
+func (c *core[K, O, D, N]) fire(at time.Time, timer *clock.Timer) {
 	firing.Add(1)
 	defer firing.Add(-1)
 	now := at
@@ -190,7 +190,7 @@ func (c *core[K, O, D]) fire(at time.Time, timer *clock.Timer) {
 }
 
 // stopExpiry stops the timer for good, for a store that closed.
-func (c *core[K, O, D]) stopExpiry() {
+func (c *core[K, O, D, N]) stopExpiry() {
 	c.mu.Lock()
 	c.expiry.stopped = true
 	c.dueLocked()

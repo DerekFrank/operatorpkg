@@ -1,6 +1,6 @@
 derived.go:8:1: +state:derived needs key=
 derived.go:11:1: +state:derived needs object=
-derived.go:14:1: +state:derived has an unknown option "color"; its options are store, key, object
+derived.go:14:1: +state:derived has an unknown option "color"; its options are store, key, object, notes
 derived.go:17:1: +state:derived object=*v1.Node doesn't resolve: eval:1:2: undefined: v1; import its package in the file
 derived.go:20:1: +state:derived key=len is not a type
 derived.go:23:1: +state:derived key=map[string]int is not comparable
@@ -9,5 +9,5 @@ derived.go:29:1: +state:derived store="a-b" is not an identifier
 derived.go:32:1: +state:derived has key= twice
 derived.go:35:1: +state:derived object=*corev1.Node,novalue doesn't resolve: eval:1:13: expected 'EOF', found ','; import its package in the file
 derived.go:42:2: +state:permits field Held.Count: int is not a state.Contribution of itself: it has no method Update(field int, prev int) int, nor Equal(int) bool, nor Covers(int) bool
-derived.go:45:2: +state:notes marks field Held.Twice, which +state:permits marks already: a field has one kind of writer
-derived.go:58:8: +state:notes marks a field of a +state:derived struct, and NotDerived has no +state:derived
+derived.go:45:2: +state:notes marks a field of a kind's Notes struct, and Held is its +state:derived struct, whose fields a rebuild from the objects reproduces: move Held.Twice to the struct its notes= names
+derived.go:57:6: NotDerived has fields marked +state:notes, but no +state:derived names it notes=NotDerived

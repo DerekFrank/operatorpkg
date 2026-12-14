@@ -20,4 +20,4 @@ package stores
 import "github.com/awslabs/operatorpkg/state"
 
 // Reader is a store's reader, by an alias.
-type Reader = state.Reader[string, int, struct{}]
+type Reader = state.Reader[string, int, struct{}, struct{}]

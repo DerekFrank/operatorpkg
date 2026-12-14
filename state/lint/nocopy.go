@@ -34,7 +34,7 @@ var mutatingFuncs = map[string]bool{"AddFinalizer": true, "RemoveFinalizer": tru
 // a map it holds, a pointer-receiver Set* method of it, such as SetConditions or SetLabels, a Set* on its
 // StatusConditions(), or controllerutil's AddFinalizer or RemoveFinalizer. The object is one held.object identifies;
 // the write may be through a local or a pointer to a part of it; a local is what its last assignment before the write,
-// by position, holds. A write of an entry's Derived is checkDerivedWrites', and isn't reported again.
+// by position, holds. A write of an entry's Derived or Notes is checkDerivedWrites', and isn't reported again.
 func checkHeldWrites(c *checker) {
 	pass := c.pass
 	if inState(pass.Pkg.Path()) {
@@ -59,7 +59,9 @@ func checkHeldWrites(c *checker) {
 			}
 		}
 		for _, l := range lhs {
-			if _, _, derived := h.entryPartWrite(l, "Derived", 0); !derived && h.memory(l, 0) {
+			_, _, derived := h.entryPartWrite(l, "Derived", 0)
+			_, _, noted := h.entryPartWrite(l, "Notes", 0)
+			if !derived && !noted && h.memory(l, 0) {
 				report(l)
 			}
 		}

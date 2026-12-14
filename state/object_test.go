@@ -37,17 +37,17 @@ import (
 	"github.com/awslabs/operatorpkg/state/overlay"
 )
 
-type objectNodeClaims = Store[types.NamespacedName, *corev1.Node, struct{}]
+type objectNodeClaims = Store[types.NamespacedName, *corev1.Node, struct{}, struct{}]
 
 func newObjectNodeClaims(from *statetest.Objects) *objectNodeClaims {
-	return objectStoreOf[types.NamespacedName, *corev1.Node, struct{}](from)
+	return objectStoreOf[types.NamespacedName, *corev1.Node, struct{}, struct{}](from)
 }
 
 // commitLate commits stale under its name, as a notification that read it before a newer version, or before the
 // object's removal, commits once that has: then it reads the object again, as each notification's apply does after it
 // commits.
 func commitLate(nodeClaims *objectNodeClaims, stale *corev1.Node) {
-	n := nodeClaims.s.objects.(*objects[types.NamespacedName, *corev1.Node, struct{}])
+	n := nodeClaims.s.objects.(*objects[types.NamespacedName, *corev1.Node, struct{}, struct{}])
 	name := client.ObjectKeyFromObject(stale)
 	n.commit(objkey.Of(name), name, stale, true)
 	n.apply(name)
@@ -61,7 +61,7 @@ func namedNodeClaim(name string) *corev1.Node {
 // changes counts the changes the store notifies.
 func changes(store *objectNodeClaims) *atomic.Int64 {
 	var n atomic.Int64
-	store.subscribe(func(entryChange[types.NamespacedName, *corev1.Node, struct{}]) { n.Add(1) })
+	store.subscribe(func(entryChange[types.NamespacedName, *corev1.Node, struct{}, struct{}]) { n.Add(1) })
 	return &n
 }
 
@@ -100,8 +100,8 @@ var _ = ginkgo.Describe("ObjectStore", func() {
 	})
 	ginkgo.It("should do nothing for a duplicate delivery", func() {
 		var changes, dispatched int
-		nodeClaims.subscribe(func(entryChange[types.NamespacedName, *corev1.Node, struct{}]) { changes++ })
-		counts := NewStore[string, string, dispatchFields](WithDeriver(DeriverOf[string, string](nodeClaims.Reader, poolOf, func(_ types.NamespacedName, e nodeClaimEntry) counted {
+		nodeClaims.subscribe(func(entryChange[types.NamespacedName, *corev1.Node, struct{}, struct{}]) { changes++ })
+		counts := NewStore[string, string, dispatchFields, struct{}](WithDeriver(DeriverOf[string, string](nodeClaims.Reader, poolOf, func(_ types.NamespacedName, e nodeClaimEntry) counted {
 			dispatched++
 			return counted{Name: e.Object.Name, CPU: e.Object.Status.Capacity.Cpu().Value()}
 		}, dispatchesField)))
@@ -279,11 +279,11 @@ var _ = ginkgo.Describe("ObjectStore", func() {
 	})
 	ginkgo.It("should hold Derived for a key until its object arrives", func() {
 		nodeClaims := newNodeClaims()
-		byName := objectStore[types.NamespacedName, *corev1.Node, poolFields](WithDeriver(DeriverOf[types.NamespacedName, *corev1.Node](nodeClaims.Reader, func(_ types.NamespacedName, e nodeClaimEntry) types.NamespacedName {
+		byName := objectStore[types.NamespacedName, *corev1.Node, poolFields, poolNotes](WithDeriver(DeriverOf[types.NamespacedName, *corev1.Node](nodeClaims.Reader, func(_ types.NamespacedName, e nodeClaimEntry) types.NamespacedName {
 			return types.NamespacedName{Name: e.Object.Labels[poolLabel]}
 		}, usageOf, usageOn[types.NamespacedName]())))
 		var notes int
-		byName.subscribe(func(entryChange[types.NamespacedName, *corev1.Node, poolFields]) { notes++ })
+		byName.subscribe(func(entryChange[types.NamespacedName, *corev1.Node, poolFields, poolNotes]) { notes++ })
 		put(nodeClaims, nodeClaim("a", "b", 1, "2"))
 		_, ok := byName.Get(types.NamespacedName{Name: "b"})
 		Expect(ok).To(BeFalse(), "b's entry exists before its object")
@@ -338,7 +338,7 @@ var _ = ginkgo.Describe("ObjectStore over the overlay", func() {
 	})
 	ginkgo.It("should do nothing when the informer delivers the version it holds again", func() {
 		var changes int
-		nodeClaims.subscribe(func(entryChange[types.NamespacedName, *corev1.Node, struct{}]) { changes++ })
+		nodeClaims.subscribe(func(entryChange[types.NamespacedName, *corev1.Node, struct{}, struct{}]) { changes++ })
 		objects.Notify(nc)
 		Expect(changes).To(Equal(0))
 	})
@@ -412,9 +412,9 @@ var _ = ginkgo.Describe("ObjectStore sweep", func() {
 		// releases it, as a delivery still pending on another goroutine would be.
 		release := make(chan struct{})
 		var calls atomic.Int32
-		pools := NewStore[string, string, poolFields](WithDeriver(DeriverOf[string, string](nodeClaims.Reader,
-			func(types.NamespacedName, Entry[*corev1.Node, struct{}]) string { return "pool" },
-			func(types.NamespacedName, Entry[*corev1.Node, struct{}]) Sum[int] {
+		pools := NewStore[string, string, poolFields, poolNotes](WithDeriver(DeriverOf[string, string](nodeClaims.Reader,
+			func(types.NamespacedName, Entry[*corev1.Node, struct{}, struct{}]) string { return "pool" },
+			func(types.NamespacedName, Entry[*corev1.Node, struct{}, struct{}]) Sum[int] {
 				if calls.Add(1) == 1 {
 					<-release
 				}

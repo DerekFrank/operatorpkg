@@ -12,25 +12,25 @@ import (
 )
 
 // Entry is an entry of the Node store: a *v1.Node and its Derived.
-type Entry = st.Entry[*v1.Node, Derived]
+type Entry = st.Entry[*v1.Node, Derived, struct{}]
 
 // Reader reads the Node store.
-type Reader = st.Reader[string, *v1.Node, Derived]
+type Reader = st.Reader[string, *v1.Node, Derived, struct{}]
 
 // Store is the Node store and its writes.
-type Store = st.Store[string, *v1.Node, Derived]
+type Store = st.Store[string, *v1.Node, Derived, struct{}]
 
 // Fields are Derived's fields, by slot, in declaration order: a state.PermitField for one marked
-// +state:permits, which an Issuer issues permits on, a state.NoteField for one marked +state:notes, which a
-// Notetaker writes, and a state.DerivedField, which only Derivers write, for any other.
+// +state:permits, which an Issuer issues permits on, and a state.DerivedField, which only Derivers
+// write, for any other.
 var Fields = struct {
-	Capacity st.DerivedField[string, *v1.Node, Derived, v1.ResourceList]
-	Taints   st.DerivedField[string, *v1.Node, Derived, []v1.Taint]
+	Capacity st.DerivedField[string, *v1.Node, Derived, struct{}, v1.ResourceList]
+	Taints   st.DerivedField[string, *v1.Node, Derived, struct{}, []v1.Taint]
 }{
-	Capacity: st.DerivedFieldAt[string, *v1.Node](0, "imports.Derived.Capacity", func(d *Derived) *v1.ResourceList { return &d.Capacity }, func(a, b v1.ResourceList) bool {
+	Capacity: st.DerivedFieldAt[string, *v1.Node, struct{}](0, "imports.Derived.Capacity", func(d *Derived) *v1.ResourceList { return &d.Capacity }, func(a, b v1.ResourceList) bool {
 		return maps2.EqualFunc(a, b, func(x, y resource2.Quantity) bool { return x.Cmp(y) == 0 })
 	}),
-	Taints: st.DerivedFieldAt[string, *v1.Node](1, "imports.Derived.Taints", func(d *Derived) *[]v1.Taint { return &d.Taints }, func(a, b []v1.Taint) bool { return slices.Equal(a, b) }),
+	Taints: st.DerivedFieldAt[string, *v1.Node, struct{}](1, "imports.Derived.Taints", func(d *Derived) *[]v1.Taint { return &d.Taints }, func(a, b []v1.Taint) bool { return slices.Equal(a, b) }),
 }
 
 // Equal reports whether a and b are equal, field by field.

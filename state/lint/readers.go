@@ -334,16 +334,15 @@ func (w *walker) call(call *ast.CallExpr, cur string) {
 }
 
 // deriveRole returns the role of a Deriver's inputs, of the field its handle, a selector of the generated Fields,
-// names: the field of the selector's name of the handle's Derived type, its next-to-last type argument, as of a
-// DerivedField, a PermitField and a NoteField.
-
+// names: the field of the selector's name of the handle's Derived type, its third-to-last type argument, before the
+// store's Notes and the field's type, as of a DerivedField and a PermitField.
 func (w *walker) deriveRole(handle ast.Expr) string {
 	sel, ok := ast.Unparen(handle).(*ast.SelectorExpr)
 	t := namedOf(w.pass.TypesInfo.TypeOf(handle))
-	if !ok || t == nil || t.TypeArgs().Len() < 2 {
+	if !ok || t == nil || t.TypeArgs().Len() < 3 {
 		return roleDeriveUnknown
 	}
-	d := namedOf(t.TypeArgs().At(t.TypeArgs().Len() - 2))
+	d := namedOf(t.TypeArgs().At(t.TypeArgs().Len() - 3))
 	if d == nil {
 		return roleDeriveUnknown
 	}

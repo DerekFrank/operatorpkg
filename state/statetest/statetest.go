@@ -76,7 +76,7 @@ func Notified(src source.SyncingSource, fn func(reconcile.Request)) (stop func()
 
 // Keys returns the key of each entry seq yields, in its order. seq is a Reader's List or an Index's: Keys of
 // podsByNode.List(pods, name) names the pods bound to the Node.
-func Keys[K comparable, O, D any](seq iter.Seq2[K, state.Entry[O, D]]) []K {
+func Keys[K comparable, O, D, N any](seq iter.Seq2[K, state.Entry[O, D, N]]) []K {
 	var keys []K
 	for k := range seq {
 		keys = append(keys, k)
@@ -88,7 +88,7 @@ func Keys[K comparable, O, D any](seq iter.Seq2[K, state.Entry[O, D]]) []K {
 // false, such as the pods bound to a Node the store hasn't seen yet. A spec asserts on them with it:
 //
 //	Eventually(func() int { return statetest.DerivedOf(nodes, name).Pods }).Should(Equal(2))
-func DerivedOf[K comparable, O, D any](r state.Reader[K, O, D], key K) D {
+func DerivedOf[K comparable, O, D, N any](r state.Reader[K, O, D, N], key K) D {
 	e, _ := r.Get(key)
 	return e.Derived
 }

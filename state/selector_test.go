@@ -43,15 +43,15 @@ type selecting struct {
 }
 
 type (
-	selectingStore = Store[string, selecting, struct{}]
-	targetStore    = Store[string, *corev1.Node, poolFields]
-	targetEntry    = Entry[*corev1.Node, poolFields]
+	selectingStore = Store[string, selecting, struct{}, struct{}]
+	targetStore    = Store[string, *corev1.Node, poolFields, poolNotes]
+	targetEntry    = Entry[*corev1.Node, poolFields, poolNotes]
 )
 
 // targetUsage and targetClaims are the targets' handles on the usage and claims of their poolFields.
 var (
 	targetUsage  = usageOn[string]()
-	targetClaims = FieldAt[string, *corev1.Node](2, "poolFields.Claims", func(f *poolFields) *int { return &f.Claims }, func(a, b int) bool { return a == b })
+	targetClaims = FieldAt[string, *corev1.Node, poolNotes](2, "poolFields.Claims", func(f *poolFields) *int { return &f.Claims }, func(a, b int) bool { return a == b })
 )
 
 // target is a Node named name, at rv, of labels "k=v,k=v".
@@ -81,29 +81,29 @@ func parsed(texts []string) []labels.Selector {
 }
 
 // labelSelected returns a source's label selector over idx's store.
-func labelSelected(idx *LabelIndex[string, *corev1.Node, poolFields]) func(string, Entry[selecting, struct{}]) GenericSelector[string] {
-	return func(_ string, e Entry[selecting, struct{}]) GenericSelector[string] {
+func labelSelected(idx *LabelIndex[string, *corev1.Node, poolFields, poolNotes]) func(string, Entry[selecting, struct{}, struct{}]) GenericSelector[string] {
+	return func(_ string, e Entry[selecting, struct{}, struct{}]) GenericSelector[string] {
 		return MatchingLabels(idx, everyNode{}, parsed(e.Object.Selectors)...)
 	}
 }
 
-func selectingUsage(_ string, e Entry[selecting, struct{}]) launchUsage {
+func selectingUsage(_ string, e Entry[selecting, struct{}, struct{}]) launchUsage {
 	return launchUsage{usage: usage{CPU: e.Object.CPU, Count: 1}, launched: e.Object.Launched}
 }
 
 // newSelected returns sources, and targets whose labels idx indexes, with the Derivers derived builds of them into
 // targets.
-func newSelected(derived ...func(*selectingStore, *LabelIndex[string, *corev1.Node, poolFields]) *Deriver[string, string, *corev1.Node, poolFields, launchUsage]) (*selectingStore, *targetStore, *LabelIndex[string, *corev1.Node, poolFields]) {
-	sources, idx := NewStore[string, selecting, struct{}](), LabelIndexOn[string, *corev1.Node, poolFields]()
+func newSelected(derived ...func(*selectingStore, *LabelIndex[string, *corev1.Node, poolFields, poolNotes]) *Deriver[string, string, *corev1.Node, poolFields, poolNotes, launchUsage]) (*selectingStore, *targetStore, *LabelIndex[string, *corev1.Node, poolFields, poolNotes]) {
+	sources, idx := NewStore[string, selecting, struct{}, struct{}](), LabelIndexOn[string, *corev1.Node, poolFields, poolNotes]()
 	opts := []StoreOption{WithIndex(idx)}
 	for _, d := range derived {
 		opts = append(opts, WithDeriver(d(sources, idx)))
 	}
-	return sources, objectStore[string, *corev1.Node, poolFields](opts...), idx
+	return sources, objectStore[string, *corev1.Node, poolFields, poolNotes](opts...), idx
 }
 
 // labelUsage is the Deriver of each source's usage onto the targets its label selectors select.
-func labelUsage(sources *selectingStore, idx *LabelIndex[string, *corev1.Node, poolFields]) *Deriver[string, string, *corev1.Node, poolFields, launchUsage] {
+func labelUsage(sources *selectingStore, idx *LabelIndex[string, *corev1.Node, poolFields, poolNotes]) *Deriver[string, string, *corev1.Node, poolFields, poolNotes, launchUsage] {
 	return DeriverOf[string, *corev1.Node](sources.Reader, labelSelected(idx), selectingUsage, targetUsage)
 }
 
@@ -131,7 +131,7 @@ func (everyNode) Reads() []any                     { return nil }
 // unblocked is a LabelFilter that keeps the targets not annotated blocked, which it reads through blocked, an index of
 // the annotation's value, as a DaemonSet's filter reads a Node's taints.
 type unblocked struct {
-	blocked *Index[string, *corev1.Node, poolFields, string]
+	blocked *Index[string, *corev1.Node, poolFields, poolNotes, string]
 }
 
 func (f unblocked) Equal(o unblocked) bool { return f.blocked == o.blocked }
@@ -158,7 +158,7 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 		Expect(usageAt(targets, "n1")).To(Equal(poolUsage{CPU: 2, Count: 1}))
 
 		var seen []poolUsage
-		stop := targets.subscribe(func(c entryChange[string, *corev1.Node, poolFields]) {
+		stop := targets.subscribe(func(c entryChange[string, *corev1.Node, poolFields, poolNotes]) {
 			if c.Key == "n2" && c.Exists {
 				seen = append(seen, c.New.Derived.poolUsage)
 			}
@@ -204,8 +204,8 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 	ginkgo.It("should keep no superseded object to compare a subset with after a write of Derived fields alone, once the object is written", func() {
 		// A Deriver from the targets onto themselves, of a subset their label alone moves, beside one from the
 		// sources that writes their Derived fields alone.
-		sources, idx := NewStore[string, selecting, struct{}](), LabelIndexOn[string, *corev1.Node, poolFields]()
-		targets := objectStore[string, *corev1.Node, poolFields](WithIndex(idx),
+		sources, idx := NewStore[string, selecting, struct{}, struct{}](), LabelIndexOn[string, *corev1.Node, poolFields, poolNotes]()
+		targets := objectStore[string, *corev1.Node, poolFields, poolNotes](WithIndex(idx),
 			WithDeriver(DeriverOf[string, *corev1.Node](sources.Reader, labelSelected(idx), selectingUsage, targetUsage)),
 			WithDeriver(SelfDeriverOf(func(_ string, e targetEntry) Object[string] { return Object[string]{Object: e.Object.Labels["zone"]} },
 				func(k string, _ Object[string]) string { return k },
@@ -224,10 +224,10 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 		Expect(fields(targets, "a").Claims).To(Equal(1))
 	})
 	ginkgo.It("should keep no selector a source's later Equal one replaced, nor what it was built from", func() {
-		sources, idx := NewStore[string, selecting, struct{}](), LabelIndexOn[string, *corev1.Node, poolFields]()
+		sources, idx := NewStore[string, selecting, struct{}, struct{}](), LabelIndexOn[string, *corev1.Node, poolFields, poolNotes]()
 		var freed atomic.Int32
-		targets := objectStore[string, *corev1.Node, poolFields](WithIndex(idx), WithDeriver(DeriverOf[string, *corev1.Node](sources.Reader,
-			func(_ string, e Entry[selecting, struct{}]) GenericSelector[string] {
+		targets := objectStore[string, *corev1.Node, poolFields, poolNotes](WithIndex(idx), WithDeriver(DeriverOf[string, *corev1.Node](sources.Reader,
+			func(_ string, e Entry[selecting, struct{}, struct{}]) GenericSelector[string] {
 				// Each selector is built from a value of its own, as one of a source's object is: the first one's is followed.
 				built := &selecting{Name: e.Object.Name}
 				if built.Name == "first" {
@@ -245,7 +245,7 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 		}).Should(Equal(int32(1)), "kept the selector an Equal one replaced")
 	})
 	ginkgo.It("should not equal a label selector that selects nothing to one that selects everything", func() {
-		idx := LabelIndexOn[string, *corev1.Node, poolFields]()
+		idx := LabelIndexOn[string, *corev1.Node, poolFields, poolNotes]()
 		matching := func(s labels.Selector) GenericSelector[string] {
 			return MatchingLabels(idx, everyNode{}, s)
 		}
@@ -256,11 +256,11 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 		Expect(everything.equal(matching(labels.Everything()))).To(BeTrue())
 	})
 	ginkgo.It("should re-check a target whose value moves in an index its filter Reads, though its labels don't", func() {
-		sources, idx := NewStore[string, selecting, struct{}](), LabelIndexOn[string, *corev1.Node, poolFields]()
+		sources, idx := NewStore[string, selecting, struct{}, struct{}](), LabelIndexOn[string, *corev1.Node, poolFields, poolNotes]()
 		blocked := IndexOn(func(_ string, e targetEntry) []string { return []string{e.Object.Annotations["blocked"]} })
-		targets := objectStore[string, *corev1.Node, poolFields](WithIndex(idx), WithIndex(blocked),
+		targets := objectStore[string, *corev1.Node, poolFields, poolNotes](WithIndex(idx), WithIndex(blocked),
 			WithDeriver(DeriverOf[string, *corev1.Node](sources.Reader,
-				func(_ string, e Entry[selecting, struct{}]) GenericSelector[string] {
+				func(_ string, e Entry[selecting, struct{}, struct{}]) GenericSelector[string] {
 					return MatchingLabels(idx, unblocked{blocked: blocked}, parsed(e.Object.Selectors)...)
 				}, selectingUsage, targetUsage)))
 		put(targets, target("a", 1, "zone=a"))
@@ -274,18 +274,18 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 		Expect(usageAt(targets, "a").CPU).To(Equal(int64(1)), "a target the filter keeps again")
 	})
 	ginkgo.It("should panic on a filter that Reads something other than an *Index", func() {
-		idx := LabelIndexOn[string, *corev1.Node, poolFields]()
+		idx := LabelIndexOn[string, *corev1.Node, poolFields, poolNotes]()
 		Expect(func() { MatchingLabels(idx, readsOther{}, labels.Everything()).terms() }).To(PanicWith(ContainSubstring("isn't an *Index")))
 	})
 	ginkgo.It("should resolve a reverse lookup through the target's index, and follow its entries' values", func() {
-		sources := NewStore[string, selecting, struct{}]()
+		sources := NewStore[string, selecting, struct{}, struct{}]()
 		mounts := IndexOn(func(_ string, e targetEntry) []string {
 			if m := e.Object.Labels["mounts"]; m != "" {
 				return strings.Split(m, ".")
 			}
 			return nil
 		})
-		targets := objectStore[string, *corev1.Node, poolFields](WithIndex(mounts), WithDeriver(DeriverOf[string, *corev1.Node](sources.Reader, func(k string, _ Entry[selecting, struct{}]) GenericSelector[string] {
+		targets := objectStore[string, *corev1.Node, poolFields, poolNotes](WithIndex(mounts), WithDeriver(DeriverOf[string, *corev1.Node](sources.Reader, func(k string, _ Entry[selecting, struct{}, struct{}]) GenericSelector[string] {
 			return Containing(mounts, k)
 		}, selectingUsage, targetUsage)))
 		put(targets, target("pod1", 1, "mounts=v1.v2"))
@@ -301,17 +301,17 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 	})
 	ginkgo.It("should share a reverse lookup's keys with its index as they grow past a slice's and shrink back, matching a recount", func() {
 		r := rand.New(rand.NewPCG(3, 9)) //nolint:gosec // a seeded source makes failures reproducible
-		sources := NewStore[string, selecting, struct{}]()
+		sources := NewStore[string, selecting, struct{}, struct{}]()
 		mounts := IndexOn(func(_ string, e targetEntry) []string {
 			if m := e.Object.Labels["mounts"]; m != "" {
 				return strings.Split(m, ".")
 			}
 			return nil
 		})
-		d := DeriverOf[string, *corev1.Node](sources.Reader, func(k string, _ Entry[selecting, struct{}]) GenericSelector[string] {
+		d := DeriverOf[string, *corev1.Node](sources.Reader, func(k string, _ Entry[selecting, struct{}, struct{}]) GenericSelector[string] {
 			return Containing(mounts, k)
 		}, selectingUsage, targetUsage)
-		targets := objectStore[string, *corev1.Node, poolFields](WithIndex(mounts), WithDeriver(d))
+		targets := objectStore[string, *corev1.Node, poolFields, poolNotes](WithIndex(mounts), WithDeriver(d))
 		values := []string{"v1", "v2", "v3"}
 		srcs, tgts := map[string]int64{}, map[string][]string{}
 		for i := range 4000 {
@@ -357,7 +357,7 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 		}
 	})
 	ginkgo.It("should build the Terms of only the indexes a selector registers on", func() {
-		sources := NewStore[string, selecting, struct{}]()
+		sources := NewStore[string, selecting, struct{}, struct{}]()
 		mounts := IndexOn(func(_ string, e targetEntry) []string {
 			if m := e.Object.Labels["mounts"]; m != "" {
 				return strings.Split(m, ".")
@@ -370,7 +370,7 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 			}
 			return nil
 		})
-		targets := objectStore[string, *corev1.Node, poolFields](WithIndex(mounts), WithIndex(zones), WithDeriver(DeriverOf[string, *corev1.Node](sources.Reader, func(k string, _ Entry[selecting, struct{}]) GenericSelector[string] {
+		targets := objectStore[string, *corev1.Node, poolFields, poolNotes](WithIndex(mounts), WithIndex(zones), WithDeriver(DeriverOf[string, *corev1.Node](sources.Reader, func(k string, _ Entry[selecting, struct{}, struct{}]) GenericSelector[string] {
 			return Containing(mounts, k)
 		}, selectingUsage, targetUsage)))
 		watched := func() map[any]int {
@@ -396,8 +396,8 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 		for _, from := range []string{"the entry", "a subset"} {
 			derived := labelUsage
 			if from != "the entry" {
-				derived = func(sources *selectingStore, idx *LabelIndex[string, *corev1.Node, poolFields]) *Deriver[string, string, *corev1.Node, poolFields, launchUsage] {
-					return DeriverOf[string, *corev1.Node](SubsetOf(sources.Reader, func(_ string, e Entry[selecting, struct{}]) selectingValue { return selectingValue{e.Object} }),
+				derived = func(sources *selectingStore, idx *LabelIndex[string, *corev1.Node, poolFields, poolNotes]) *Deriver[string, string, *corev1.Node, poolFields, poolNotes, launchUsage] {
+					return DeriverOf[string, *corev1.Node](SubsetOf(sources.Reader, func(_ string, e Entry[selecting, struct{}, struct{}]) selectingValue { return selectingValue{e.Object} }),
 						func(_ string, t selectingValue) GenericSelector[string] {
 							return MatchingLabels(idx, everyNode{}, parsed(t.Selectors)...)
 						},
@@ -446,8 +446,8 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 		}
 	})
 	ginkgo.It("should keep only the label keys a selector references, and drop them once none does", func() {
-		var d *Deriver[string, string, *corev1.Node, poolFields, launchUsage]
-		sources, targets, idx := newSelected(func(sources *selectingStore, idx *LabelIndex[string, *corev1.Node, poolFields]) *Deriver[string, string, *corev1.Node, poolFields, launchUsage] {
+		var d *Deriver[string, string, *corev1.Node, poolFields, poolNotes, launchUsage]
+		sources, targets, idx := newSelected(func(sources *selectingStore, idx *LabelIndex[string, *corev1.Node, poolFields, poolNotes]) *Deriver[string, string, *corev1.Node, poolFields, poolNotes, launchUsage] {
 			d = labelUsage(sources, idx)
 			return d
 		})
@@ -469,7 +469,7 @@ var _ = ginkgo.Describe("GenericSelector", func() {
 })
 
 // unheldCPUs returns the CPU each of keys counts WithoutPermits.
-func unheldCPUs[K comparable, O any](targets *Store[K, O, poolFields], keys ...K) []int64 {
+func unheldCPUs[K comparable, O any](targets *Store[K, O, poolFields, poolNotes], keys ...K) []int64 {
 	var cpus []int64
 	for _, k := range keys {
 		e, _ := targets.Get(k, WithoutPermits())
@@ -481,8 +481,8 @@ func unheldCPUs[K comparable, O any](targets *Store[K, O, poolFields], keys ...K
 var _ = ginkgo.Describe("GenericSelector holds", func() {
 	admitAll := func(string, targetEntry) bool { return true }
 	ginkgo.It("should move a live hold with its source's selector edit, recomputing the old and the new targets", func() {
-		var d *Deriver[string, string, *corev1.Node, poolFields, launchUsage]
-		sources, targets, _ := newSelected(func(sources *selectingStore, idx *LabelIndex[string, *corev1.Node, poolFields]) *Deriver[string, string, *corev1.Node, poolFields, launchUsage] {
+		var d *Deriver[string, string, *corev1.Node, poolFields, poolNotes, launchUsage]
+		sources, targets, _ := newSelected(func(sources *selectingStore, idx *LabelIndex[string, *corev1.Node, poolFields, poolNotes]) *Deriver[string, string, *corev1.Node, poolFields, poolNotes, launchUsage] {
 			d = labelUsage(sources, idx)
 			return d
 		})
@@ -504,8 +504,8 @@ var _ = ginkgo.Describe("GenericSelector holds", func() {
 		Expect(unheldCPUs(targets, "a", "b")).To(Equal([]int64{2, 2}), "covered, the same without holds")
 	})
 	ginkgo.It("should not admit a moved hold again", func() {
-		var d *Deriver[string, string, *corev1.Node, poolFields, launchUsage]
-		sources, targets, _ := newSelected(func(sources *selectingStore, idx *LabelIndex[string, *corev1.Node, poolFields]) *Deriver[string, string, *corev1.Node, poolFields, launchUsage] {
+		var d *Deriver[string, string, *corev1.Node, poolFields, poolNotes, launchUsage]
+		sources, targets, _ := newSelected(func(sources *selectingStore, idx *LabelIndex[string, *corev1.Node, poolFields, poolNotes]) *Deriver[string, string, *corev1.Node, poolFields, poolNotes, launchUsage] {
 			d = labelUsage(sources, idx)
 			return d
 		})
@@ -521,8 +521,8 @@ var _ = ginkgo.Describe("GenericSelector holds", func() {
 		Expect(admitted).To(Equal(map[string]int{"a": 1}), "admit ran at Reserve alone")
 	})
 	ginkgo.It("should re-resolve a planned hold once its source appears", func() {
-		var d *Deriver[string, string, *corev1.Node, poolFields, launchUsage]
-		sources, targets, _ := newSelected(func(sources *selectingStore, idx *LabelIndex[string, *corev1.Node, poolFields]) *Deriver[string, string, *corev1.Node, poolFields, launchUsage] {
+		var d *Deriver[string, string, *corev1.Node, poolFields, poolNotes, launchUsage]
+		sources, targets, _ := newSelected(func(sources *selectingStore, idx *LabelIndex[string, *corev1.Node, poolFields, poolNotes]) *Deriver[string, string, *corev1.Node, poolFields, poolNotes, launchUsage] {
 			d = labelUsage(sources, idx)
 			return d
 		})

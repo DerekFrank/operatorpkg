@@ -1,0 +1,7 @@
+notes.go:20:2: +state:notes marks a field of a kind's Notes struct, and PoolDerived is its +state:derived struct, whose fields a rebuild from the objects reproduces: move PoolDerived.Backoff to the struct its notes= names
+notes.go:27:2: field PoolNotes.Plain of a Notes struct has no +state:notes: each field of a kind's Notes is a note, which its Notetaker writes
+notes.go:32:1: +state:derived notes=Missing names no struct of the package whose fields are marked +state:notes
+notes.go:37:1: +state:derived notes=PoolNotes is PoolDerived's notes too: a Notes struct is one kind's
+notes.go:41:6: Orphan has fields marked +state:notes, but no +state:derived names it notes=Orphan
+notes.go:52:16: note field PodNotes.Count has the name of PodDerived.Count, and the two share Fields
+notes.go:55:1: +state:derived notes="a-b" is not an identifier

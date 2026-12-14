@@ -41,14 +41,14 @@ var benchSelector GenericSelector[string]
 // MatchingLabels into its caller's frame.
 //
 //go:noinline
-func matchingOne[F LabelFilter[string, *corev1.Node, poolFields, F]](idx *LabelIndex[string, *corev1.Node, poolFields], f F) GenericSelector[string] {
+func matchingOne[F LabelFilter[string, *corev1.Node, poolFields, poolNotes, F]](idx *LabelIndex[string, *corev1.Node, poolFields, poolNotes], f F) GenericSelector[string] {
 	return MatchingLabels(idx, f, labels.Everything())
 }
 
 // BenchmarkMatchingLabels builds the selector of one labels.Selector, as a Deriver's key does on every change of a
 // source, unfiltered and filtered by a value.
 func BenchmarkMatchingLabels(b *testing.B) {
-	idx := LabelIndexOn[string, *corev1.Node, poolFields]()
+	idx := LabelIndexOn[string, *corev1.Node, poolFields, poolNotes]()
 	filter := viewFilter{view: target("n", 1, "a=b")}
 	b.Run("unfiltered", func(b *testing.B) {
 		b.ReportAllocs()
@@ -67,7 +67,7 @@ func BenchmarkMatchingLabels(b *testing.B) {
 // TestMatchingLabelsAllocatesOnce asserts that the selector of one labels.Selector is one allocation, the selector's
 // own, unfiltered or filtered by a value.
 func TestMatchingLabelsAllocatesOnce(t *testing.T) {
-	idx := LabelIndexOn[string, *corev1.Node, poolFields]()
+	idx := LabelIndexOn[string, *corev1.Node, poolFields, poolNotes]()
 	filter := viewFilter{view: target("n", 1, "a=b")}
 	if n := testing.AllocsPerRun(100, func() {
 		benchSelector = matchingOne(idx, everyNode{})

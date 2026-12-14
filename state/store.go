@@ -30,16 +30,21 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// Entry describes one object: the object itself, and the fields Derivers compute about it from other stores, permits
-// and notes among them.
-type Entry[O, D any] struct {
+// Entry describes one object: the object itself, the fields Derivers compute about it from other stores, permits
+// among them, and the notes Notetakers write about it.
+type Entry[O, D, N any] struct {
 	// Object is what the entry is about: an API object in an object store, a Go type a feed reports in a store from
 	// NewStore, or the zero O for an entry of such a store that exists only by its contributions.
 	Object O
 	// Derived are the fields computed from other stores, written only by Derivers, and the permits an Issuer issues
-	// and the notes a Notetaker writes on them.
+	// on them: everything a rebuild of the store from its objects reproduces, and the permits the decisions in flight
+	// hold until their objects count.
 	Derived D
-	// versions are the versions of the Derived fields commits changed, which VersionOf reads.
+	// Notes are the fields Notetakers write, one each: records about the object that no rebuild from the objects
+	// reproduces, such as a NodePool's drift back-off. A store without notes has a struct{}.
+	Notes N
+	// versions are the versions of the Derived and note fields commits changed, which a Field's VersionOf reads, by
+	// slot: the two share a store's slots.
 	versions fieldVersions
 	// objectVersion is the version the store gave Object when it applied it, from the counter its field versions take
 	// theirs from, so that two reads of an entry hold one object exactly when their objectVersions are equal.
@@ -55,12 +60,12 @@ type Entry[O, D any] struct {
 // Equal reports whether e and o are one version of an entry: the same object as the store applied it, every Derived
 // field at the same version (VersionOf), and the same fields without holds. It compares no object or field, so it's as
 // cheap for any O and D: a store's touch, or a commit that left every field as it was, changes no version.
-func (e Entry[O, D]) Equal(o Entry[O, D]) bool {
+func (e Entry[O, D, N]) Equal(o Entry[O, D, N]) bool {
 	return e.objectVersion == o.objectVersion && e.versions.same(o.versions) && e.unheld == o.unheld
 }
 
-// withoutPermits returns e with its Derived fields without what's held on them.
-func (e Entry[O, D]) withoutPermits() Entry[O, D] {
+// withoutPermits returns e with its Derived fields without what's held on them, and its Notes as they are.
+func (e Entry[O, D, N]) withoutPermits() Entry[O, D, N] {
 	if e.unheld != nil {
 		e.Derived = *e.unheld
 	}
@@ -72,16 +77,16 @@ func (e Entry[O, D]) withoutPermits() Entry[O, D] {
 // the pod's own Derived.Cost. A Deriver of it recomputes on every change and touch without comparing subsets: an
 // entry moves on nearly every change, so keeping what to compare with costs more than the recomputes it saves. A
 // Deriver that reads less takes a narrower Subset, as one that reads only the object takes ObjectSubset.
-func entrySubset[K comparable, O, D any](store Reader[K, O, D]) *Subset[K, O, D, Entry[O, D]] {
-	t := SubsetOf(store, func(_ K, e Entry[O, D]) Entry[O, D] { return e })
+func entrySubset[K comparable, O, D, N any](store Reader[K, O, D, N]) *Subset[K, O, D, N, Entry[O, D, N]] {
+	t := SubsetOf(store, func(_ K, e Entry[O, D, N]) Entry[O, D, N] { return e })
 	t.entry = true
 	return t
 }
 
 // entryChange is a change of one key's entry. Existed and Exists say whether the entry existed before and after.
-type entryChange[K comparable, O, D any] struct {
+type entryChange[K comparable, O, D, N any] struct {
 	Key             K
-	Old, New        Entry[O, D]
+	Old, New        Entry[O, D, N]
 	Existed, Exists bool
 	// touched is whether a sweep's touch made the change, which changes nothing, so that a Deriver compares the
 	// entry with the one its record was computed from rather than skip it from the change alone.
@@ -90,8 +95,8 @@ type entryChange[K comparable, O, D any] struct {
 
 // slot is what a store keeps under a key: the entry, and whether it exists. A key's Derived can wait in a slot for the
 // object, such as the pods bound to a Node the store hasn't seen yet. A slot never changes once stored.
-type slot[O, D any] struct {
-	entry  Entry[O, D]
+type slot[O, D, N any] struct {
+	entry  Entry[O, D, N]
 	exists bool
 	// fed is whether a feed reports the entry's object, in a store from NewStore, whose entry exists while it's fed or
 	// contributed to.
@@ -102,21 +107,21 @@ type slot[O, D any] struct {
 }
 
 // core is a store's state, shared by its Reader and its Store.
-type core[K comparable, O, D any] struct {
-	slots cmap[K, slot[O, D]] // written under mu, read without it
+type core[K comparable, O, D, N any] struct {
+	slots cmap[K, slot[O, D, N]] // written under mu, read without it
 	// none is the slot load returns for a key without one, which every caller only reads.
-	none slot[O, D]
+	none slot[O, D, N]
 
 	mu sync.Mutex
 	// refs counts each key's contributions, holds among them, under mu.
 	refs        map[K]int
-	subscribers []*func(entryChange[K, O, D])
+	subscribers []*func(entryChange[K, O, D, N])
 	// pending are the changes made under mu, notified once it's released.
-	pending []entryChange[K, O, D]
+	pending []entryChange[K, O, D, N]
 	// pendingBuf is the slice pending appends to, taken from pendingBufs, or nil for one allocated: the unlock clears
 	// it once notified and puts it back, so that a commit's changes reuse a slice an earlier commit notified from.
-	pendingBuf  *[]entryChange[K, O, D]
-	pendingBufs sync.Pool // of *[]entryChange[K, O, D]
+	pendingBuf  *[]entryChange[K, O, D, N]
+	pendingBufs sync.Pool // of *[]entryChange[K, O, D, N]
 	// writing is one more than the index in pending of the change of the write whose terms the selector Derivers
 	// re-resolve (touchedLocked), or 0: what they contribute to the written key in the same commit merges into it.
 	writing int
@@ -132,7 +137,7 @@ type core[K comparable, O, D any] struct {
 	// closed is whether Close ran.
 	closed bool
 	// indexes are the store's Indexes, kept under mu.
-	indexes []indexer[K, O, D]
+	indexes []indexer[K, O, D, N]
 	// listeners are the Derivers keyed by selectors onto the store, told under mu of the terms each write touches.
 	listeners []termListener[K]
 	// watched counts the terms the listeners register on, by each term's Index, under mu: a write builds the terms of
@@ -149,7 +154,7 @@ type core[K comparable, O, D any] struct {
 	clock  clock.WithDelayedExecution
 	expiry expiry[K]
 	// fields are the Derived fields the Derivers into the store write, each once, under mu.
-	fields []*registeredField[D]
+	fields []*registeredField[D, N]
 	// version is the store's newest version, under mu: each object the store applies, and each field a commit changes,
 	// takes the next.
 	version uint64
@@ -170,14 +175,14 @@ type core[K comparable, O, D any] struct {
 
 // Reader reads a store: Get, List, Synced, and Source, the one way to follow it. A package that owns stores exports
 // Readers, so that a store's entries are written only by the writers its model names; read-only code takes a Reader.
-type Reader[K comparable, O, D any] struct{ s *core[K, O, D] }
+type Reader[K comparable, O, D, N any] struct{ s *core[K, O, D, N] }
 
 // Store is a store and its writes: Feed, of a store from NewStore; its Issuers and Notetakers, attached as it's
 // built (WithIssuer, WithNotetaker), write the permits and notes of its entries.
-type Store[K comparable, O, D any] struct{ Reader[K, O, D] }
+type Store[K comparable, O, D, N any] struct{ Reader[K, O, D, N] }
 
-func newCore[K comparable, O, D any](clk clock.WithDelayedExecution) *core[K, O, D] {
-	c := &core[K, O, D]{refs: map[K]int{}, sources: map[any]func() bool{}, stops: map[any]func(){}, gones: map[any]func(K){},
+func newCore[K comparable, O, D, N any](clk clock.WithDelayedExecution) *core[K, O, D, N] {
+	c := &core[K, O, D, N]{refs: map[K]int{}, sources: map[any]func() bool{}, stops: map[any]func(){}, gones: map[any]func(K){},
 		clock: clk, equal: func(a, b O) bool { return reflect.DeepEqual(a, b) }, indexStates: map[any]any{}, derived: map[any]any{},
 		writers: map[int][]any{}, written: map[int]bool{}}
 	c.stops[&c.expiry] = c.stopExpiry
@@ -194,7 +199,7 @@ func newCore[K comparable, O, D any](clk clock.WithDelayedExecution) *core[K, O,
 // as another store's. An O that's a client.Object panics: an API object's store is an object store, and a NewStore
 // object never reaches a client write. Building in an index or a Deriver panics as WithIndex, LabelIndexOn and
 // DeriverOf say: one built into the store twice.
-func NewStore[K comparable, O, D any](opts ...StoreOption) *Store[K, O, D] {
+func NewStore[K comparable, O, D, N any](opts ...StoreOption) *Store[K, O, D, N] {
 	if t := reflect.TypeFor[O](); t.Implements(reflect.TypeFor[client.Object]()) {
 		panic(fmt.Sprintf("NewStore of %s, a client.Object: an API object's store is an object store", t))
 	}
@@ -202,7 +207,7 @@ func NewStore[K comparable, O, D any](opts ...StoreOption) *Store[K, O, D] {
 	var equal func(a, b O) bool
 	var g *Gate
 	var name string
-	var b bindings[K, O, D]
+	var b bindings[K, O, D, N]
 	for _, opt := range opts {
 		if b.add(opt) {
 			continue
@@ -220,12 +225,12 @@ func NewStore[K comparable, O, D any](opts ...StoreOption) *Store[K, O, D] {
 			panic(fmt.Sprintf("%T doesn't configure a store from NewStore of %s", opt, reflect.TypeFor[O]()))
 		}
 	}
-	c := newCore[K, O, D](clk)
+	c := newCore[K, O, D, N](clk)
 	if equal != nil {
 		c.equal = equal
 	}
 	b.index(c)
-	s := &Store[K, O, D]{Reader[K, O, D]{c}}
+	s := &Store[K, O, D, N]{Reader[K, O, D, N]{c}}
 	b.derive(s)
 	joinGate(s, g, name)
 	return s
@@ -235,7 +240,7 @@ func NewStore[K comparable, O, D any](opts ...StoreOption) *Store[K, O, D] {
 // for its object, which Get returns. The object is the store's own, which every reader shares: a caller never changes
 // it, and changes a DeepCopy instead, such as one it writes through the client. Derived is shared too, and never
 // changes. With WithoutPermits, its fields leave out the permits on them, and keep the notes.
-func (r Reader[K, O, D]) Get(key K, opts ...ReadOption) (Entry[O, D], bool) {
+func (r Reader[K, O, D, N]) Get(key K, opts ...ReadOption) (Entry[O, D, N], bool) {
 	if withoutPermitsIn(opts) {
 		return r.unheld(key)
 	}
@@ -249,7 +254,7 @@ type ReadOption struct {
 
 // WithoutPermits is the option of a read, a Reader's Get or List or an Index's List, that returns each entry's Derived
 // fields without the permits on them: each permit field as its sources' real records alone make it, as though no
-// permit were, and each note field as its notes make it, since nothing real covers a note. Each entry keeps them beside
+// permit were, and its Notes as they are, since nothing real covers a note. Each entry keeps them beside
 // its Derived fields while a permit sets them apart, so such a read takes no lock, and is of the same moment as the
 // entry.
 func WithoutPermits() ReadOption { return ReadOption{withoutPermits: true} }
@@ -265,16 +270,16 @@ func withoutPermitsIn(opts []ReadOption) bool {
 }
 
 // unheld returns key's entry with its Derived fields without the holds on them.
-func (r Reader[K, O, D]) unheld(key K) (Entry[O, D], bool) {
+func (r Reader[K, O, D, N]) unheld(key K) (Entry[O, D, N], bool) {
 	e, ok := r.get(key)
 	return e.withoutPermits(), ok
 }
 
 // get returns key's entry as Get does, without copying it.
-func (r Reader[K, O, D]) get(key K) (Entry[O, D], bool) {
+func (r Reader[K, O, D, N]) get(key K) (Entry[O, D, N], bool) {
 	sl, ok := r.s.slots.Load(key)
 	if !ok {
-		return Entry[O, D]{}, false
+		return Entry[O, D, N]{}, false
 	}
 	return sl.entry, sl.exists
 }
@@ -282,11 +287,11 @@ func (r Reader[K, O, D]) get(key K) (Entry[O, D], bool) {
 // List returns every entry that exists. Each entry is from one moment, but different entries may be from different
 // moments. Each object is the store's own, as Get's is, and its fields leave out the permits WithoutPermits. Listing the
 // entries that return a value, such as the pods bound to a Node, is an Index's List.
-func (r Reader[K, O, D]) List(opts ...ReadOption) iter.Seq2[K, Entry[O, D]] {
+func (r Reader[K, O, D, N]) List(opts ...ReadOption) iter.Seq2[K, Entry[O, D, N]] {
 	if !withoutPermitsIn(opts) {
 		return r.list()
 	}
-	return func(yield func(K, Entry[O, D]) bool) {
+	return func(yield func(K, Entry[O, D, N]) bool) {
 		for k, e := range r.list() {
 			if !yield(k, e.withoutPermits()) {
 				return
@@ -296,9 +301,9 @@ func (r Reader[K, O, D]) List(opts ...ReadOption) iter.Seq2[K, Entry[O, D]] {
 }
 
 // list returns every entry that exists, as List does, without copying it.
-func (r Reader[K, O, D]) list() iter.Seq2[K, Entry[O, D]] {
-	return func(yield func(K, Entry[O, D]) bool) {
-		r.s.slots.Range(func(k K, sl *slot[O, D]) bool {
+func (r Reader[K, O, D, N]) list() iter.Seq2[K, Entry[O, D, N]] {
+	return func(yield func(K, Entry[O, D, N]) bool) {
+		r.s.slots.Range(func(k K, sl *slot[O, D, N]) bool {
 			return !sl.exists || yield(k, sl.entry)
 		})
 	}
@@ -307,7 +312,7 @@ func (r Reader[K, O, D]) list() iter.Seq2[K, Entry[O, D]] {
 // subscribe calls fn with each change of an entry that exists before or after it, and returns a func that stops it. fn
 // runs on the goroutine that made the change, after the store's lock is released, so it must be cheap and never block:
 // it updates a counter or enqueues. A closed store keeps no subscribers, so subscribe to one calls fn with nothing.
-func (r Reader[K, O, D]) subscribe(fn func(entryChange[K, O, D])) func() {
+func (r Reader[K, O, D, N]) subscribe(fn func(entryChange[K, O, D, N])) func() {
 	s := r.s
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -319,13 +324,13 @@ func (r Reader[K, O, D]) subscribe(fn func(entryChange[K, O, D])) func() {
 	return func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		s.subscribers = slices.DeleteFunc(slices.Clone(s.subscribers), func(other *func(entryChange[K, O, D])) bool { return other == sub })
+		s.subscribers = slices.DeleteFunc(slices.Clone(s.subscribers), func(other *func(entryChange[K, O, D, N])) bool { return other == sub })
 	}
 }
 
 // Synced returns whether the store holds what its sources held when it started: an object store has applied every key
 // its source held once it synced, and every Deriver into the store has applied its source's entries.
-func (r Reader[K, O, D]) Synced() bool {
+func (r Reader[K, O, D, N]) Synced() bool {
 	s := r.s
 	if s.objects != nil && !s.objects.synced() {
 		return false
@@ -349,7 +354,7 @@ func (r Reader[K, O, D]) Synced() bool {
 // touch stores key's entry again in a new slot and notifies its subscribers, so that the Derivers from the store
 // recompute key's contribution: a store's sweep does, so that it reports synced only once the Derivers from it ran
 // for every object it held.
-func (c *core[K, O, D]) touch(key K) {
+func (c *core[K, O, D, N]) touch(key K) {
 	c.mu.Lock()
 	cur, ok := c.load(key)
 	if !ok || !cur.exists {
@@ -358,7 +363,7 @@ func (c *core[K, O, D]) touch(key K) {
 	}
 	next := *cur
 	c.slots.Store(key, &next)
-	c.appendChangeLocked(entryChange[K, O, D]{Key: key, Old: cur.entry, New: next.entry, Existed: true, Exists: true, touched: true})
+	c.appendChangeLocked(entryChange[K, O, D, N]{Key: key, Old: cur.entry, New: next.entry, Existed: true, Exists: true, touched: true})
 	c.unlock()
 }
 
@@ -367,7 +372,7 @@ func (c *core[K, O, D]) touch(key K) {
 // and notes against it don't expire, and its expiry timer stops, after which none expires. It drops every subscriber, so each
 // Deriver from it and each Source a controller follows sees no change from it again, and a later subscriber is
 // never added. The entries stay as they were. It's idempotent.
-func (s *Store[K, O, D]) Close() {
+func (s *Store[K, O, D, N]) Close() {
 	c := s.s
 	c.mu.Lock()
 	if c.closed {
@@ -393,7 +398,7 @@ func (s *Store[K, O, D]) Close() {
 
 // Feed sets key's object in a store from NewStore, or removes it with the zero object, which drops the entry unless
 // something still contributes to it. An object store's source feeds it, so Feed of one panics.
-func (s *Store[K, O, D]) Feed(key K, obj O) {
+func (s *Store[K, O, D, N]) Feed(key K, obj O) {
 	c := s.s
 	if c.objects != nil {
 		panic("Feed of an object store")
@@ -405,7 +410,7 @@ func (s *Store[K, O, D]) Feed(key K, obj O) {
 
 // unlock releases the lock, notifies the changes made under it, and then arms the expiry timer if a write under it
 // moved the timer's deadline, so that nothing calls the clock under the lock.
-func (c *core[K, O, D]) unlock() {
+func (c *core[K, O, D, N]) unlock() {
 	changed, buf, subscribers, arm := c.pending, c.pendingBuf, c.subscribers, c.expiry.rearm
 	c.pending, c.pendingBuf, c.expiry.rearm = nil, nil, false
 	c.mu.Unlock()
@@ -416,7 +421,7 @@ func (c *core[K, O, D]) unlock() {
 	}
 }
 
-func (c *core[K, O, D]) load(key K) (*slot[O, D], bool) {
+func (c *core[K, O, D, N]) load(key K) (*slot[O, D, N], bool) {
 	sl, ok := c.slots.Load(key)
 	if !ok {
 		return &c.none, false
@@ -440,28 +445,31 @@ const (
 	writeUnheld
 )
 
-// derivedLocked updates key's Derived field f, or its field without holds, as w says, in the copy of its slot it
-// stores, and adds refs to the key's contributions, unless it writes only the field without holds: update replaces the
-// field and shares the rest, changing no map or slice they hold, and f takes a new version if it changed. An entry of a
-// store from NewStore exists while it's fed or has a contribution. The fields without holds are kept apart from
-// Derived only while some field differs between them.
-func (c *core[K, O, D]) derivedLocked(f *registeredField[D], key K, update func(*D), refs int, w write) {
-	if f.notes && w == writeHeld {
-		// A note moves both alike: WithoutPermits keeps it.
-		w = writeBoth
+// derivedLocked updates key's Derived field f, or its field without holds, as w says, or its note field f, in the
+// copy of its slot it stores, and adds refs to the key's contributions, unless it writes only the field without holds:
+// update replaces the field, in the D or the N it's given, the other nil, and shares the rest, changing no map or
+// slice they hold, and f takes a new version if it changed. An entry of a store from NewStore exists while it's fed or
+// has a contribution. The fields without holds are kept apart from Derived only while some field differs between them;
+// a note field has no copy without holds, so a write of it moves Notes alone.
+func (c *core[K, O, D, N]) derivedLocked(f *registeredField[D, N], key K, update func(*D, *N), refs int, w write) {
+	if f.notes {
+		if w == writeUnheld {
+			// A note is in Notes alone, which WithoutPermits keeps: a real record a note counts in place of moves nothing.
+			return
+		}
+		cur, _ := c.load(key)
+		next := *cur
+		update(nil, &next.entry.Notes)
+		c.committedLocked(f, key, cur, &next, refs)
+		return
 	}
 	cur, _ := c.load(key)
 	next := *cur
 	switch w {
 	case writeUnheld:
-		if f.notes {
-			// A note field's fields without permits are its Derived fields: a real record a note counts in place of
-			// moves neither.
-			return
-		}
 		before := cur.entry.withoutPermits().Derived
 		unheld := before
-		update(&unheld)
+		update(&unheld, nil)
 		if !f.changed(&before, &unheld) {
 			return
 		}
@@ -473,16 +481,22 @@ func (c *core[K, O, D]) derivedLocked(f *registeredField[D], key K, update func(
 			unheld := cur.entry.Derived
 			next.entry.unheld = &unheld
 		}
-		update(&next.entry.Derived)
+		update(&next.entry.Derived, nil)
 		next.entry.unheld = c.apartLocked(&next.entry.Derived, next.entry.unheld)
 	case writeBoth:
-		update(&next.entry.Derived)
+		update(&next.entry.Derived, nil)
 		if cur.entry.unheld != nil {
 			unheld := *cur.entry.unheld
-			update(&unheld)
+			update(&unheld, nil)
 			next.entry.unheld = c.apartLocked(&next.entry.Derived, &unheld)
 		}
 	}
+	c.committedLocked(f, key, cur, &next, refs)
+}
+
+// committedLocked versions f in next, the copy of key's slot cur a write of f made, adds refs to the key's
+// contributions, and stores next.
+func (c *core[K, O, D, N]) committedLocked(f *registeredField[D, N], key K, cur, next *slot[O, D, N], refs int) {
 	next.entry.versions = c.versionLocked(f, &cur.entry, &next.entry)
 	if c.refs[key] += refs; c.refs[key] == 0 {
 		delete(c.refs, key)
@@ -490,12 +504,12 @@ func (c *core[K, O, D]) derivedLocked(f *registeredField[D], key K, update func(
 	if exists := cur.fed || c.refs[key] != 0; c.objects == nil && exists != cur.exists {
 		next.exists = exists
 	}
-	c.storeLocked(key, cur, &next)
+	c.storeLocked(key, cur, next)
 }
 
 // apartLocked returns unheld, the fields without holds of an entry whose Derived fields are derived, or nil once every
 // field the store's Derivers write is the same in both, by its FieldAt's equal.
-func (c *core[K, O, D]) apartLocked(derived, unheld *D) *D {
+func (c *core[K, O, D, N]) apartLocked(derived, unheld *D) *D {
 	for _, f := range c.fields {
 		if f.permits && f.changed(derived, unheld) {
 			return unheld
@@ -505,7 +519,7 @@ func (c *core[K, O, D]) apartLocked(derived, unheld *D) *D {
 }
 
 // feedLocked sets key's object as objectLocked does, unless it holds an equal one.
-func (c *core[K, O, D]) feedLocked(key K, obj O, ok bool) {
+func (c *core[K, O, D, N]) feedLocked(key K, obj O, ok bool) {
 	if cur, _ := c.load(key); cur.fed == ok && (!ok || c.equal(cur.entry.Object, obj)) {
 		return
 	}
@@ -514,7 +528,7 @@ func (c *core[K, O, D]) feedLocked(key K, obj O, ok bool) {
 
 // objectLocked sets key's object, or removes it with ok false, which drops the entry, unless, in a store from NewStore,
 // something still contributes to it; Derived waits for the next object.
-func (c *core[K, O, D]) objectLocked(key K, obj O, ok bool) {
+func (c *core[K, O, D, N]) objectLocked(key K, obj O, ok bool) {
 	cur, _ := c.load(key)
 	next := *cur
 	next.fed = ok
@@ -531,7 +545,7 @@ func (c *core[K, O, D]) objectLocked(key K, obj O, ok bool) {
 // storeLocked stores next under key, or deletes the slot once its entry doesn't exist and nothing contributes to it,
 // counted or real, and records the change of an entry that existed before or after. It indexes next before storing it, so a reader that
 // reads the new slot finds it in the indexes.
-func (c *core[K, O, D]) storeLocked(key K, cur, next *slot[O, D]) {
+func (c *core[K, O, D, N]) storeLocked(key K, cur, next *slot[O, D, N]) {
 	var touched []term
 	if cur.exists || next.exists {
 		// The terms go on c.touched, past those of the writes this one is nested in, which it leaves as they were.
@@ -551,7 +565,7 @@ func (c *core[K, O, D]) storeLocked(key K, cur, next *slot[O, D]) {
 	if !cur.exists && !next.exists {
 		return
 	}
-	change := entryChange[K, O, D]{Key: key, Existed: cur.exists, Exists: next.exists}
+	change := entryChange[K, O, D, N]{Key: key, Existed: cur.exists, Exists: next.exists}
 	if cur.exists {
 		change.Old = cur.entry
 	}
@@ -571,7 +585,7 @@ func (c *core[K, O, D]) storeLocked(key K, cur, next *slot[O, D]) {
 // same commit (touchedLocked) notify as one change, though the commit moves contributions off other keys between the
 // two, so that a subscriber never sees the entry without them. A change that deletes the entry, or one after it, isn't
 // merged, so that every deletion is notified.
-func (c *core[K, O, D]) appendPendingLocked(change entryChange[K, O, D]) int {
+func (c *core[K, O, D, N]) appendPendingLocked(change entryChange[K, O, D, N]) int {
 	merges := func(i int) bool {
 		prev := &c.pending[i]
 		if prev.Key != change.Key || !prev.Exists || !change.Existed || !change.Exists {
@@ -582,7 +596,7 @@ func (c *core[K, O, D]) appendPendingLocked(change entryChange[K, O, D]) int {
 	}
 	// The written key's change takes change only while it's the key's newest: the changes after it are the commit's
 	// moves off other keys, few.
-	if i := c.writing - 1; i >= 0 && c.pending[i].Key == change.Key && !slices.ContainsFunc(c.pending[i+1:], func(p entryChange[K, O, D]) bool { return p.Key == change.Key }) && merges(i) {
+	if i := c.writing - 1; i >= 0 && c.pending[i].Key == change.Key && !slices.ContainsFunc(c.pending[i+1:], func(p entryChange[K, O, D, N]) bool { return p.Key == change.Key }) && merges(i) {
 		return i
 	}
 	if n := len(c.pending); n > 0 && merges(n-1) {
@@ -596,9 +610,9 @@ func (c *core[K, O, D]) appendPendingLocked(change entryChange[K, O, D]) int {
 const pendingBufMax = 64
 
 // appendChangeLocked appends change to pending, starting it on a slice an earlier commit notified from if one is kept.
-func (c *core[K, O, D]) appendChangeLocked(change entryChange[K, O, D]) {
+func (c *core[K, O, D, N]) appendChangeLocked(change entryChange[K, O, D, N]) {
 	if c.pending == nil {
-		if buf, ok := c.pendingBufs.Get().(*[]entryChange[K, O, D]); ok {
+		if buf, ok := c.pendingBufs.Get().(*[]entryChange[K, O, D, N]); ok {
 			c.pendingBuf, c.pending = buf, (*buf)[:0]
 		}
 	}
@@ -607,20 +621,20 @@ func (c *core[K, O, D]) appendChangeLocked(change entryChange[K, O, D]) {
 
 // keepPending clears changed, the slice an unlock notified, and keeps it in pendingBufs for a later commit, in buf, the
 // pointer it was taken in, or a new one.
-func (c *core[K, O, D]) keepPending(changed []entryChange[K, O, D], buf *[]entryChange[K, O, D]) {
+func (c *core[K, O, D, N]) keepPending(changed []entryChange[K, O, D, N], buf *[]entryChange[K, O, D, N]) {
 	if cap(changed) == 0 || cap(changed) > pendingBufMax {
 		return
 	}
 	clear(changed)
 	if buf == nil {
-		buf = new([]entryChange[K, O, D])
+		buf = new([]entryChange[K, O, D, N])
 	}
 	*buf = changed[:0]
 	c.pendingBufs.Put(buf)
 }
 
 // touchedLocked tells each selector Deriver onto the store of the terms a write of key touched.
-func (c *core[K, O, D]) touchedLocked(key K, touched []term) {
+func (c *core[K, O, D, N]) touchedLocked(key K, touched []term) {
 	if len(touched) == 0 {
 		return
 	}
@@ -629,7 +643,7 @@ func (c *core[K, O, D]) touchedLocked(key K, touched []term) {
 	}
 }
 
-func notify[K comparable, O, D any](subscribers []*func(entryChange[K, O, D]), changed []entryChange[K, O, D]) {
+func notify[K comparable, O, D, N any](subscribers []*func(entryChange[K, O, D, N]), changed []entryChange[K, O, D, N]) {
 	for _, c := range changed {
 		for _, subscriber := range subscribers {
 			(*subscriber)(c)

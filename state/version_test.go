@@ -39,9 +39,9 @@ type nestedFields struct {
 }
 
 // versionOf returns the version of f in key's entry of s.
-func versionOf[F any](s *pools, key string, f Field[string, string, poolFields, F]) uint64 {
+func versionOf[F any](s *pools, key string, f Field[string, string, poolFields, poolNotes, F]) uint64 {
 	e, _ := s.Get(key)
-	return VersionOf(e, f)
+	return f.VersionOf(e)
 }
 
 var _ = ginkgo.Describe("Field versions", func() {
@@ -60,7 +60,7 @@ var _ = ginkgo.Describe("Field versions", func() {
 		Expect(second).To(BeNumerically(">", first), "a changed value")
 
 		e, _ := s.Get("x")
-		Expect(VersionOf(e, usageVersion)).To(Equal(second))
+		Expect(usageVersion.VersionOf(e)).To(Equal(second))
 		Expect(e.Derived.poolUsage).To(Equal(poolUsage{CPU: 2, Count: 1}))
 	})
 	ginkgo.It("should keep a field's version across writes of the entry's object and its other fields", func() {
@@ -72,15 +72,15 @@ var _ = ginkgo.Describe("Field versions", func() {
 		s.Feed("x", "pool x")
 		Expect(versionOf(s, "x", usageVersion)).To(Equal(usageAt), "after a feed of the entry's object")
 
-		_, ok := reserved.Jot("x", []string{"x"}, backoff{3}, 0, func(string, Entry[string, poolFields]) bool { return true })
+		_, ok := reserved.Jot("x", []string{"x"}, backoff{3}, 0, func(string, Entry[string, poolFields, poolNotes]) bool { return true })
 		Expect(ok).To(BeTrue())
 		reservedAt := versionOf(s, "x", backoffField.Field)
 		Expect(reservedAt).To(BeNumerically(">", usageAt), "the field Jot wrote")
 		Expect(versionOf(s, "x", usageVersion)).To(Equal(usageAt), "after a Jot of another field")
 		e, _ := s.Get("x")
-		Expect(VersionOf(e, backoffField.Field)).To(Equal(reservedAt), "VersionOf the note field, its version")
+		Expect(backoffField.VersionOf(e)).To(Equal(reservedAt), "VersionOf the note field, its version")
 
-		_, ok = reserved.Jot("x", []string{"x"}, backoff{3}, 0, func(string, Entry[string, poolFields]) bool { return true })
+		_, ok = reserved.Jot("x", []string{"x"}, backoff{3}, 0, func(string, Entry[string, poolFields, poolNotes]) bool { return true })
 		Expect(ok).To(BeTrue())
 		Expect(versionOf(s, "x", backoffField.Field)).To(Equal(reservedAt), "a Jot of an Equal value")
 
@@ -124,32 +124,32 @@ var _ = ginkgo.Describe("Field versions", func() {
 		put(nodeClaims, nodeClaim("a", "x", 1, "1"))
 		same := func(a, b poolUsage) bool { return a == b }
 		ptr := func(f *poolFields) *poolUsage { return &f.poolUsage }
-		usage := FieldAt[string, string](usageVersion.slot, "poolUsage", ptr, same)
+		usage := FieldAt[string, string, poolNotes](usageVersion.slot, "poolUsage", ptr, same)
 		Expect(usage.name).To(Equal("poolUsage"))
 		e, _ := s.Get("x")
-		Expect(*usage.at(&e.Derived)).To(Equal(poolUsage{CPU: 1, Count: 1}))
-		Expect(VersionOf(e, usage)).To(Equal(VersionOf(e, usageVersion)))
-		Expect(func() { FieldAt[string, string](usageVersion.slot+1, "poolUsage", ptr, same) }).To(Panic(), "a field at another slot")
+		Expect(*usage.at(&e.Derived, &e.Notes)).To(Equal(poolUsage{CPU: 1, Count: 1}))
+		Expect(usage.VersionOf(e)).To(Equal(usageVersion.VersionOf(e)))
+		Expect(func() { FieldAt[string, string, poolNotes](usageVersion.slot+1, "poolUsage", ptr, same) }).To(Panic(), "a field at another slot")
 		Expect(func() {
-			FieldAt[string, string](usageVersion.slot, "Reserved", func(f *poolFields) *int { return &f.Reserved }, func(a, b int) bool { return a == b })
+			FieldAt[string, string, poolNotes](usageVersion.slot, "Reserved", func(f *poolFields) *int { return &f.Reserved }, func(a, b int) bool { return a == b })
 		}).To(Panic(), "a slot of another field")
 	})
 	ginkgo.It("should panic on a field that isn't a top-level field of its Derived", func() {
 		same := func(a, b int) bool { return a == b }
 		Expect(func() {
-			FieldAt[string, string](4, "poolFields.Count", func(f *poolFields) *int { return &f.Count }, same)
+			FieldAt[string, string, poolNotes](4, "poolFields.Count", func(f *poolFields) *int { return &f.Count }, same)
 		}).
 			To(PanicWith(ContainSubstring("isn't one of its top-level fields")), "a promoted field")
 		Expect(func() {
-			FieldAt[string, string](4, "poolFields", func(f *poolFields) *poolFields { return f }, func(a, b poolFields) bool { return a == b })
+			FieldAt[string, string, poolNotes](4, "poolFields", func(f *poolFields) *poolFields { return f }, func(a, b poolFields) bool { return a == b })
 		}).To(PanicWith(ContainSubstring("isn't one of its top-level fields")), "the whole Derived of a struct")
 		Expect(func() {
-			FieldAt[string, string](0, "nested.CPU", func(f *nestedFields) *int64 { return &f.Usage.CPU }, func(a, b int64) bool { return a == b })
+			FieldAt[string, string, struct{}](0, "nested.CPU", func(f *nestedFields) *int64 { return &f.Usage.CPU }, func(a, b int64) bool { return a == b })
 		}).To(PanicWith(ContainSubstring("isn't one of its top-level fields")), "a field nested in a struct field")
-		Expect(func() { FieldAt[string, string](0, "int", func(f *int) *int { return f }, same) }).NotTo(Panic(), "the whole Derived of a type that isn't a struct")
+		Expect(func() { FieldAt[string, string, struct{}](0, "int", func(f *int) *int { return f }, same) }).NotTo(Panic(), "the whole Derived of a type that isn't a struct")
 	})
 	ginkgo.It("should compare a field with the equal FieldAt gives it", func() {
-		parity := FieldAt[string, string](0, "nested.Parity", func(f *nestedFields) *int { return &f.Parity }, func(a, b int) bool { return a%2 == b%2 })
+		parity := FieldAt[string, string, struct{}](0, "nested.Parity", func(f *nestedFields) *int { return &f.Parity }, func(a, b int) bool { return a%2 == b%2 })
 		f := newRegisteredField(parity)
 		Expect(f.slot).To(Equal(parity.slot))
 		Expect(f.changed(&nestedFields{Parity: 1}, &nestedFields{Parity: 3})).To(BeFalse(), "equal by the FieldAt's equal")
@@ -157,8 +157,8 @@ var _ = ginkgo.Describe("Field versions", func() {
 	})
 	ginkgo.It("should panic on a Deriver of the zero Field", func() {
 		Expect(func() {
-			DeriverOf[string, string](NewStore[string, int, struct{}]().Reader, func(k string, _ Entry[int, struct{}]) string { return k },
-				func(string, Entry[int, struct{}]) Sum[int] { return Sum[int]{N: 1} }, Field[string, string, poolFields, int]{})
+			DeriverOf[string, string](NewStore[string, int, struct{}, struct{}]().Reader, func(k string, _ Entry[int, struct{}, struct{}]) string { return k },
+				func(string, Entry[int, struct{}, struct{}]) Sum[int] { return Sum[int]{N: 1} }, Field[string, string, poolFields, poolNotes, int]{})
 		}).To(PanicWith(ContainSubstring("the zero Field")))
 	})
 })
@@ -168,7 +168,7 @@ func TestVersionOfAllocatesNothing(t *testing.T) {
 	put(nodeClaims, nodeClaim("a", "x", 1, "1"))
 	e, _ := s.Get("x")
 	var v uint64
-	if n := testing.AllocsPerRun(100, func() { v = VersionOf(e, usageVersion) }); n != 0 {
+	if n := testing.AllocsPerRun(100, func() { v = usageVersion.VersionOf(e) }); n != 0 {
 		t.Fatalf("a read of a field's version allocates %v times", n)
 	}
 	if v == 0 {
@@ -177,17 +177,17 @@ func TestVersionOfAllocatesNothing(t *testing.T) {
 }
 
 var _ = ginkgo.Describe("JotAt", func() {
-	admitAll := func(string, Entry[string, poolFields]) bool { return true }
+	admitAll := func(string, Entry[string, poolFields, poolNotes]) bool { return true }
 	ginkgo.It("should jot at the version the caller read, and reject a write whose field moved since with a conflict", func() {
 		reserved := NotetakerOf(backoffField)
 		s := newPools(WithNotetaker(reserved))
 		s.Feed("x", "pool x")
 		e, _ := s.Get("x")
-		read := VersionOf(e, backoffField.Field)
+		read := backoffField.VersionOf(e)
 		_, ok, err := reserved.JotAt(read, "x", []string{"x"}, backoff{1}, 0, admitAll)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(ok).To(BeTrue())
-		Expect(fields(s, "x").Backoff.Level).To(Equal(1))
+		Expect(notes(s, "x").Backoff.Level).To(Equal(1))
 
 		// A second write from the same read lost the race: it's rejected, and holds nothing.
 		_, ok, err = reserved.JotAt(read, "x", []string{"x"}, backoff{2}, 0, admitAll)
@@ -196,14 +196,14 @@ var _ = ginkgo.Describe("JotAt", func() {
 		Expect(moved.read).To(Equal(read))
 		Expect(moved.current).To(Equal(versionOf(s, "x", backoffField.Field)))
 		Expect(ok).To(BeFalse())
-		Expect(fields(s, "x").Backoff.Level).To(Equal(1), "a rejected write writes nothing")
+		Expect(notes(s, "x").Backoff.Level).To(Equal(1), "a rejected write writes nothing")
 
 		// Reread, it applies.
 		e, _ = s.Get("x")
-		_, ok, err = reserved.JotAt(VersionOf(e, backoffField.Field), "x", []string{"x"}, backoff{2}, 0, admitAll)
+		_, ok, err = reserved.JotAt(backoffField.VersionOf(e), "x", []string{"x"}, backoff{2}, 0, admitAll)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(ok).To(BeTrue())
-		Expect(fields(s, "x").Backoff.Level).To(Equal(2))
+		Expect(notes(s, "x").Backoff.Level).To(Equal(2))
 	})
 	ginkgo.It("should not conflict on a write of the entry's object or its other fields since the read", func() {
 		reserved := NotetakerOf(backoffField)
@@ -212,14 +212,14 @@ var _ = ginkgo.Describe("JotAt", func() {
 		e, _ := s.Get("x")
 		put(nodeClaims, nodeClaim("a", "x", 1, "1"))
 		s.Feed("x", "pool x, renamed")
-		_, ok, err := reserved.JotAt(VersionOf(e, backoffField.Field), "x", []string{"x"}, backoff{1}, 0, admitAll)
+		_, ok, err := reserved.JotAt(backoffField.VersionOf(e), "x", []string{"x"}, backoff{1}, 0, admitAll)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(ok).To(BeTrue())
 	})
 	ginkgo.It("should return the key that refused, and no conflict, for a write its admit refuses", func() {
 		reserved := NotetakerOf(backoffField)
 		newPools(WithNotetaker(reserved))
-		refused, ok, err := reserved.JotAt(0, "x", []string{"x"}, backoff{1}, 0, func(string, Entry[string, poolFields]) bool { return false })
+		refused, ok, err := reserved.JotAt(0, "x", []string{"x"}, backoff{1}, 0, func(string, Entry[string, poolFields, poolNotes]) bool { return false })
 		Expect(err).ToNot(HaveOccurred())
 		Expect(ok).To(BeFalse())
 		Expect(refused).To(Equal("x"))
@@ -230,7 +230,7 @@ var _ = ginkgo.Describe("JotAt", func() {
 		s.Feed("x", "pool x")
 		for round := range 100 {
 			e, _ := s.Get("x")
-			read := VersionOf(e, backoffField.Field)
+			read := backoffField.VersionOf(e)
 			var applied atomic.Int32
 			var wg sync.WaitGroup
 			for w := range 8 {

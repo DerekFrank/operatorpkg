@@ -23,9 +23,9 @@ import (
 	"objects"
 )
 
-type Pools = state.Reader[string, *objects.Fleet, struct{}]
+type Pools = state.Reader[string, *objects.Fleet, struct{}, struct{}]
 
-type PoolEntry = state.Entry[*objects.Fleet, struct{}]
+type PoolEntry = state.Entry[*objects.Fleet, struct{}, struct{}]
 
 // writeDirect writes parts of an object a read returned, which is the store's, and of a DeepCopy of one, which is the
 // caller's.
@@ -131,7 +131,7 @@ func writeMethods(pools Pools) {
 
 // writeSources writes the objects of each source of the store's own: a range over a List, with or without an option,
 // and an entry the function is passed; and a Notetaker's Jot and JotAt, which write no object.
-func writeSources(pools Pools, passed PoolEntry, h *state.Notetaker[string, string, string, Counts, int]) {
+func writeSources(pools Pools, passed PoolEntry, h *state.Notetaker[string, string, string, Counts, struct{}, int]) {
 	for _, e := range pools.List(state.WithoutPermits()) {
 		e.Object.Conditions = nil // want `e.Object.Conditions writes through an object a store holds`
 	}

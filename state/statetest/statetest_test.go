@@ -33,7 +33,7 @@ import (
 // nodePods counts the pods bound to a Node.
 type nodePods struct{ Pods int }
 
-var podsField = state.FieldAt[string, *corev1.Node](0, "nodePods.Pods", func(f *nodePods) *int { return &f.Pods }, func(a, b int) bool { return a == b })
+var podsField = state.FieldAt[string, *corev1.Node, struct{}](0, "nodePods.Pods", func(f *nodePods) *int { return &f.Pods }, func(a, b int) bool { return a == b })
 
 func boundPod(name, node string) *corev1.Pod {
 	return &corev1.Pod{
@@ -48,11 +48,11 @@ func TestKeysAndDerivedOf(t *testing.T) {
 	defer cancel()
 	objects := statetest.NewObjects()
 	gate := state.NewGate()
-	podsByNode := state.IndexOn(func(_ types.NamespacedName, e state.Entry[*corev1.Pod, struct{}]) []string {
+	podsByNode := state.IndexOn(func(_ types.NamespacedName, e state.Entry[*corev1.Pod, struct{}, struct{}]) []string {
 		return []string{e.Object.Spec.NodeName}
 	})
-	pods := state.NewObjectStore[types.NamespacedName, *corev1.Pod, struct{}](objects.Source(&corev1.Pod{}), gate, state.WithIndex(podsByNode))
-	nodes := state.NewObjectStore[string, *corev1.Node, nodePods](objects.Source(&corev1.Node{}), gate,
+	pods := state.NewObjectStore[types.NamespacedName, *corev1.Pod, struct{}, struct{}](objects.Source(&corev1.Pod{}), gate, state.WithIndex(podsByNode))
+	nodes := state.NewObjectStore[string, *corev1.Node, nodePods, struct{}](objects.Source(&corev1.Node{}), gate,
 		state.WithDeriver(state.DeriverOf[string, *corev1.Node](state.ObjectSubset(pods.Reader),
 			func(_ types.NamespacedName, o state.Object[*corev1.Pod]) string { return o.Object.Spec.NodeName },
 			state.One[types.NamespacedName, state.Object[*corev1.Pod]], podsField)))

@@ -10,12 +10,7 @@ import (
 )
 
 func TestWriters(t *testing.T) {
-	pods := state.NewObjectStore[types.NamespacedName, *corev1.Pod, struct{}](nil, state.NewGate())
-	// Nominations are notes of pods, so a Deriver from the pods, which contributes nothing, binds them.
-	nominations := state.DeriverOf[string, *corev1.Node](state.ObjectSubset(pods.Reader),
-		func(types.NamespacedName, state.Object[*corev1.Pod]) string { return "" },
-		func(types.NamespacedName, state.Object[*corev1.Pod]) Nominations { return 0 },
-		Fields.Nominations)
+	pods := state.NewObjectStore[types.NamespacedName, *corev1.Pod, struct{}, struct{}](nil, state.NewGate())
 	// Usage's permits are of the NodeClaims themselves, so a Deriver from the store's own entries covers them.
 	usage := state.SelfDeriverOf(func(_ string, e Entry) state.Object[*corev1.Node] {
 		return state.Object[*corev1.Node]{Object: e.Object}
@@ -23,16 +18,17 @@ func TestWriters(t *testing.T) {
 		func(string, state.Object[*corev1.Node]) string { return "" },
 		func(string, state.Object[*corev1.Node]) Usage { return Usage{} },
 		Fields.Usage)
-	// A permit field's handle takes an Issuer, a note field's a Notetaker, and another field's is a state.DerivedField,
-	// which takes neither.
-	notetaker, issuer := state.NotetakerOf(Fields.Nominations), state.IssuerOf(Fields.Usage)
-	var store *Store = state.NewObjectStore[string, *corev1.Node, NodeClaimDerived](nil, state.NewGate(),
-		state.WithDeriver(nominations), state.WithDeriver(usage), state.WithNotetaker(notetaker), state.WithIssuer(issuer))
-	var _ state.DerivedField[string, *corev1.Node, NodeClaimDerived, bool] = Fields.Deleting
+	// A permit field's handle takes an Issuer, a note field's a Notetaker, From the pods for notes of pods, and
+	// another field's is a state.DerivedField, which takes neither.
+	notetaker, issuer := state.NotetakerOf(Fields.Nominations, state.From(pods.Reader)), state.IssuerOf(Fields.Usage)
+	var store *Store = state.NewObjectStore[string, *corev1.Node, NodeClaimDerived, NodeClaimNotes](nil, state.NewGate(),
+		state.WithDeriver(usage), state.WithNotetaker(notetaker), state.WithNotetaker(state.NotetakerOf(Fields.Drift)),
+		state.WithIssuer(issuer))
+	var _ state.DerivedField[string, *corev1.Node, NodeClaimDerived, NodeClaimNotes, bool] = Fields.Deleting
 	// A permit or a note on one field moves its version alone: each is at its own slot.
 	versions := func() (uint64, uint64) {
 		e, _ := store.Get("n")
-		return state.VersionOf(e, Fields.Nominations.Field), state.VersionOf(e, Fields.Usage.Field)
+		return Fields.Nominations.VersionOf(e), Fields.Usage.VersionOf(e)
 	}
 	admit := func(string, Entry) bool { return true }
 	if n, u := versions(); n != 0 || u != 0 {

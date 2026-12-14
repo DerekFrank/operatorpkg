@@ -38,7 +38,7 @@ func (r NodePermits) Surrender() {
 
 // NodePools issues permits for nodes against each pool's limit.
 type NodePools struct {
-	nodes *state.Issuer[string, string, string, Counts, int]
+	nodes *state.Issuer[string, string, string, Counts, struct{}, int]
 }
 
 func one(int, bool) int { return 1 }
@@ -47,7 +47,7 @@ func one(int, bool) int { return 1 }
 func (p *NodePools) IssueNodes(name string, limit, wanted int) NodePermits {
 	var permits NodePermits
 	for range max(0, wanted) {
-		permit, _, _ := p.nodes.Issue(name, []string{"pool"}, one, 0, nil, func(string, state.Entry[string, Counts]) bool { return limit > 0 })
+		permit, _, _ := p.nodes.Issue(name, []string{"pool"}, one, 0, nil, func(string, state.Entry[string, Counts, struct{}]) bool { return limit > 0 })
 		if permit == nil {
 			break
 		}

@@ -31,7 +31,7 @@ type KeysOf[K1 comparable, T any, K2 comparable] interface {
 // entries, another store's, such as each pod's requests summed onto its Node's usage. Each source entry contributes
 // contribution(key, subset) to field in the Derived fields under each key key(key, subset) returns in the store,
 // dispatched to the contribution's Update as Contribution describes. field is the field's generated handle in its
-// Fields, a DerivedField, a PermitField or a NoteField, such as Fields.Usage. A join is a Deriver onto an entry, such as a Node
+// Fields, a DerivedField or a PermitField, such as Fields.Usage. A join is a Deriver onto an entry, such as a Node
 // onto the entry of each pod bound to it.
 //
 // key returns one key, a zero key meaning a source contributes to nothing, a set of keys, a single key being a set of
@@ -75,10 +75,10 @@ type KeysOf[K1 comparable, T any, K2 comparable] interface {
 // sources, which their real ones cover. A Deriver's value is a function of the stores' facts: rebuilding the store from
 // its objects gives the same value. A value that fails this is a permit or a note.
 //
-// It panics if field is the zero Field. Building it into a store panics
+// It panics if field is the zero Field, or a NoteField, which its Notetaker alone writes. Building it into a store panics
 // if it's built into that store already.
-func DeriverOf[K2 comparable, O2 any, K1 comparable, O1, D1 any, T Equaler[T], D2, F any, C Contribution[F, C], KS KeysOf[K1, T, K2]](
-	source sourceOf[K1, O1, D1, T], key KS, contribution func(K1, T) C, field FieldHandle[K2, O2, D2, F]) *Deriver[K1, K2, O2, D2, C] {
+func DeriverOf[K2 comparable, O2 any, K1 comparable, O1, D1, N1 any, T Equaler[T], D2, N2, F any, C Contribution[F, C], KS KeysOf[K1, T, K2]](
+	source sourceOf[K1, O1, D1, N1, T], key KS, contribution func(K1, T) C, field FieldHandle[K2, O2, D2, N2, F]) *Deriver[K1, K2, O2, D2, N2, C] {
 	f := handleOf(field)
 	keyOf, selOf, set := recordKeys[K1, T, K2, C](any(key))
 	src := source.sourceSubset()
@@ -86,8 +86,8 @@ func DeriverOf[K2 comparable, O2 any, K1 comparable, O1, D1 any, T Equaler[T], D
 	if src.entry {
 		how = never
 	}
-	return &Deriver[K1, K2, O2, D2, C]{build: func(to *Store[K2, O2, D2]) *builtField[K1, K2, O2, D2, C] {
-		d := &builtField[K1, K2, O2, D2, C]{}
+	return &Deriver[K1, K2, O2, D2, N2, C]{build: func(to *Store[K2, O2, D2, N2]) *builtField[K1, K2, O2, D2, N2, C] {
+		d := &builtField[K1, K2, O2, D2, N2, C]{}
 		derive(d, src, how, to, keyOf, selOf, set, contribution, f)
 		return d
 	}}
@@ -99,12 +99,12 @@ func DeriverOf[K2 comparable, O2 any, K1 comparable, O1, D1 any, T Equaler[T], D
 // key and contribution run under no store's lock, as DeriverOf's do, so they may block and may read or write any
 // store, this one included; subset may run under this store's lock, as DeriverOf's subset may under its target's,
 // and field does, so they're pure and cheap and never block. It panics as DeriverOf does.
-func SelfDeriverOf[K comparable, O, D any, T Equaler[T], F any, C Contribution[F, C], KS KeysOf[K, T, K]](
-	subset func(K, Entry[O, D]) T, key KS, contribution func(K, T) C, field FieldHandle[K, O, D, F]) *Deriver[K, K, O, D, C] {
+func SelfDeriverOf[K comparable, O, D, N any, T Equaler[T], F any, C Contribution[F, C], KS KeysOf[K, T, K]](
+	subset func(K, Entry[O, D, N]) T, key KS, contribution func(K, T) C, field FieldHandle[K, O, D, N, F]) *Deriver[K, K, O, D, N, C] {
 	f := handleOf(field)
 	keyOf, selOf, set := recordKeys[K, T, K, C](any(key))
-	return &Deriver[K, K, O, D, C]{build: func(to *Store[K, O, D]) *builtField[K, K, O, D, C] {
-		d := &builtField[K, K, O, D, C]{}
+	return &Deriver[K, K, O, D, N, C]{build: func(to *Store[K, O, D, N]) *builtField[K, K, O, D, N, C] {
+		d := &builtField[K, K, O, D, N, C]{}
 		derive(d, SubsetOf(to.Reader, subset), compared, to, keyOf, selOf, set, contribution, f)
 		return d
 	}}
@@ -112,27 +112,27 @@ func SelfDeriverOf[K comparable, O, D any, T Equaler[T], F any, C Contribution[F
 
 // sourceOf is what an DeriverOf reads: a Subset of another store's entries, or its Reader, whose subset is the
 // whole entry, entrySubset.
-type sourceOf[K comparable, O, D any, T Equaler[T]] interface {
-	sourceSubset() *Subset[K, O, D, T]
+type sourceOf[K comparable, O, D, N any, T Equaler[T]] interface {
+	sourceSubset() *Subset[K, O, D, N, T]
 }
 
-func (r Reader[K, O, D]) sourceSubset() *Subset[K, O, D, Entry[O, D]] { return entrySubset(r) }
+func (r Reader[K, O, D, N]) sourceSubset() *Subset[K, O, D, N, Entry[O, D, N]] { return entrySubset(r) }
 
-func (t *Subset[K, O, D, T]) sourceSubset() *Subset[K, O, D, T] { return t }
+func (t *Subset[K, O, D, N, T]) sourceSubset() *Subset[K, O, D, N, T] { return t }
 
 // Deriver is how one field of the Derived fields of a store's entries is kept up to date from the subsets of
 // another store's entries, or of its own: what DeriverOf and SelfDeriverOf return, and WithDeriver builds into a
 // store. It holds no state of its own, so one Deriver can be built into any number of stores, each following its
 // source from the moment it's built, though into each only once. A Deriver's value is a function of the stores' facts:
 // rebuilding the store from its objects gives the same value. A value that fails this is a permit or a note.
-type Deriver[K1, K2 comparable, O2, D2, C any] struct {
-	build func(to *Store[K2, O2, D2]) *builtField[K1, K2, O2, D2, C]
+type Deriver[K1, K2 comparable, O2, D2, N2, C any] struct {
+	build func(to *Store[K2, O2, D2, N2]) *builtField[K1, K2, O2, D2, N2, C]
 }
 
 // in returns d's state in to, and panics if WithDeriver didn't build d into to.
-func (d *Deriver[K1, K2, O2, D2, C]) in(to *Store[K2, O2, D2]) *builtField[K1, K2, O2, D2, C] {
+func (d *Deriver[K1, K2, O2, D2, N2, C]) in(to *Store[K2, O2, D2, N2]) *builtField[K1, K2, O2, D2, N2, C] {
 	to.s.mu.Lock()
-	e, ok := to.s.derived[d].(*builtField[K1, K2, O2, D2, C])
+	e, ok := to.s.derived[d].(*builtField[K1, K2, O2, D2, N2, C])
 	to.s.mu.Unlock()
 	if !ok {
 		panic(fmt.Sprintf("a Deriver of %s read of a store WithDeriver didn't build it into", reflect.TypeFor[D2]()))
@@ -141,7 +141,7 @@ func (d *Deriver[K1, K2, O2, D2, C]) in(to *Store[K2, O2, D2]) *builtField[K1, K
 }
 
 // bind builds d into to, as WithDeriver does.
-func (d *Deriver[K1, K2, O2, D2, C]) bind(to *Store[K2, O2, D2]) {
+func (d *Deriver[K1, K2, O2, D2, N2, C]) bind(to *Store[K2, O2, D2, N2]) {
 	c := to.s
 	c.mu.Lock()
 	_, built := c.derived[d]
@@ -158,13 +158,13 @@ func (d *Deriver[K1, K2, O2, D2, C]) bind(to *Store[K2, O2, D2]) {
 // derive builds d, a Deriver's state in to, from the subsets of src's entries: keyOf or selOf, whichever isn't
 // nil, returns a source's record or selector, of its subset, set is whether the record is keyed by a set, and
 // contribution is the record's value. how is how it compares subsets.
-func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contribution[F, C]](d *builtField[K1, K2, O2, D2, C],
-	src *Subset[K1, O1, D1, T], how comparing, to *Store[K2, O2, D2], keyOf func(K1, T) record[K2, C],
-	selOf func(K1, T) GenericSelector[K2], set bool, contribution func(K1, T) C, field Field[K2, O2, D2, F]) {
+func derive[K1, K2 comparable, O1, D1, N1 any, T Equaler[T], O2, D2, N2, F any, C Contribution[F, C]](d *builtField[K1, K2, O2, D2, N2, C],
+	src *Subset[K1, O1, D1, N1, T], how comparing, to *Store[K2, O2, D2, N2], keyOf func(K1, T) record[K2, C],
+	selOf func(K1, T) GenericSelector[K2], set bool, contribution func(K1, T) C, field Field[K2, O2, D2, N2, F]) {
 	compares := how == compared
 	d.uidOf = src.uidOf
-	d.update = func(fields *D2, next, prev C) {
-		f := field.at(fields)
+	d.update = func(fields *D2, notes *N2, next, prev C) {
+		f := field.at(fields, notes)
 		*f = next.Update(*f, prev)
 	}
 	d.equal = func(prev, next C) bool { return next.Equal(prev) }
@@ -292,7 +292,7 @@ func derive[K1, K2 comparable, O1, D1 any, T Equaler[T], O2, D2, F any, C Contri
 	// nothing, and is applied comparing the slot with the committed record, so that the sweep has applied the key by the
 	// time the store reports synced even when the change that moved its subset is still being notified on another
 	// goroutine.
-	d.unsubscribe = src.store.subscribe(func(c entryChange[K1, O1, D1]) {
+	d.unsubscribe = src.store.subscribe(func(c entryChange[K1, O1, D1, N1]) {
 		switch {
 		case c.touched:
 			applySubset(c.Key, true)

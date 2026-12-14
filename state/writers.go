@@ -24,53 +24,55 @@ import (
 	"time"
 )
 
-// DerivedField is a Field of the Derived fields of a store of K, O and D that only Derivers write, with no permits or
-// notes: a field marked +state:derived alone, such as a NodePool's NodeClaims' cost. A Deriver's value is a function of
-// the stores' facts: rebuilding the store from its objects gives the same value. A value that fails this is a permit or
-// a note. Make one with DerivedFieldAt, as a generated handle is.
-type DerivedField[K comparable, O, D, F any] struct {
-	Field[K, O, D, F]
+// DerivedField is a Field of the Derived fields of a store of K, O, D and N that only Derivers write, with no
+// permits: a field marked +state:derived alone, such as a NodePool's NodeClaims' cost. A Deriver's value is a function
+// of the stores' facts: rebuilding the store from its objects gives the same value. A value that fails this is a
+// permit or a note. Make one with DerivedFieldAt, as a generated handle is.
+type DerivedField[K comparable, O, D, N, F any] struct {
+	Field[K, O, D, N, F]
 }
 
 // DerivedFieldAt returns the DerivedField of the field ptr picks out of a D, named name, at slot, compared with equal,
-// as FieldAt does.
-func DerivedFieldAt[K comparable, O, D, F any](slot int, name string, ptr func(*D) *F, equal func(a, b F) bool) DerivedField[K, O, D, F] {
-	return DerivedField[K, O, D, F]{Field: FieldAt[K, O](slot, name, ptr, equal)}
+// as FieldAt does. K, O and N are the store's, which the caller names.
+func DerivedFieldAt[K comparable, O, N, D, F any](slot int, name string, ptr func(*D) *F, equal func(a, b F) bool) DerivedField[K, O, D, N, F] {
+	return DerivedField[K, O, D, N, F]{Field: FieldAt[K, O, N](slot, name, ptr, equal)}
 }
 
-// PermitField is a Field of the Derived fields of a store of K, O and D that permits are issued on: one whose type is
-// its own Contribution, so that what a permit counts for a source is the field's own value, which the source's real
+// PermitField is a Field of the Derived fields of a store of K, O, D and N that permits are issued on: one whose type
+// is its own Contribution, so that what a permit counts for a source is the field's own value, which the source's real
 // contribution covers. KS is the key type of the permits' sources: the store's own K for a permit about the entry
 // itself, or another store's, such as the NodeClaims a NodePool's limits are permitted for. Make one with
 // PermitFieldAt, as a generated handle of a field marked +state:permits is, with source=KS for a source of another key
 // type. Its one Issuer is IssuerOf it.
-type PermitField[KS, K comparable, O, D any, F Contribution[F, F]] struct {
-	Field[K, O, D, F]
+type PermitField[KS, K comparable, O, D, N any, F Contribution[F, F]] struct {
+	Field[K, O, D, N, F]
 }
 
 // PermitFieldAt returns the PermitField of the field ptr picks out of a D, named name, at slot, as FieldAt does,
-// compared with F's own Equal. KS is its permits' source key type, and K and O are the store's, which the caller names.
-func PermitFieldAt[KS, K comparable, O, D any, F Contribution[F, F]](slot int, name string, ptr func(*D) *F) PermitField[KS, K, O, D, F] {
-	return PermitField[KS, K, O, D, F]{Field: FieldAt[K, O](slot, name, ptr, func(a, b F) bool { return a.Equal(b) })}
+// compared with F's own Equal. KS is its permits' source key type, and K, O and N are the store's, which the caller
+// names.
+func PermitFieldAt[KS, K comparable, O, N, D any, F Contribution[F, F]](slot int, name string, ptr func(*D) *F) PermitField[KS, K, O, D, N, F] {
+	return PermitField[KS, K, O, D, N, F]{Field: FieldAt[K, O, N](slot, name, ptr, func(a, b F) bool { return a.Equal(b) })}
 }
 
-// NoteField is a Field of the Derived fields of a store of K, O and D that only notes write: a record about an object,
-// such as a NodePool's drift back-off, that nothing real covers. KS is the key type of the notes' sources: the store's
-// own K, a note about the entry itself, or, with source=KS, another store's, such as the pods a NodeClaim is nominated
-// for, whose objects a Deriver from that store binds the notes to. Make one with NoteFieldAt, as a generated
-// handle of a field marked +state:notes is. Its one Notetaker is NotetakerOf it.
-type NoteField[KS, K comparable, O, D any, F Contribution[F, F]] struct {
-	Field[K, O, D, F]
+// NoteField is a Field of the Notes of a store of K, O, D and N, which its one Notetaker writes: a record about an
+// object that no rebuild from the objects reproduces, such as a NodePool's drift back-off. KS is the key type of the
+// notes' sources: the store's own K, a note about the entry itself, or, with source=KS, another store's, such as the
+// pods a NodeClaim is nominated for, which the Notetaker reads From. Make one with NoteFieldAt, as a generated handle
+// of a field of a Notes struct marked +state:notes is. Its one Notetaker is NotetakerOf it.
+type NoteField[KS, K comparable, O, D, N any, F Contribution[F, F]] struct {
+	Field[K, O, D, N, F]
 }
 
-// NoteFieldAt returns the NoteField of the field ptr picks out of a D, named name, at slot, as FieldAt does, compared
-// with F's own Equal. KS is its notes' source key type, and K and O are the store's, which the caller names.
-func NoteFieldAt[KS, K comparable, O, D any, F Contribution[F, F]](slot int, name string, ptr func(*D) *F) NoteField[KS, K, O, D, F] {
-	return NoteField[KS, K, O, D, F]{Field: FieldAt[K, O](slot, name, ptr, func(a, b F) bool { return a.Equal(b) })}
+// NoteFieldAt returns the NoteField of the field ptr picks out of an N, named name, at slot, as FieldAt does of a D,
+// compared with F's own Equal. Its slot is in the store's one slot space, which its Derived fields share. KS is its
+// notes' source key type, and K, O and D are the store's, which the caller names.
+func NoteFieldAt[KS, K comparable, O, D, N any, F Contribution[F, F]](slot int, name string, ptr func(*N) *F) NoteField[KS, K, O, D, N, F] {
+	return NoteField[KS, K, O, D, N, F]{Field: noteFieldAt[K, O, D](slot, name, ptr, func(a, b F) bool { return a.Equal(b) })}
 }
 
 // describe names the field, by its name, or its type and slot for a field without one.
-func (f Field[K, O, D, F]) describe() string {
+func (f Field[K, O, D, N, F]) describe() string {
 	if f.name != "" {
 		return f.name
 	}
@@ -78,42 +80,39 @@ func (f Field[K, O, D, F]) describe() string {
 }
 
 // storeWriter is an Issuer or a Notetaker that WithIssuer or WithNotetaker attaches to a store of K, O and D.
-type storeWriter[K comparable, O, D any] interface {
-	attach(s *Store[K, O, D])
+type storeWriter[K comparable, O, D, N any] interface {
+	attach(s *Store[K, O, D, N])
 }
 
-type writerOption[K comparable, O, D any] struct{ writer storeWriter[K, O, D] }
+type writerOption[K comparable, O, D, N any] struct{ writer storeWriter[K, O, D, N] }
 
-func (writerOption[K, O, D]) storeOption() {}
+func (writerOption[K, O, D, N]) storeOption() {}
 
 // WithIssuer attaches iss, an IssuerOf a PermitField, to the store as it's built, after its Derivers, so that iss
 // issues the field's permits there. The field needs a Deriver WithDeriver builds into the store, from a source
 // keyed by KS contributing an F, whose real contributions cover the permits: without one, the build panics, as it does
 // for a field another Issuer or a Notetaker writes there already, and for an Issuer attached already, to this store or
 // another.
-func WithIssuer[KS, K comparable, O, D any, F Contribution[F, F]](iss *Issuer[KS, K, O, D, F]) StoreOption {
-	return writerOption[K, O, D]{writer: iss}
+func WithIssuer[KS, K comparable, O, D, N any, F Contribution[F, F]](iss *Issuer[KS, K, O, D, N, F]) StoreOption {
+	return writerOption[K, O, D, N]{writer: iss}
 }
 
 // WithNotetaker attaches n, a NotetakerOf a NoteField, to the store as it's built, after its Derivers, so that n
-// writes the field's notes there. A note field of the store's own key is written by n alone: a Deriver of it
-// panics the build. One of another key type, source=KS, needs a Deriver from a source keyed by KS, which
-// contributes nothing and binds the notes to their sources' objects: without one, the build panics. The build panics
-// too for a field another Notetaker or an Issuer writes there already, and for a Notetaker attached already, to this
-// store or another.
-func WithNotetaker[KS, K comparable, O, D any, F Contribution[F, F]](n *Notetaker[KS, K, O, D, F]) StoreOption {
-	return writerOption[K, O, D]{writer: n}
+// writes the field's notes there, alone. The build panics for a field another Notetaker writes there already, and for
+// a Notetaker attached already, to this store or another.
+func WithNotetaker[KS, K comparable, O, D, N any, F Contribution[F, F]](n *Notetaker[KS, K, O, D, N, F]) StoreOption {
+	return writerOption[K, O, D, N]{writer: n}
 }
 
 // attachment is where a writer is attached: the field's state in the store it's attached to, set once, as the store is
 // built.
-type attachment[KS, K comparable, O, D any, F Contribution[F, F]] struct {
+type attachment[KS, K comparable, O, D, N any, F Contribution[F, F]] struct {
 	mu sync.Mutex
-	d  *builtField[KS, K, O, D, F]
+	d  *builtField[KS, K, O, D, N, F]
 }
 
 // bind records d as the writer's, and panics if the writer is attached already.
-func (a *attachment[KS, K, O, D, F]) bind(what string, f Field[K, O, D, F], d *builtField[KS, K, O, D, F]) {
+func (a *attachment[KS, K, O, D, N, F]) bind(what string, f Field[K, O, D, N, F], d *builtField[KS, K, O, D, N, F]) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.d != nil {
@@ -123,7 +122,7 @@ func (a *attachment[KS, K, O, D, F]) bind(what string, f Field[K, O, D, F], d *b
 }
 
 // field returns the field's state in the store the writer is attached to, and panics if it isn't attached.
-func (a *attachment[KS, K, O, D, F]) field(what string, f Field[K, O, D, F]) *builtField[KS, K, O, D, F] {
+func (a *attachment[KS, K, O, D, N, F]) field(what string, f Field[K, O, D, N, F]) *builtField[KS, K, O, D, N, F] {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.d == nil {
@@ -135,7 +134,7 @@ func (a *attachment[KS, K, O, D, F]) field(what string, f Field[K, O, D, F]) *bu
 
 // claimLocked marks f's slot written by a writer in c, unless one writes it already, and returns whether it did: a
 // field is written by Derivers only, by Derivers plus one Issuer, or by one Notetaker.
-func claimLocked[K comparable, O, D, F any](c *core[K, O, D], f Field[K, O, D, F]) bool {
+func claimLocked[K comparable, O, D, N, F any](c *core[K, O, D, N], f Field[K, O, D, N, F]) bool {
 	if c.written[f.slot] {
 		return false
 	}
@@ -144,16 +143,16 @@ func claimLocked[K comparable, O, D, F any](c *core[K, O, D], f Field[K, O, D, F
 }
 
 // secondWriter is the panic of a writer of f, what, in a store where another writes f.
-func secondWriter[K comparable, O, D, F any](what string, f Field[K, O, D, F]) string {
+func secondWriter[K comparable, O, D, N, F any](what string, f Field[K, O, D, N, F]) string {
 	return fmt.Sprintf("%s of %s, which another Issuer or Notetaker writes in the store: a field is written by Derivers "+
 		"only, by Derivers plus one Issuer, or by one Notetaker", what, f.describe())
 }
 
 // deriverLocked returns the first Deriver built into c that writes f's slot from a source keyed by KS, in
 // construction order.
-func deriverLocked[KS, K comparable, O, D any, F Contribution[F, F]](c *core[K, O, D], slot int) (*builtField[KS, K, O, D, F], bool) {
+func deriverLocked[KS, K comparable, O, D, N any, F Contribution[F, F]](c *core[K, O, D, N], slot int) (*builtField[KS, K, O, D, N, F], bool) {
 	for _, w := range c.writers[slot] {
-		if d, ok := w.(*builtField[KS, K, O, D, F]); ok {
+		if d, ok := w.(*builtField[KS, K, O, D, N, F]); ok {
 			return d, true
 		}
 	}
@@ -175,16 +174,16 @@ func OnExpire(fn func()) IssuerOption { return onExpire{fn: fn} }
 // by KS, each counted in place of the source's real contribution until the real one covers it (Contribution.Covers),
 // Surrender ends it, its TTL passes, the source object it's for goes, or the entries it's issued on go. Make one with
 // IssuerOf, and attach it to its store with WithIssuer; read-only code reads the field through a Reader.
-type Issuer[KS, K comparable, O, D any, F Contribution[F, F]] struct {
-	field   PermitField[KS, K, O, D, F]
+type Issuer[KS, K comparable, O, D, N any, F Contribution[F, F]] struct {
+	field   PermitField[KS, K, O, D, N, F]
 	expired func()
-	at      attachment[KS, K, O, D, F]
+	at      attachment[KS, K, O, D, N, F]
 }
 
 // IssuerOf returns the Issuer of f, for WithIssuer to attach to f's store. It panics if an opt doesn't configure an
 // Issuer.
-func IssuerOf[KS, K comparable, O, D any, F Contribution[F, F]](f PermitField[KS, K, O, D, F], opts ...IssuerOption) *Issuer[KS, K, O, D, F] {
-	iss := &Issuer[KS, K, O, D, F]{field: f}
+func IssuerOf[KS, K comparable, O, D, N any, F Contribution[F, F]](f PermitField[KS, K, O, D, N, F], opts ...IssuerOption) *Issuer[KS, K, O, D, N, F] {
+	iss := &Issuer[KS, K, O, D, N, F]{field: f}
 	for _, opt := range opts {
 		switch o := opt.(type) {
 		case onExpire:
@@ -198,11 +197,11 @@ func IssuerOf[KS, K comparable, O, D any, F Contribution[F, F]](f PermitField[KS
 
 // attach attaches the Issuer to s, as WithIssuer does: to the first Deriver built into s that writes the field from
 // a source keyed by KS, whose real contributions cover the permits.
-func (iss *Issuer[KS, K, O, D, F]) attach(s *Store[K, O, D]) {
+func (iss *Issuer[KS, K, O, D, N, F]) attach(s *Store[K, O, D, N]) {
 	c := s.s
 	f := iss.field.Field
 	c.mu.Lock()
-	d, ok := deriverLocked[KS, K, O, D, F](c, f.slot)
+	d, ok := deriverLocked[KS, K, O, D, N, F](c, f.slot)
 	if !ok {
 		c.mu.Unlock()
 		panic(fmt.Sprintf("an Issuer of %s, whose permits are of sources keyed by %s, which no Deriver from a source keyed by %s contributing a %s writes, so nothing covers them",
@@ -239,8 +238,8 @@ func (iss *Issuer[KS, K, O, D, F]) attach(s *Store[K, O, D]) {
 // with an empty Permit. An Issue for a source that has a permit already replaces it, all or none, as one move of the
 // field: a decision that narrows or redoes what it's permitted. One of what the permit counts, to the same keys, only
 // moves its expiry to ttl from now, and writes and notifies nothing. It panics if the Issuer was never attached.
-func (iss *Issuer[KS, K, O, D, F]) Issue(source KS, keys []K, value func(real F, exists bool) F, ttl time.Duration,
-	replacing []KS, admit func(key K, e Entry[O, D]) bool) (*Permit, K, bool) {
+func (iss *Issuer[KS, K, O, D, N, F]) Issue(source KS, keys []K, value func(real F, exists bool) F, ttl time.Duration,
+	replacing []KS, admit func(key K, e Entry[O, D, N]) bool) (*Permit, K, bool) {
 	return iss.at.field("an Issuer", iss.field.Field).Issue(source, keys, value, ttl, replacing, admit)
 }
 
@@ -249,66 +248,76 @@ func (iss *Issuer[KS, K, O, D, F]) Issue(source KS, keys []K, value func(real F,
 // under the lock, cheaply and without blocking: a decision for several objects at once, such as the pods a controller
 // creates together, that no other admission interleaves with. admit sees the entries with the permits issued before
 // each counted.
-func (iss *Issuer[KS, K, O, D, F]) IssueEach(sources iter.Seq[KS], keys []K, value func(real F, exists bool) F, ttl time.Duration,
-	replacing []KS, admit func(key K, e Entry[O, D]) bool) []*Permit {
+func (iss *Issuer[KS, K, O, D, N, F]) IssueEach(sources iter.Seq[KS], keys []K, value func(real F, exists bool) F, ttl time.Duration,
+	replacing []KS, admit func(key K, e Entry[O, D, N]) bool) []*Permit {
 	return iss.at.field("an Issuer", iss.field.Field).IssueEach(sources, keys, value, ttl, replacing, admit)
 }
 
-// Notetaker writes the notes on one NoteField of a store's entries: a value for a source, keyed by KS, that nothing
-// real covers, which ends at its TTL, by Discard, or with its source object or the entries it's on. Make one with
-// NotetakerOf, and attach it to its store with WithNotetaker; read-only code reads the field through a Reader.
-type Notetaker[KS, K comparable, O, D any, F Contribution[F, F]] struct {
-	field NoteField[KS, K, O, D, F]
-	at    attachment[KS, K, O, D, F]
+// Notetaker writes the notes on one NoteField of a store's entries, alone: a value for a source, keyed by KS, that
+// nothing real covers, the notes of several sources on one entry combining as the field's Contribution, which ends at
+// its TTL, by Discard, or with its source object or the entries it's on. Make one with NotetakerOf, and attach it to
+// its store with WithNotetaker; read-only code reads the field through a Reader.
+type Notetaker[KS, K comparable, O, D, N any, F Contribution[F, F]] struct {
+	field NoteField[KS, K, O, D, N, F]
+	// src is the store the notes' sources are in, From's, or nil for the notes' own store.
+	src noteSource[KS]
+	at  attachment[KS, K, O, D, N, F]
 }
 
-// NotetakerOf returns the Notetaker of f, for WithNotetaker to attach to f's store.
-func NotetakerOf[KS, K comparable, O, D any, F Contribution[F, F]](f NoteField[KS, K, O, D, F]) *Notetaker[KS, K, O, D, F] {
-	return &Notetaker[KS, K, O, D, F]{field: f}
+// NotetakerOption configures a Notetaker of notes whose sources are keyed by KS: From.
+type NotetakerOption[KS comparable] interface{ source() noteSource[KS] }
+
+type fromOption[KS comparable] struct{ src noteSource[KS] }
+
+func (o fromOption[KS]) source() noteSource[KS] { return o.src }
+
+// From is the option of a Notetaker whose notes' sources are source's entries, another store's, keyed by KS, such as
+// the pods a NodeClaim is nominated for: each note is bound to the UID of its source's object as Jot sees it, so it
+// ends once that object goes or another replaces it under its key.
+func From[KS comparable, O, D, N any](source Reader[KS, O, D, N]) NotetakerOption[KS] {
+	return fromOption[KS]{src: SubsetOf(source, identityOf[KS, O, D, N])}
 }
 
-// attach attaches the Notetaker to s, as WithNotetaker does: for a field of s's own key type, which no Deriver
-// writes, to a self-Deriver that binds each note to the object its source holds; for one of another key type, to
-// the first Deriver built into s from a source keyed by KS that writes the field, which binds its notes.
-func (n *Notetaker[KS, K, O, D, F]) attach(s *Store[K, O, D]) {
+// NotetakerOf returns the Notetaker of f, for WithNotetaker to attach to f's store. A note field of the store's own
+// key type takes no option: each note's source is the entry it's on. One of another key type, source=KS, takes
+// From(reader) of the store its sources are in. It panics otherwise.
+func NotetakerOf[KS, K comparable, O, D, N any, F Contribution[F, F]](f NoteField[KS, K, O, D, N, F], opts ...NotetakerOption[KS]) *Notetaker[KS, K, O, D, N, F] {
+	n := &Notetaker[KS, K, O, D, N, F]{field: f}
+	for _, opt := range opts {
+		if n.src != nil {
+			panic(fmt.Sprintf("a Notetaker of %s From two stores: its notes' sources are in one", f.describe()))
+		}
+		n.src = opt.source()
+	}
+	switch own := reflect.TypeFor[KS]() == reflect.TypeFor[K](); {
+	case own && n.src != nil:
+		panic(fmt.Sprintf("a Notetaker of %s From another store, whose notes are of sources keyed by the store's own key "+
+			"type %s: a note of the store's own key is about the entry it's on, so it takes no From", f.describe(), reflect.TypeFor[K]()))
+	case !own && n.src == nil:
+		panic(fmt.Sprintf("a Notetaker of %s, whose notes are of sources keyed by %s, without From: name the store its "+
+			"sources are in, From(reader)", f.describe(), reflect.TypeFor[KS]()))
+	}
+	return n
+}
+
+// attach attaches the Notetaker to s, as WithNotetaker does: it follows the notes' sources, From's store or s itself,
+// so that each note ends with its source object.
+func (n *Notetaker[KS, K, O, D, N, F]) attach(s *Store[K, O, D, N]) {
 	c := s.s
 	f := n.field.Field
 	c.mu.Lock()
-	if c.written[f.slot] {
+	if !claimLocked(c, f) {
 		c.mu.Unlock()
 		panic(secondWriter("a Notetaker", f))
 	}
-	if reflect.TypeFor[KS]() == reflect.TypeFor[K]() {
-		if len(c.writers[f.slot]) != 0 {
-			c.mu.Unlock()
-			panic(fmt.Sprintf("a Notetaker of %s, which a Deriver writes: a note field of the store's own key is written by its Notetaker alone",
-				f.describe()))
-		}
-		claimLocked(c, f)
-		c.mu.Unlock()
-		self := SelfDeriverOf(identityOf[K, O, D], func(K, identity) K {
-			var none K
-			return none
-		}, func(K, identity) F {
-			var zero F
-			return zero
-		}, f)
-		d := any(self.build(s)).(*builtField[KS, K, O, D, F])
-		c.mu.Lock()
-		d.field.notes = true
-		c.mu.Unlock()
-		n.at.bind("a Notetaker", f, d)
-		return
-	}
-	d, ok := deriverLocked[KS, K, O, D, F](c, f.slot)
-	if !ok {
-		c.mu.Unlock()
-		panic(fmt.Sprintf("a Notetaker of %s, whose notes are of sources keyed by %s, which no Deriver from a source keyed by %s contributing a %s writes, so no source binds them",
-			f.describe(), reflect.TypeFor[KS](), reflect.TypeFor[KS](), reflect.TypeFor[F]()))
-	}
-	claimLocked(c, f)
-	d.field.notes = true
 	c.mu.Unlock()
+	src := n.src
+	if src == nil {
+		// KS is K, as NotetakerOf checked.
+		src = any(SubsetOf(s.Reader, identityOf[K, O, D, N])).(noteSource[KS])
+	}
+	d := &builtField[KS, K, O, D, N, F]{}
+	notesOf(d, src, s, f)
 	n.at.bind("a Notetaker", f, d)
 }
 
@@ -323,7 +332,7 @@ func (n *Notetaker[KS, K, O, D, F]) attach(s *Store[K, O, D]) {
 // already replaces it, and one of the note's value, to the same keys, only moves its expiry to ttl from now, writing
 // and notifying nothing. A Jot of no keys writes nothing, and ends source's note. It panics if the Notetaker was never
 // attached.
-func (n *Notetaker[KS, K, O, D, F]) Jot(source KS, keys []K, value F, ttl time.Duration, admit func(key K, e Entry[O, D]) bool) (K, bool) {
+func (n *Notetaker[KS, K, O, D, N, F]) Jot(source KS, keys []K, value F, ttl time.Duration, admit func(key K, e Entry[O, D, N]) bool) (K, bool) {
 	return n.at.field("a Notetaker", n.field.Field).Jot(source, keys, value, ttl, admit)
 }
 
@@ -333,13 +342,13 @@ func (n *Notetaker[KS, K, O, D, F]) Jot(source KS, keys []K, value F, ttl time.D
 // caller rereads the field and decides, whether to recompute its value and JotAt again, or to drop the write, as a
 // write whose effect the other one already made would. Without a conflict, it's Jot: one refusal returns the key that
 // refused, and nil.
-func (n *Notetaker[KS, K, O, D, F]) JotAt(version uint64, source KS, keys []K, value F, ttl time.Duration,
-	admit func(key K, e Entry[O, D]) bool) (K, bool, error) {
+func (n *Notetaker[KS, K, O, D, N, F]) JotAt(version uint64, source KS, keys []K, value F, ttl time.Duration,
+	admit func(key K, e Entry[O, D, N]) bool) (K, bool, error) {
 	return n.at.field("a Notetaker", n.field.Field).JotAt(version, source, keys, value, ttl, admit)
 }
 
 // Discard ends source's note, for a writer that ends a value without waiting for its TTL: one whose notes replace each
 // other, such as a NodePool's drift back-off, which a success resets. Discard of a source without a note does nothing.
-func (n *Notetaker[KS, K, O, D, F]) Discard(source KS) {
+func (n *Notetaker[KS, K, O, D, N, F]) Discard(source KS) {
 	n.at.field("a Notetaker", n.field.Field).Discard(source)
 }

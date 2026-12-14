@@ -29,7 +29,7 @@ import (
 
 // Reconciler reads a store.
 type Reconciler struct {
-	Pods  state.Reader[string, int, struct{}]
+	Pods  state.Reader[string, int, struct{}, struct{}]
 	child *Reconciler
 }
 

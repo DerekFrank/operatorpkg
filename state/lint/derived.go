@@ -22,10 +22,11 @@ import (
 	"go/types"
 )
 
-// checkDerivedWrites reports, outside the state package, tests included, an assignment to an entry's Derived or a part
-// of it, or a delete or clear of one: e.Derived, e.Derived.X, through a pointer to the entry, through a local defined
-// as &e.Derived or &e.Derived.X, or through a map or slice of a local copy of either, which shares the entry's. Only
-// the Derivers the state package runs write Derived.
+// checkDerivedWrites reports, outside the state package, tests included, an assignment to an entry's Derived or Notes
+// or a part of either, or a delete or clear of one: e.Derived, e.Derived.X, through a pointer to the entry, through a
+// local defined as &e.Derived or &e.Derived.X, or through a map or slice of a local copy of either, which shares the
+// entry's, and the same of e.Notes. Only the Derivers the state package runs write Derived, and only its Notetakers
+// Notes.
 func checkDerivedWrites(c *checker) {
 	if inState(c.pass.Pkg.Path()) {
 		return
@@ -44,18 +45,28 @@ func checkDerivedWrites(c *checker) {
 			// delete and clear write the map or slice they're given, which a copy shares.
 			if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok && len(n.Args) > 0 {
 				if b, ok := c.pass.TypesInfo.Uses[id].(*types.Builtin); ok && (b.Name() == "delete" || b.Name() == "clear") {
-					if _, _, ok := h.entryPartRef(n.Args[0], "Derived", 0, true); ok {
-						c.reportf(n.Pos(), "%s writes an entry's Derived: only Derivers write Derived", types.ExprString(n))
+					for _, part := range entryParts {
+						if _, _, ok := h.entryPartRef(n.Args[0], part.name, 0, true); ok {
+							c.reportf(n.Pos(), "%s writes an entry's %s: %s", types.ExprString(n), part.name, part.writers)
+						}
 					}
 				}
 			}
 		}
 		for _, l := range lhs {
-			if _, _, ok := h.entryPartWrite(l, "Derived", 0); ok {
-				c.reportf(l.Pos(), "%s writes an entry's Derived: only Derivers write Derived", types.ExprString(l))
+			for _, part := range entryParts {
+				if _, _, ok := h.entryPartWrite(l, part.name, 0); ok {
+					c.reportf(l.Pos(), "%s writes an entry's %s: %s", types.ExprString(l), part.name, part.writers)
+				}
 			}
 		}
 	})
+}
+
+// entryParts are the parts of an entry only the state package writes, and who writes each.
+var entryParts = []struct{ name, writers string }{
+	{name: "Derived", writers: "only Derivers write Derived"},
+	{name: "Notes", writers: "only Notetakers write Notes"},
 }
 
 // entryPartWrite returns the field of an entry's part named part, such as its Derived, an assignment to e writes, as

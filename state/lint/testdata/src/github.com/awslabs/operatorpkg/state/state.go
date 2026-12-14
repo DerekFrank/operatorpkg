@@ -45,23 +45,24 @@ func (*Gate) RegisterHydrators(context.Context, manager.Manager, ...controller.C
 	return nil
 }
 
-type Entry[O, D any] struct {
+type Entry[O, D, N any] struct {
 	Object  O
 	Derived D
+	Notes   N
 }
 
-type Reader[K comparable, O, D any] struct{}
+type Reader[K comparable, O, D, N any] struct{}
 
-func (Reader[K, O, D]) Source(any, ...func(K) []K) any { return nil }
+func (Reader[K, O, D, N]) Source(any, ...func(K) []K) any { return nil }
 
 // WakeSource folds its sources into one, calling count on each change.
 func WakeSource(count func(), sources ...any) any { return nil }
-func (Reader[K, O, D]) Synced() bool              { return true }
-func (Reader[K, O, D]) Get(K, ...ReadOption) (Entry[O, D], bool) {
-	return Entry[O, D]{}, false
+func (Reader[K, O, D, N]) Synced() bool           { return true }
+func (Reader[K, O, D, N]) Get(K, ...ReadOption) (Entry[O, D, N], bool) {
+	return Entry[O, D, N]{}, false
 }
-func (Reader[K, O, D]) List(...ReadOption) iter.Seq2[K, Entry[O, D]] {
-	return func(func(K, Entry[O, D]) bool) {}
+func (Reader[K, O, D, N]) List(...ReadOption) iter.Seq2[K, Entry[O, D, N]] {
+	return func(func(K, Entry[O, D, N]) bool) {}
 }
 
 // ReadOption is an option of a read.
@@ -70,20 +71,20 @@ type ReadOption struct{}
 func WithoutPermits() ReadOption { return ReadOption{} }
 
 // Index is a package-level description of an index, which a store's reads take.
-type Index[K comparable, O, D any, V comparable] struct{}
+type Index[K comparable, O, D, N any, V comparable] struct{}
 
-func (*Index[K, O, D, V]) List(Reader[K, O, D], V, ...ReadOption) iter.Seq2[K, Entry[O, D]] {
-	return func(func(K, Entry[O, D]) bool) {}
+func (*Index[K, O, D, N, V]) List(Reader[K, O, D, N], V, ...ReadOption) iter.Seq2[K, Entry[O, D, N]] {
+	return func(func(K, Entry[O, D, N]) bool) {}
 }
 
-func IndexOn[K comparable, O, D any, V comparable](func(K, Entry[O, D]) []V) *Index[K, O, D, V] {
-	return &Index[K, O, D, V]{}
+func IndexOn[K comparable, O, D, N any, V comparable](func(K, Entry[O, D, N]) []V) *Index[K, O, D, N, V] {
+	return &Index[K, O, D, N, V]{}
 }
 
-type Store[K comparable, O, D any] struct{ Reader[K, O, D] }
+type Store[K comparable, O, D, N any] struct{ Reader[K, O, D, N] }
 
-func (s *Store[K, O, D]) Start(context.Context) error { return nil }
-func (s *Store[K, O, D]) Close()                      {}
+func (s *Store[K, O, D, N]) Start(context.Context) error { return nil }
+func (s *Store[K, O, D, N]) Close()                      {}
 
 // StoreOption is an option NewStore and NewObjectStore build a store with.
 type StoreOption interface{ storeOption() }
@@ -92,15 +93,19 @@ type option struct{}
 
 func (option) storeOption() {}
 
-func NewObjectStore[K comparable, O, D any](any, *Gate, ...StoreOption) *Store[K, O, D] {
-	return &Store[K, O, D]{}
+func NewObjectStore[K comparable, O, D, N any](any, *Gate, ...StoreOption) *Store[K, O, D, N] {
+	return &Store[K, O, D, N]{}
 }
 
-func NewStore[K comparable, O, D any](...StoreOption) *Store[K, O, D] { return &Store[K, O, D]{} }
+func NewStore[K comparable, O, D, N any](...StoreOption) *Store[K, O, D, N] {
+	return &Store[K, O, D, N]{}
+}
 
-func WithIndex[K comparable, O, D any, V comparable](*Index[K, O, D, V]) StoreOption { return option{} }
+func WithIndex[K comparable, O, D, N any, V comparable](*Index[K, O, D, N, V]) StoreOption {
+	return option{}
+}
 
-func WithDeriver[K1, K2 comparable, O2, D2 any](*Deriver[K1, K2, O2, D2]) StoreOption {
+func WithDeriver[K1, K2 comparable, O2, D2, N2 any](*Deriver[K1, K2, O2, D2, N2]) StoreOption {
 	return option{}
 }
 
@@ -126,105 +131,119 @@ func (x Sum) Equal(o Sum) bool                   { return x == o }
 func (x Sum) Covers(Sum) bool                    { return x != 0 }
 
 // Subset is the part of each entry of a store a reader depends on.
-type Subset[K comparable, O, D, T any] struct{}
+type Subset[K comparable, O, D, N, T any] struct{}
 
 // Equaler is a Subset's value, which compares by its Equal.
 type Equaler[T any] interface{ Equal(T) bool }
 
-func SubsetOf[K comparable, O, D any, T Equaler[T]](Reader[K, O, D], func(K, Entry[O, D]) T) *Subset[K, O, D, T] {
-	return &Subset[K, O, D, T]{}
+func SubsetOf[K comparable, O, D, N any, T Equaler[T]](Reader[K, O, D, N], func(K, Entry[O, D, N]) T) *Subset[K, O, D, N, T] {
+	return &Subset[K, O, D, N, T]{}
 }
 
 // sourceOf is a Subset, or a Reader, whose subset is the whole entry.
-type sourceOf[K comparable, O, D, T any] interface {
-	sourceSubset() *Subset[K, O, D, T]
+type sourceOf[K comparable, O, D, N, T any] interface {
+	sourceSubset() *Subset[K, O, D, N, T]
 }
 
-func (r Reader[K, O, D]) sourceSubset() *Subset[K, O, D, Entry[O, D]] {
-	return &Subset[K, O, D, Entry[O, D]]{}
+func (r Reader[K, O, D, N]) sourceSubset() *Subset[K, O, D, N, Entry[O, D, N]] {
+	return &Subset[K, O, D, N, Entry[O, D, N]]{}
 }
 
-func (t *Subset[K, O, D, T]) sourceSubset() *Subset[K, O, D, T] { return t }
+func (t *Subset[K, O, D, N, T]) sourceSubset() *Subset[K, O, D, N, T] { return t }
 
 // Deriver keeps a field of the entries of the store WithDeriver builds it into up to date.
-type Deriver[K1, K2 comparable, O2, D2 any] struct{}
+type Deriver[K1, K2 comparable, O2, D2, N2 any] struct{}
 
-// Field is a handle on one field of a Derived type.
-type Field[D, F any] struct{}
+// Field is a handle on one field of a Derived type D, or of a Notes type N.
+type Field[D, N, F any] struct{}
 
 // DerivedField is a field only Derivers write.
-type DerivedField[D, F any] struct{ Field[D, F] }
+type DerivedField[D, N, F any] struct{ Field[D, N, F] }
 
 // FieldHandle is a DerivedField, a PermitField or a NoteField.
-type FieldHandle[D, F any] interface {
-	field() Field[D, F]
+type FieldHandle[D, N, F any] interface {
+	field() Field[D, N, F]
 }
 
-func (f Field[D, F]) field() Field[D, F] { return f }
+func (f Field[D, N, F]) field() Field[D, N, F] { return f }
 
 // DeriverOf(source, key, contribution, field).
-func DeriverOf[K2 comparable, O2 any, K1 comparable, O1, D1, T, D2, F any](source sourceOf[K1, O1, D1, T], key, contribution any, field FieldHandle[D2, F]) *Deriver[K1, K2, O2, D2] {
-	return &Deriver[K1, K2, O2, D2]{}
+func DeriverOf[K2 comparable, O2 any, K1 comparable, O1, D1, N1, T, D2, N2, F any](source sourceOf[K1, O1, D1, N1, T], key, contribution any, field FieldHandle[D2, N2, F]) *Deriver[K1, K2, O2, D2, N2] {
+	return &Deriver[K1, K2, O2, D2, N2]{}
 }
 
 // SelfDeriverOf(subset, key, contribution, field).
-func SelfDeriverOf[K comparable, O, D, T, F any](subset func(K, Entry[O, D]) T, key, contribution any, field FieldHandle[D, F]) *Deriver[K, K, O, D] {
-	return &Deriver[K, K, O, D]{}
+func SelfDeriverOf[K comparable, O, D, N, T, F any](subset func(K, Entry[O, D, N]) T, key, contribution any, field FieldHandle[D, N, F]) *Deriver[K, K, O, D, N] {
+	return &Deriver[K, K, O, D, N]{}
 }
 
 // PermitField is a field of a store's Derived permits are issued on.
-type PermitField[KS, K comparable, O, D, F any] struct {
-	Field[D, F]
+type PermitField[KS, K comparable, O, D, N, F any] struct {
+	Field[D, N, F]
 }
 
-// NoteField is a field of a store's Derived notes are written on.
-type NoteField[KS, K comparable, O, D, F any] struct {
-	Field[D, F]
+// NoteField is a field of a store's Notes, which its Notetaker writes.
+type NoteField[KS, K comparable, O, D, N, F any] struct {
+	Field[D, N, F]
 }
 
-func IssuerOf[KS, K comparable, O, D, F any](PermitField[KS, K, O, D, F], ...IssuerOption) *Issuer[KS, K, O, D, F] {
-	return &Issuer[KS, K, O, D, F]{}
+func IssuerOf[KS, K comparable, O, D, N, F any](PermitField[KS, K, O, D, N, F], ...IssuerOption) *Issuer[KS, K, O, D, N, F] {
+	return &Issuer[KS, K, O, D, N, F]{}
 }
 
-func NotetakerOf[KS, K comparable, O, D, F any](NoteField[KS, K, O, D, F]) *Notetaker[KS, K, O, D, F] {
-	return &Notetaker[KS, K, O, D, F]{}
+func NotetakerOf[KS, K comparable, O, D, N, F any](NoteField[KS, K, O, D, N, F], ...NotetakerOption[KS]) *Notetaker[KS, K, O, D, N, F] {
+	return &Notetaker[KS, K, O, D, N, F]{}
 }
 
-func WithIssuer[KS, K comparable, O, D, F any](*Issuer[KS, K, O, D, F]) StoreOption { return option{} }
-
-func WithNotetaker[KS, K comparable, O, D, F any](*Notetaker[KS, K, O, D, F]) StoreOption {
+func WithIssuer[KS, K comparable, O, D, N, F any](*Issuer[KS, K, O, D, N, F]) StoreOption {
 	return option{}
+}
+
+func WithNotetaker[KS, K comparable, O, D, N, F any](*Notetaker[KS, K, O, D, N, F]) StoreOption {
+	return option{}
+}
+
+// NotetakerOption is an option of a Notetaker: From.
+type NotetakerOption[KS comparable] interface{ notetakerOption() }
+
+type fromOption[KS comparable] struct{}
+
+func (fromOption[KS]) notetakerOption() {}
+
+// From names the store a Notetaker's notes' sources are in.
+func From[KS comparable, O, D, N any](Reader[KS, O, D, N]) NotetakerOption[KS] {
+	return fromOption[KS]{}
 }
 
 // IssuerOption is an option of an Issuer.
 type IssuerOption interface{ issuerOption() }
 
 // Issuer issues the permits on one PermitField of a store's entries.
-type Issuer[KS, K comparable, O, D, F any] struct{}
+type Issuer[KS, K comparable, O, D, N, F any] struct{}
 
-func (*Issuer[KS, K, O, D, F]) Issue(source KS, keys []K, value func(F, bool) F, ttl time.Duration, replacing []KS, admit func(K, Entry[O, D]) bool) (*Permit, K, bool) {
+func (*Issuer[KS, K, O, D, N, F]) Issue(source KS, keys []K, value func(F, bool) F, ttl time.Duration, replacing []KS, admit func(K, Entry[O, D, N]) bool) (*Permit, K, bool) {
 	var none K
 	return nil, none, false
 }
 
-func (*Issuer[KS, K, O, D, F]) IssueEach(sources iter.Seq[KS], keys []K, value func(F, bool) F, ttl time.Duration, replacing []KS, admit func(K, Entry[O, D]) bool) []*Permit {
+func (*Issuer[KS, K, O, D, N, F]) IssueEach(sources iter.Seq[KS], keys []K, value func(F, bool) F, ttl time.Duration, replacing []KS, admit func(K, Entry[O, D, N]) bool) []*Permit {
 	return nil
 }
 
 // Notetaker writes the notes on one NoteField of a store's entries.
-type Notetaker[KS, K comparable, O, D, F any] struct{}
+type Notetaker[KS, K comparable, O, D, N, F any] struct{}
 
-func (*Notetaker[KS, K, O, D, F]) Jot(source KS, keys []K, value F, ttl time.Duration, admit func(K, Entry[O, D]) bool) (K, bool) {
+func (*Notetaker[KS, K, O, D, N, F]) Jot(source KS, keys []K, value F, ttl time.Duration, admit func(K, Entry[O, D, N]) bool) (K, bool) {
 	var none K
 	return none, false
 }
 
-func (*Notetaker[KS, K, O, D, F]) JotAt(version uint64, source KS, keys []K, value F, ttl time.Duration, admit func(K, Entry[O, D]) bool) (K, bool, error) {
+func (*Notetaker[KS, K, O, D, N, F]) JotAt(version uint64, source KS, keys []K, value F, ttl time.Duration, admit func(K, Entry[O, D, N]) bool) (K, bool, error) {
 	var none K
 	return none, false, nil
 }
 
-func (*Notetaker[KS, K, O, D, F]) Discard(KS) {}
+func (*Notetaker[KS, K, O, D, N, F]) Discard(KS) {}
 
 // Permit is what Issue issues.
 type Permit struct{}
@@ -232,7 +251,7 @@ type Permit struct{}
 func (*Permit) Surrender() {}
 
 // commit is the state package's own: it writes Derived, and issues for a caller, which only outside it are reported.
-func commit[O, D any](e *Entry[O, D], d D, iss *Issuer[string, string, O, D, int]) {
+func commit[O, D, N any](e *Entry[O, D, N], d D, iss *Issuer[string, string, O, D, N, int]) {
 	e.Derived = d
 	iss.Issue("a", nil, nil, 0, nil, nil)
 }

@@ -23,7 +23,7 @@ import (
 // Objects returns the object of each entry seq yields, in its order. seq is a Reader's List, an Index's or a Where of
 // one, and the objects are the store's own, which a caller never changes. Such as the pods bound to a Node:
 // Objects(PodsByNode.List(pods, name)).
-func Objects[K comparable, O, D any](seq iter.Seq2[K, Entry[O, D]]) []O {
+func Objects[K comparable, O, D, N any](seq iter.Seq2[K, Entry[O, D, N]]) []O {
 	var objects []O
 	for _, e := range seq {
 		objects = append(objects, e.Object)
@@ -34,8 +34,8 @@ func Objects[K comparable, O, D any](seq iter.Seq2[K, Entry[O, D]]) []O {
 // Where yields each key and entry seq yields that keep keeps, in its order, as it ranges seq. seq is a Reader's List or
 // an Index's, and the entries' objects are as it returns them. Such as the running pods bound to a Node:
 // Objects(Where(PodsByNode.List(pods, name), running)).
-func Where[K comparable, O, D any](seq iter.Seq2[K, Entry[O, D]], keep func(Entry[O, D]) bool) iter.Seq2[K, Entry[O, D]] {
-	return func(yield func(K, Entry[O, D]) bool) {
+func Where[K comparable, O, D, N any](seq iter.Seq2[K, Entry[O, D, N]], keep func(Entry[O, D, N]) bool) iter.Seq2[K, Entry[O, D, N]] {
+	return func(yield func(K, Entry[O, D, N]) bool) {
 		for k, e := range seq {
 			if keep(e) && !yield(k, e) {
 				return

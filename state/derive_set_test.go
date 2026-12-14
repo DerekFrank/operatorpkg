@@ -64,7 +64,7 @@ func recountPools(sources map[string][]string, cpus map[string]int64, keys []str
 var _ = ginkgo.Describe("Deriver keyed by a set", func() {
 	ginkgo.It("should dispatch a key in both sets, one only in the old and one only in the new, committed once", func() {
 		nodeClaims := newNodeClaims()
-		s := NewStore[string, string, dispatchFields](WithDeriver(DeriverOf[string, string](nodeClaims.Reader, poolsOf, func(_ types.NamespacedName, e nodeClaimEntry) counted {
+		s := NewStore[string, string, dispatchFields, struct{}](WithDeriver(DeriverOf[string, string](nodeClaims.Reader, poolsOf, func(_ types.NamespacedName, e nodeClaimEntry) counted {
 			return counted{Name: e.Object.Name, CPU: e.Object.Status.Capacity.Cpu().Value()}
 		}, dispatchesField)))
 		put(nodeClaims, pooledNodeClaim("a", "x,y,x", 1, "2"))
@@ -73,7 +73,7 @@ var _ = ginkgo.Describe("Deriver keyed by a set", func() {
 
 		// Every change of the commit is in the store before the first notification of it.
 		var seen []map[string]dispatches
-		stop := s.subscribe(func(entryChange[string, string, dispatchFields]) {
+		stop := s.subscribe(func(entryChange[string, string, dispatchFields, struct{}]) {
 			seen = append(seen, map[string]dispatches{"x": fields(s, "x").dispatches, "y": fields(s, "y").dispatches, "z": fields(s, "z").dispatches})
 		})
 		put(nodeClaims, pooledNodeClaim("a", "y,z", 2, "4"))

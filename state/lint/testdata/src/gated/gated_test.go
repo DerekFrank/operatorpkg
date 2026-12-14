@@ -29,7 +29,7 @@ func registerInTest(ctx context.Context, m manager.Manager, r *Reconciler) {
 }
 
 // addInTest adds a store to the manager as a test does, as it likes.
-func addInTest(m manager.Manager, s *state.Store[string, int, struct{}]) {
+func addInTest(m manager.Manager, s *state.Store[string, int, struct{}, struct{}]) {
 	_ = m.Add(s)
 }
 

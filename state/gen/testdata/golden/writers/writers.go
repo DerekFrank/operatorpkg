@@ -1,6 +1,6 @@
 // Package writers covers +state:permits and +state:notes: a Derived struct whose permit field gets a
-// state.PermitField and whose note field a state.NoteField, each of the store's key or of the source key type the
-// marker names, and whose others a state.DerivedField.
+// state.PermitField and whose others a state.DerivedField, and a Notes struct whose note fields get a state.NoteField,
+// each of the store's key or of the source key type the marker names.
 package writers
 
 import (
@@ -28,19 +28,25 @@ type Usage struct {
 	CPU  int64
 }
 
-// NodeClaimDerived mixes a note field of a hand-written contribution and a permit field of a generated one with
-// fields only Derivers write.
+// NodeClaimDerived mixes a permit field of a generated contribution with fields only Derivers write, and its notes,
+// NodeClaimNotes, a note field of a hand-written one.
 //
-// +state:derived:store=NodeClaim,key=string,object=*corev1.Node
+// +state:derived:store=NodeClaim,key=string,object=*corev1.Node,notes=NodeClaimNotes
 type NodeClaimDerived struct {
-	Cost float64
+	Cost     float64
+	Deleting bool
+	Usage    Usage // +state:permits
+	Phase    corev1.NodePhase
+}
+
+// NodeClaimNotes are NodeClaimDerived's notes, at the slots after its fields'.
+type NodeClaimNotes struct {
 	// Nominations are notes of pods a scheduling pass nominated, keyed by their namespaced names.
 	//
 	// +state:notes,source=types.NamespacedName
 	Nominations Nominations
-	Deleting    bool
-	Usage       Usage // +state:permits
-	Phase       corev1.NodePhase
+	// Drift is a note about the NodeClaim itself.
+	Drift Nominations // +state:notes
 }
 
 // nominationInputs reads a note field's version.

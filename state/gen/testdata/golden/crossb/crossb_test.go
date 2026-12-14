@@ -24,7 +24,7 @@ func TestCrossPackage(t *testing.T) {
 		t.Error("quotas of different tiers are equal")
 	}
 	notes := state.NotetakerOf(Fields.Usage)
-	state.NewObjectStore[string, *corev1.Node, NodeDerived](nil, state.NewGate(), state.WithNotetaker(notes))
+	state.NewObjectStore[string, *corev1.Node, NodeDerived, NodeNotes](nil, state.NewGate(), state.WithNotetaker(notes))
 	if node != nil {
 		t.Fatal("a node")
 	}

@@ -36,8 +36,12 @@ type marked struct {
 	// contribution is the type's +state:contribution, and contrib what it resolves to.
 	contribution *marker
 	contrib      *contribution
-	// writers are the fields of a +state:derived struct marked +state:permits or +state:notes, and their markers.
+	// writers are the fields of a +state:derived struct marked +state:permits, or of a Notes struct marked
+	// +state:notes, and their markers.
 	writers map[*types.Var]fieldMarker
+	// notes is whether the type is a Notes struct: one with a field marked +state:notes, which a +state:derived names
+	// with notes=.
+	notes bool
 }
 
 // hasEqual reports whether the generated file declares the type's Equal.
@@ -124,7 +128,7 @@ func (g *pkgGen) markType(ts *ast.TypeSpec, doc *ast.CommentGroup, seen map[*ast
 			}
 			seen[c], found = true, true
 			if fm, _, ok := fieldMarkerOf(text); ok {
-				g.errorf(c.Pos(), "%s marks a field of a +state:derived struct, not a type", fm)
+				g.errorf(c.Pos(), "%s marks a field, not a type", fm)
 				continue
 			}
 			g.parseMarker(m, c.Pos(), strings.TrimPrefix(text, markerPrefix))
@@ -188,7 +192,14 @@ func (g *pkgGen) markType(ts *ast.TypeSpec, doc *ast.CommentGroup, seen map[*ast
 	m.st = st
 	m.writers = map[*types.Var]fieldMarker{}
 	for _, h := range writers {
-		if m.derived == nil {
+		switch {
+		case h.marker == notesMarker && m.derived != nil:
+			g.errorf(h.pos, "%s marks a field of a kind's Notes struct, and %s is its +state:derived struct, whose fields "+
+				"a rebuild from the objects reproduces: move %s.%s to the struct its notes= names", h.marker, obj.Name(), obj.Name(), h.name)
+			continue
+		case h.marker == notesMarker:
+			m.notes = true
+		case m.derived == nil:
 			g.errorf(h.pos, "%s marks a field of a +state:derived struct, and %s has no +state:derived", h.marker, obj.Name())
 			continue
 		}
@@ -259,7 +270,7 @@ func (g *pkgGen) parseMarker(m *marked, pos token.Pos, text string) {
 			g.errorf(pos, "+state:derived takes its options after a colon: +state:derived:key=K,object=O")
 			return
 		}
-		opts, ok := g.parseOpts(pos, "derived", args, []string{"store", "key", "object"})
+		opts, ok := g.parseOpts(pos, "derived", args, []string{"store", "key", "object", "notes"})
 		if !ok {
 			return
 		}
@@ -269,9 +280,11 @@ func (g *pkgGen) parseMarker(m *marked, pos token.Pos, text string) {
 				return
 			}
 		}
-		if s, ok := opts["store"]; ok && !token.IsIdentifier(s) {
-			g.errorf(pos, "+state:derived store=%q is not an identifier", s)
-			return
+		for _, opt := range []string{"store", "notes"} {
+			if s, ok := opts[opt]; ok && !token.IsIdentifier(s) {
+				g.errorf(pos, "+state:derived %s=%q is not an identifier", opt, s)
+				return
+			}
 		}
 		set(&m.derived, &marker{pos: pos, opts: opts})
 	case "contribution":

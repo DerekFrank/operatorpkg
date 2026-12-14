@@ -38,12 +38,12 @@ type testPod struct {
 }
 
 type (
-	testPodEntry = Entry[testPod, struct{}]
-	testPods     = Store[types.NamespacedName, testPod, struct{}]
+	testPodEntry = Entry[testPod, struct{}, struct{}]
+	testPods     = Store[types.NamespacedName, testPod, struct{}, struct{}]
 )
 
 // podIndex indexes pods by the PVCs they mount.
-type podIndex = Index[types.NamespacedName, testPod, struct{}, types.NamespacedName]
+type podIndex = Index[types.NamespacedName, testPod, struct{}, struct{}, types.NamespacedName]
 
 func mountsPVC(k types.NamespacedName, e testPodEntry) []types.NamespacedName {
 	values := make([]types.NamespacedName, 0, len(e.Object.PVCs))
@@ -59,11 +59,11 @@ func pvc(name string) types.NamespacedName { return types.NamespacedName{Namespa
 
 func newTestPods() (*testPods, *podIndex) {
 	mounts := IndexOn(mountsPVC)
-	return NewStore[types.NamespacedName, testPod, struct{}](WithIndex(mounts)), mounts
+	return NewStore[types.NamespacedName, testPod, struct{}, struct{}](WithIndex(mounts)), mounts
 }
 
 // keysOf returns the keys of the entries idx lists under v in store.
-func keysOf[K comparable, O, D any, V comparable](store Reader[K, O, D], idx *Index[K, O, D, V], v V) []K {
+func keysOf[K comparable, O, D, N any, V comparable](store Reader[K, O, D, N], idx *Index[K, O, D, N, V], v V) []K {
 	var keys []K
 	for k := range idx.List(store, v) {
 		keys = append(keys, k)
@@ -75,7 +75,7 @@ var _ = ginkgo.Describe("Index", func() {
 	ginkgo.It("should list what a recount holds as a value's keys grow past a slice's and shrink back, leaving each earlier read as it was", func() {
 		r := rand.New(rand.NewPCG(5, 5)) //nolint:gosec // a seeded source makes failures reproducible
 		byPVC := IndexOn(mountsPVC)
-		pods := NewStore[types.NamespacedName, testPod, struct{}](WithIndex(byPVC))
+		pods := NewStore[types.NamespacedName, testPod, struct{}, struct{}](WithIndex(byPVC))
 		want := sets.New[string]()
 		type read struct {
 			keys keySet[types.NamespacedName]
@@ -199,7 +199,7 @@ var _ = ginkgo.Describe("Index", func() {
 		pool := IndexOn(func(_ types.NamespacedName, e nodeClaimEntry) []string {
 			return []string{e.Object.Labels[poolLabel]}
 		})
-		nodeClaims := objectStore[types.NamespacedName, *corev1.Node, struct{}](WithIndex(pool))
+		nodeClaims := objectStore[types.NamespacedName, *corev1.Node, struct{}, struct{}](WithIndex(pool))
 		put(nodeClaims, nodeClaim("a", "x", 1, "1"))
 		Expect(keysOf(nodeClaims.Reader, pool, "x")).To(ConsistOf(types.NamespacedName{Name: "a"}))
 		put(nodeClaims, nodeClaim("a", "y", 2, "1"))
@@ -209,7 +209,7 @@ var _ = ginkgo.Describe("Index", func() {
 		Expect(keysOf(nodeClaims.Reader, pool, "y")).To(BeEmpty(), "y once a is gone")
 	})
 	ginkgo.It("should follow Derived changes, and drop an entry that stops existing", func() {
-		cpu := IndexOn(func(_ string, e Entry[string, poolFields]) []int64 {
+		cpu := IndexOn(func(_ string, e Entry[string, poolFields, poolNotes]) []int64 {
 			return []int64{e.Derived.CPU}
 		})
 		nodeClaims, pools, _ := newStores(WithIndex(cpu))
@@ -224,10 +224,10 @@ var _ = ginkgo.Describe("Index", func() {
 	})
 	ginkgo.It("should not index Derived waiting for an object", func() {
 		nodeClaims := newNodeClaims()
-		cpu := IndexOn(func(_ types.NamespacedName, e Entry[*corev1.Node, poolFields]) []int64 {
+		cpu := IndexOn(func(_ types.NamespacedName, e Entry[*corev1.Node, poolFields, poolNotes]) []int64 {
 			return []int64{e.Derived.CPU}
 		})
-		nodes := objectStore[types.NamespacedName, *corev1.Node, poolFields](WithIndex(cpu), WithDeriver(DeriverOf[types.NamespacedName, *corev1.Node](nodeClaims.Reader, func(types.NamespacedName, nodeClaimEntry) types.NamespacedName {
+		nodes := objectStore[types.NamespacedName, *corev1.Node, poolFields, poolNotes](WithIndex(cpu), WithDeriver(DeriverOf[types.NamespacedName, *corev1.Node](nodeClaims.Reader, func(types.NamespacedName, nodeClaimEntry) types.NamespacedName {
 			return types.NamespacedName{Name: "n"}
 		}, usageOf, usageOn[types.NamespacedName]())))
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
@@ -237,24 +237,26 @@ var _ = ginkgo.Describe("Index", func() {
 	})
 	ginkgo.It("should build an index into any number of stores, each its own, and panic on a read of a store it isn't built into", func() {
 		mounts := IndexOn(mountsPVC)
-		pods := NewStore[types.NamespacedName, testPod, struct{}](WithIndex(mounts))
-		others := NewStore[types.NamespacedName, testPod, struct{}](WithIndex(mounts))
-		bare := NewStore[types.NamespacedName, testPod, struct{}]()
+		pods := NewStore[types.NamespacedName, testPod, struct{}, struct{}](WithIndex(mounts))
+		others := NewStore[types.NamespacedName, testPod, struct{}, struct{}](WithIndex(mounts))
+		bare := NewStore[types.NamespacedName, testPod, struct{}, struct{}]()
 		pods.Feed(pod("a"), testPod{PVCs: []string{"x"}})
 		others.Feed(pod("b"), testPod{PVCs: []string{"x"}})
 		Expect(keysOf(pods.Reader, mounts, pvc("x"))).To(ConsistOf(pod("a")))
 		Expect(keysOf(others.Reader, mounts, pvc("x"))).To(ConsistOf(pod("b")))
 		Expect(func() { keysOf(bare.Reader, mounts, pvc("x")) }).To(PanicWith(ContainSubstring("didn't build it into")))
-		Expect(func() { NewStore[types.NamespacedName, testPod, struct{}](WithIndex(mounts), WithIndex(mounts)) }).
+		Expect(func() {
+			NewStore[types.NamespacedName, testPod, struct{}, struct{}](WithIndex(mounts), WithIndex(mounts))
+		}).
 			To(PanicWith(ContainSubstring("twice into a store")))
-		Expect(func() { NewStore[string, testPod, struct{}](WithIndex(mounts)) }).
+		Expect(func() { NewStore[string, testPod, struct{}, struct{}](WithIndex(mounts)) }).
 			To(PanicWith(ContainSubstring("doesn't configure a store")))
 	})
 	ginkgo.It("should List the entries that return a value", func() {
 		cpu := IndexOn(func(_ types.NamespacedName, e nodeClaimEntry) []int64 {
 			return []int64{e.Object.Status.Capacity.Cpu().Value()}
 		})
-		nodeClaims := objectStore[types.NamespacedName, *corev1.Node, struct{}](WithIndex(cpu))
+		nodeClaims := objectStore[types.NamespacedName, *corev1.Node, struct{}, struct{}](WithIndex(cpu))
 		put(nodeClaims, nodeClaim("a", "x", 1, "1"))
 		put(nodeClaims, nodeClaim("b", "y", 1, "1"))
 		put(nodeClaims, nodeClaim("c", "x", 1, "2"))

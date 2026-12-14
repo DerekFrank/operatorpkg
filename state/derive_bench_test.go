@@ -55,7 +55,7 @@ func BenchmarkFeedIndexed(b *testing.B) {
 			if indexed {
 				opts = append(opts, WithIndex(IndexOn(mountsPVC)))
 			}
-			pods := NewStore[types.NamespacedName, testPod, struct{}](opts...)
+			pods := NewStore[types.NamespacedName, testPod, struct{}, struct{}](opts...)
 			names := make([]types.NamespacedName, 1000)
 			objects := [2][]testPod{make([]testPod, len(names)), make([]testPod, len(names))}
 			for i := range names {

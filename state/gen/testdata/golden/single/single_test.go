@@ -10,7 +10,7 @@ import (
 )
 
 // source is an entry of the store a field's Deriver reads.
-type source = state.Entry[int, struct{}]
+type source = state.Entry[int, struct{}, struct{}]
 
 // onto returns a Deriver's key: "n" for the source named name, nothing for another.
 func onto(name string) func(string, source) string {
@@ -24,8 +24,8 @@ func onto(name string) func(string, source) string {
 
 func TestFields(t *testing.T) {
 	// A write of one field moves its version alone: an entry keeps each field's version at its own slot.
-	sources := state.NewStore[string, int, struct{}]()
-	store := state.NewObjectStore[string, *corev1.Node, NodeDerived](nil, state.NewGate(),
+	sources := state.NewStore[string, int, struct{}, struct{}]()
+	store := state.NewObjectStore[string, *corev1.Node, NodeDerived, struct{}](nil, state.NewGate(),
 		state.WithDeriver(state.DeriverOf[string, *corev1.Node](sources.Reader, onto("linked"),
 			func(_ string, e source) state.Value[Linked] {
 				return state.Value[Linked]{V: Linked{Usage: Usage{Pods: e.Object}}}
@@ -39,7 +39,7 @@ func TestFields(t *testing.T) {
 			}, Fields.Requests)))
 	versions := func() []uint64 {
 		e, _ := store.Get("n")
-		return []uint64{state.VersionOf(e, Fields.Linked.Field), state.VersionOf(e, Fields.Pods.Field), state.VersionOf(e, Fields.Requests.Field)}
+		return []uint64{Fields.Linked.VersionOf(e), Fields.Pods.VersionOf(e), Fields.Requests.VersionOf(e)}
 	}
 	prev := versions()
 	if !slices.Equal(prev, []uint64{0, 0, 0}) {

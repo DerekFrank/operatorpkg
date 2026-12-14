@@ -28,6 +28,6 @@ func wireStores(m manager.Manager) {
 // Register, not to mark itself a builder.
 func NewIndexer() Indexer {
 	_ = stores.IndexByPolicy(func(int) string { return "" }) // want `stores.IndexByPolicy is a builder of a store, a Deriver or an index: call it from a controller's Register`
-	_ = state.NewStore[string, int, struct{}]()
+	_ = state.NewStore[string, int, struct{}, struct{}]()
 	return Indexer{}
 }

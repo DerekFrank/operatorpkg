@@ -67,10 +67,10 @@ var _ = ginkgo.Describe("Deriver commit-if-current", func() {
 	})
 	ginkgo.It("should apply a key that drops and reappears in a derived store, and refuse a recompute from before it dropped", func() {
 		nodeClaims, pools, _ := newStores()
-		contribution, arm := during(func(_ string, e Entry[string, poolFields]) usage {
+		contribution, arm := during(func(_ string, e Entry[string, poolFields, poolNotes]) usage {
 			return usage{CPU: e.Derived.CPU, Count: 1}
 		})
-		totals := newPools(WithDeriver(DeriverOf[string, string](pools.Reader, func(string, Entry[string, poolFields]) string { return "all" },
+		totals := newPools(WithDeriver(DeriverOf[string, string](pools.Reader, func(string, Entry[string, poolFields, poolNotes]) string { return "all" },
 			contribution, usageField)))
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		arm(func() {

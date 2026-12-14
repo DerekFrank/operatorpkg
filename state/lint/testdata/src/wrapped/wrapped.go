@@ -24,11 +24,11 @@ import (
 	"objects"
 )
 
-type Entry = state.Entry[*objects.Fleet, struct{}]
+type Entry = state.Entry[*objects.Fleet, struct{}, struct{}]
 
 // Fleets wraps a store.
 type Fleets struct {
-	store *state.Store[string, *objects.Fleet, struct{}]
+	store *state.Store[string, *objects.Fleet, struct{}, struct{}]
 }
 
 // Ready returns the entries the store holds, uncopied.

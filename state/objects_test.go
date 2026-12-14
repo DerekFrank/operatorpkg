@@ -30,12 +30,12 @@ import (
 var sources sync.Map
 
 // objectStore returns an object store that follows Objects the test fills with put, remove and relist.
-func objectStore[K comparable, S client.Object, D any](opts ...StoreOption) *Store[K, S, D] {
-	return objectStoreOf[K, S, D](statetest.NewObjects(), opts...)
+func objectStore[K comparable, S client.Object, D, N any](opts ...StoreOption) *Store[K, S, D, N] {
+	return objectStoreOf[K, S, D, N](statetest.NewObjects(), opts...)
 }
 
 // objectStoreOf returns an object store that follows from's informer of S, through the overlay.
-func objectStoreOf[K comparable, S client.Object, D any](from *statetest.Objects, opts ...StoreOption) *Store[K, S, D] {
+func objectStoreOf[K comparable, S client.Object, D, N any](from *statetest.Objects, opts ...StoreOption) *Store[K, S, D, N] {
 	// A test names the store's gate WithGate, which NewObjectStore takes positionally; a store a test gates on nothing
 	// joins a gate of its own.
 	g := NewGate()
@@ -47,7 +47,7 @@ func objectStoreOf[K comparable, S client.Object, D any](from *statetest.Objects
 		}
 		rest = append(rest, opt)
 	}
-	s := NewObjectStore[K, S, D](from.Source(newObject[S]()), g, rest...)
+	s := NewObjectStore[K, S, D, N](from.Source(newObject[S]()), g, rest...)
 	sources.Store(s.s, from)
 	return s
 }
@@ -65,23 +65,23 @@ func named[S client.Object](name types.NamespacedName) S {
 	return obj
 }
 
-func objectsOf[K comparable, O, D any](s *Store[K, O, D]) *statetest.Objects {
+func objectsOf[K comparable, O, D, N any](s *Store[K, O, D, N]) *statetest.Objects {
 	o, _ := sources.Load(s.s)
 	return o.(*statetest.Objects)
 }
 
 // put shows the store a version of obj, as its informer would.
-func put[K comparable, O, D any](s *Store[K, O, D], obj client.Object) {
+func put[K comparable, O, D, N any](s *Store[K, O, D, N], obj client.Object) {
 	objectsOf(s).Put(obj)
 }
 
 // remove shows the store that the object named name is gone, as its informer would.
-func remove[K comparable, O client.Object, D any](s *Store[K, O, D], name types.NamespacedName) {
+func remove[K comparable, O client.Object, D, N any](s *Store[K, O, D, N], name types.NamespacedName) {
 	objectsOf(s).Remove(named[O](name))
 }
 
 // relist makes objs the objects among those named in scope, as an informer's relist would.
-func relist[K comparable, O client.Object, D any](s *Store[K, O, D], objs []O, scope []types.NamespacedName) {
+func relist[K comparable, O client.Object, D, N any](s *Store[K, O, D, N], objs []O, scope []types.NamespacedName) {
 	listed := map[types.NamespacedName]bool{}
 	for _, obj := range objs {
 		listed[client.ObjectKeyFromObject(obj)] = true

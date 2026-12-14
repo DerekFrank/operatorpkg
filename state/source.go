@@ -45,11 +45,11 @@ import (
 // stores as they are then, or later: a request for a key that's gone maps only to what mapTo finds without its entry.
 // It's cheap and never blocks, and an empty result enqueues nothing. A WakeSource can't fold a mapped Source. Source panics
 // on more than one mapTo.
-func (r Reader[K, O, D]) Source(sub subset[K, O, D], mapTo ...func(reconcile.Request) []reconcile.Request) source.SyncingSource {
+func (r Reader[K, O, D, N]) Source(sub subset[K, O, D, N], mapTo ...func(reconcile.Request) []reconcile.Request) source.SyncingSource {
 	if sub != nil && sub.reader().s != r.s {
 		panic(fmt.Sprintf("Source of a store of %s narrowed to a Subset of another", reflect.TypeFor[O]()))
 	}
-	src := storeSource[K, O, D]{store: r, subset: sub}
+	src := storeSource[K, O, D, N]{store: r, subset: sub}
 	switch len(mapTo) {
 	case 0:
 	case 1:
@@ -60,15 +60,15 @@ func (r Reader[K, O, D]) Source(sub subset[K, O, D], mapTo ...func(reconcile.Req
 	return src
 }
 
-type storeSource[K comparable, O, D any] struct {
-	store Reader[K, O, D]
+type storeSource[K comparable, O, D, N any] struct {
+	store Reader[K, O, D, N]
 	// subset, if set, narrows the source to the changes of its subset.
-	subset subset[K, O, D]
+	subset subset[K, O, D, N]
 	// mapTo, if set, maps each request the source enqueues to the requests it enqueues in its place.
 	mapTo func(reconcile.Request) []reconcile.Request
 }
 
-func (src storeSource[K, O, D]) Start(ctx context.Context, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
+func (src storeSource[K, O, D, N]) Start(ctx context.Context, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
 	var zero K
 	if _, ok := request(zero); !ok {
 		return fmt.Errorf("store keyed by %T can't name a request; watch it under state.WakeSource", zero)
@@ -88,9 +88,9 @@ func (src storeSource[K, O, D]) Start(ctx context.Context, queue workqueue.Typed
 
 // subscribe calls fn with every key the store holds, then with each key whose change the source enqueues, until ctx is
 // done.
-func (src storeSource[K, O, D]) subscribe(ctx context.Context, fn func(K)) {
+func (src storeSource[K, O, D, N]) subscribe(ctx context.Context, fn func(K)) {
 	s := src.store
-	context.AfterFunc(ctx, s.subscribe(func(c entryChange[K, O, D]) {
+	context.AfterFunc(ctx, s.subscribe(func(c entryChange[K, O, D, N]) {
 		if src.changed(c) {
 			fn(c.Key)
 		}
@@ -100,11 +100,11 @@ func (src storeSource[K, O, D]) subscribe(ctx context.Context, fn func(K)) {
 	}
 }
 
-func (src storeSource[K, O, D]) wake(ctx context.Context, fn func()) {
+func (src storeSource[K, O, D, N]) wake(ctx context.Context, fn func()) {
 	src.subscribe(ctx, func(K) { fn() })
 }
 
-func (src storeSource[K, O, D]) changed(c entryChange[K, O, D]) bool {
+func (src storeSource[K, O, D, N]) changed(c entryChange[K, O, D, N]) bool {
 	if src.subset == nil || c.Existed != c.Exists {
 		return true
 	}
@@ -124,7 +124,7 @@ func request(key any) (reconcile.Request, bool) {
 // WaitForSync returns once the store is synced, so that a controller watching it never acts on partial fields.
 // controller-runtime bounds the wait with CacheSyncTimeout, which a store meets, since its feeds sync once they apply
 // their first List.
-func (src storeSource[K, O, D]) WaitForSync(ctx context.Context) error {
+func (src storeSource[K, O, D, N]) WaitForSync(ctx context.Context) error {
 	return waitForSync(ctx, src.store.Synced)
 }
 
@@ -137,7 +137,7 @@ type waker interface {
 	mapped() bool
 }
 
-func (src storeSource[K, O, D]) mapped() bool { return src.mapTo != nil }
+func (src storeSource[K, O, D, N]) mapped() bool { return src.mapTo != nil }
 
 func (w wakes) mapped() bool { return false }
 

@@ -27,7 +27,7 @@ import (
 
 // Controller reconciles the fleets.
 type Controller struct {
-	store *state.Store[string, int, fields.Derived]
+	store *state.Store[string, int, fields.Derived, struct{}]
 }
 
 // Reconcile reads what it acts on.
@@ -68,7 +68,7 @@ func (c *Controller) Sources() []any {
 
 // Collector is a metrics collector, which a registry calls.
 type Collector struct {
-	store *state.Store[string, int, fields.Derived]
+	store *state.Store[string, int, fields.Derived, struct{}]
 }
 
 // Collect reads what it scrapes.

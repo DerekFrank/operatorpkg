@@ -68,7 +68,7 @@ type Derived struct {
 type Value int // want Value:"equal"
 
 // Store is the store of the fleets' entries.
-var Store *state.Store[string, int, Derived]
+var Store *state.Store[string, int, Derived, struct{}]
 
 // ByIndexed indexes the fleets by Indexed.
 var ByIndexed = state.IndexOn(func(_ string, e Entry) []int { return []int{e.Derived.Indexed} })
@@ -93,17 +93,17 @@ var (
 )
 
 // SecondSubset is the Subset of Second, which a Source of another package takes.
-func SecondSubset(r state.Reader[string, int, Derived]) *state.Subset[string, int, Derived, Value] {
+func SecondSubset(r state.Reader[string, int, Derived, struct{}]) *state.Subset[string, int, Derived, struct{}, Value] {
 	return state.SubsetOf(r, secondOf)
 }
 
 func secondOf(_ string, e Entry) Value { return Value(e.Derived.Second) }
 
 // Source is the Source of the subset on makes of each entry.
-func Source(r state.Reader[string, int, Derived], on func(string, Entry) int) any {
+func Source(r state.Reader[string, int, Derived, struct{}], on func(string, Entry) int) any {
 	return sources(r, on)
 }
 
-func sources(r state.Reader[string, int, Derived], on func(string, Entry) int) any {
+func sources(r state.Reader[string, int, Derived, struct{}], on func(string, Entry) int) any {
 	return r.Source(state.SubsetOf(r, func(k string, e Entry) Value { return Value(on(k, e)) }))
 }

@@ -33,8 +33,8 @@ func TestContribution(t *testing.T) {
 
 // A test's Deriver's keys and values may read what they like.
 func TestDerivesFromStores(t *testing.T) {
-	s := state.NewStore[string, string, Counts]()
-	sub := state.SubsetOf(s.Reader, func(string, state.Entry[string, Counts]) zero { return zero{} })
+	s := state.NewStore[string, string, Counts, struct{}]()
+	sub := state.SubsetOf(s.Reader, func(string, state.Entry[string, Counts, struct{}]) zero { return zero{} })
 	state.DeriverOf[string, string](sub, nil, func(k string, _ zero) int {
 		_, _ = s.Get(k)
 		return 0
@@ -52,8 +52,8 @@ func TestUnreported(t *testing.T) {
 	_ = Result{RequeueAfter: time.Second}
 	var p *NodePools
 	p.IssueNodes("a", 1, 1)
-	wakes := state.NewStore[string, string, Counts](state.WithDeriver(state.DeriverOf[string, string](fleets.Reader, nil, nil, active)))
+	wakes := state.NewStore[string, string, Counts, struct{}](state.WithDeriver(state.DeriverOf[string, string](fleets.Reader, nil, nil, active)))
 	_ = wakes.Source(nil)
-	var iss *state.Issuer[string, string, string, Counts, int]
+	var iss *state.Issuer[string, string, string, Counts, struct{}, int]
 	iss.Issue("a", nil, nil, 0, nil, nil)
 }

@@ -29,7 +29,7 @@ func ExpectContribution[F any, C state.Contribution[F, C]](_ any, _ F, _, _ C) {
 type Result struct{ RequeueAfter time.Duration }
 
 // requeue is a subpackage of the state package's, which reads stores and requeues without a directive unreported.
-func requeue(r state.Reader[string, string, int]) Result {
+func requeue(r state.Reader[string, string, int, struct{}]) Result {
 	_, _ = r.Get("a")
 	return Result{RequeueAfter: time.Minute}
 }
@@ -41,7 +41,7 @@ func (*conditioned) StatusConditions(...bool) any { return nil }
 
 // conditions is a subpackage of the state package's, which reads an object's StatusConditions() without options
 // unreported.
-func conditions(r state.Reader[string, *conditioned, int]) {
+func conditions(r state.Reader[string, *conditioned, int, struct{}]) {
 	e, _ := r.Get("a")
 	_ = e.Object.StatusConditions()
 }

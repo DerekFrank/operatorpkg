@@ -52,11 +52,11 @@ func drain(queue workqueue.TypedRateLimitingInterface[reconcile.Request]) []stri
 	return names
 }
 
-func set[K comparable, O any](s *Store[K, O, struct{}], key K, obj O) {
+func set[K comparable, O any](s *Store[K, O, struct{}, struct{}], key K, obj O) {
 	s.Feed(key, obj)
 }
 
-func unset[K comparable, O any](s *Store[K, O, struct{}], key K) {
+func unset[K comparable, O any](s *Store[K, O, struct{}, struct{}], key K) {
 	var zero O
 	s.Feed(key, zero)
 }
@@ -66,7 +66,7 @@ var _ = ginkgo.Describe("Store Source", func() {
 		// WakeSource: a store keyed by something other than a name enqueues one empty request.
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
-		counts := NewStore[types.NamespacedName, int, struct{}]()
+		counts := NewStore[types.NamespacedName, int, struct{}, struct{}]()
 		a, b := types.NamespacedName{Namespace: "ns", Name: "a"}, types.NamespacedName{Namespace: "ns", Name: "b"}
 		set(counts, a, 1)
 		queue := newQueue()
@@ -84,13 +84,13 @@ var _ = ginkgo.Describe("Store Source", func() {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		type fields struct{ Narrow, Other int }
-		store := NewStore[string, fields, struct{}]()
+		store := NewStore[string, fields, struct{}, struct{}]()
 		set(store, "held", fields{Narrow: 1})
 		queue := newQueue()
-		narrow := SubsetOf(store.Reader, func(_ string, e Entry[fields, struct{}]) volumeSize {
+		narrow := SubsetOf(store.Reader, func(_ string, e Entry[fields, struct{}, struct{}]) volumeSize {
 			return volumeSize(e.Object.Narrow)
 		})
-		Expect(func() { NewStore[string, fields, struct{}]().Source(narrow) }).To(PanicWith(ContainSubstring("a Subset of another")))
+		Expect(func() { NewStore[string, fields, struct{}, struct{}]().Source(narrow) }).To(PanicWith(ContainSubstring("a Subset of another")))
 		Expect(store.Source(narrow).Start(ctx, queue)).To(Succeed())
 		Expect(drain(queue)).To(Equal([]string{"held"}), "want every key held at Start")
 
@@ -104,20 +104,20 @@ var _ = ginkgo.Describe("Store Source", func() {
 		Expect(drain(queue)).To(Equal([]string{"new"}), "want a key that disappears")
 	})
 	ginkgo.It("should reject keys that can't name a request", func() {
-		Expect(NewStore[int, int, struct{}]().Source(nil).Start(ctx, newQueue())).ToNot(Succeed(), "started a source over a store keyed by int")
+		Expect(NewStore[int, int, struct{}, struct{}]().Source(nil).Start(ctx, newQueue())).ToNot(Succeed(), "started a source over a store keyed by int")
 	})
 	// A Deriver's target notifies only when what's contributed changes.
 	ginkgo.It("should notify from a Deriver's target only when its contributions change", func() {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		type usage struct{ Pods, CPU int }
-		nodes := NewStore[string, usage, struct{}]()
+		nodes := NewStore[string, usage, struct{}, struct{}]()
 		type podCount struct{ Pods int }
-		pods := NewStore[string, string, podCount](WithDeriver(DeriverOf[string, string](nodes.Reader, func(key string, e Entry[usage, struct{}]) string {
+		pods := NewStore[string, string, podCount, struct{}](WithDeriver(DeriverOf[string, string](nodes.Reader, func(key string, e Entry[usage, struct{}, struct{}]) string {
 			return lo.Ternary(e.Object.Pods > 0, key, "")
 		},
-			func(_ string, e Entry[usage, struct{}]) Value[int] { return Value[int]{V: e.Object.Pods} },
-			FieldAt[string, string](0, "podCount.Pods", func(f *podCount) *int { return &f.Pods }, func(a, b int) bool { return a == b }))))
+			func(_ string, e Entry[usage, struct{}, struct{}]) Value[int] { return Value[int]{V: e.Object.Pods} },
+			FieldAt[string, string, struct{}](0, "podCount.Pods", func(f *podCount) *int { return &f.Pods }, func(a, b int) bool { return a == b }))))
 		queue := newQueue()
 		Expect(pods.Source(nil).Start(ctx, queue)).To(Succeed())
 		set(nodes, "a", usage{Pods: 1, CPU: 1})
@@ -130,7 +130,7 @@ var _ = ginkgo.Describe("Store Source", func() {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		from := statetest.NewUnsyncedObjects()
-		nodeClaims := NewObjectStore[types.NamespacedName, *corev1.Node, struct{}](from.Source(&corev1.Node{}), NewGate())
+		nodeClaims := NewObjectStore[types.NamespacedName, *corev1.Node, struct{}, struct{}](from.Source(&corev1.Node{}), NewGate())
 		pools := newPools(WithDeriver(DeriverOf[string, string](nodeClaims.Reader, poolOf, usageOf, usageField)))
 		waitCtx, waitCancel := context.WithTimeout(ctx, 100*time.Millisecond)
 		defer waitCancel()
@@ -145,7 +145,7 @@ var _ = ginkgo.Describe("WakeSource", func() {
 	ginkgo.It("should count each change before it enqueues it, through a WakeSource of a WakeSource", func() {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
-		a := NewStore[string, int, struct{}]()
+		a := NewStore[string, int, struct{}, struct{}]()
 		set(a, "x", 1)
 		var counted atomic.Int64
 		queue := newQueue()
@@ -162,7 +162,7 @@ var _ = ginkgo.Describe("WakeSource", func() {
 	ginkgo.It("should fold every change into one request", func() {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
-		a, b := NewStore[string, int, struct{}](), NewStore[string, string, struct{}]()
+		a, b := NewStore[string, int, struct{}, struct{}](), NewStore[string, string, struct{}, struct{}]()
 		set(a, "x", 1)
 		queue := newQueue()
 		Expect(WakeSource(nil, a.Source(nil), b.Source(nil)).Start(ctx, queue)).To(Succeed())

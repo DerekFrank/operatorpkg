@@ -37,11 +37,11 @@ type nodePods struct {
 }
 
 var nodePodsFields = struct {
-	Pods    Field[string, *corev1.Node, nodePods, int]
-	Pending Field[string, *corev1.Node, nodePods, int]
+	Pods    Field[string, *corev1.Node, nodePods, struct{}, int]
+	Pending Field[string, *corev1.Node, nodePods, struct{}, int]
 }{
-	Pods:    FieldAt[string, *corev1.Node](0, "nodePods.Pods", func(f *nodePods) *int { return &f.Pods }, func(a, b int) bool { return a == b }),
-	Pending: FieldAt[string, *corev1.Node](1, "nodePods.Pending", func(f *nodePods) *int { return &f.Pending }, func(a, b int) bool { return a == b }),
+	Pods:    FieldAt[string, *corev1.Node, struct{}](0, "nodePods.Pods", func(f *nodePods) *int { return &f.Pods }, func(a, b int) bool { return a == b }),
+	Pending: FieldAt[string, *corev1.Node, struct{}](1, "nodePods.Pending", func(f *nodePods) *int { return &f.Pending }, func(a, b int) bool { return a == b }),
 }
 
 // boundPod returns a pod in the default namespace bound to node, pending unless running.
@@ -69,13 +69,13 @@ func podNames(pods []*corev1.Pod) []string {
 
 var _ = ginkgo.Describe("Entry helpers", func() {
 	// podsByNode lists pods in the order they came to its value, so the helpers' order is checked.
-	podsByNode := IndexOn(func(_ types.NamespacedName, e Entry[*corev1.Pod, struct{}]) []string {
+	podsByNode := IndexOn(func(_ types.NamespacedName, e Entry[*corev1.Pod, struct{}, struct{}]) []string {
 		return []string{e.Object.Spec.NodeName}
 	})
-	running := func(e Entry[*corev1.Pod, struct{}]) bool { return e.Object.Status.Phase == corev1.PodRunning }
-	var pods *Store[types.NamespacedName, *corev1.Pod, struct{}]
+	running := func(e Entry[*corev1.Pod, struct{}, struct{}]) bool { return e.Object.Status.Phase == corev1.PodRunning }
+	var pods *Store[types.NamespacedName, *corev1.Pod, struct{}, struct{}]
 	ginkgo.BeforeEach(func() {
-		pods = objectStore[types.NamespacedName, *corev1.Pod, struct{}](WithIndex(podsByNode))
+		pods = objectStore[types.NamespacedName, *corev1.Pod, struct{}, struct{}](WithIndex(podsByNode))
 		put(pods, boundPod("c", "n1", true))
 		put(pods, boundPod("a", "n1", false))
 		put(pods, boundPod("b", "n1", true))
@@ -98,7 +98,7 @@ var _ = ginkgo.Describe("Entry helpers", func() {
 	})
 	ginkgo.It("should return nothing for an empty List", func() {
 		Expect(Objects(podsByNode.List(pods.Reader, "none"))).To(BeEmpty())
-		Expect(Objects(Where(podsByNode.List(pods.Reader, "n2"), func(Entry[*corev1.Pod, struct{}]) bool { return false }))).To(BeEmpty())
+		Expect(Objects(Where(podsByNode.List(pods.Reader, "n2"), func(Entry[*corev1.Pod, struct{}, struct{}]) bool { return false }))).To(BeEmpty())
 		Expect(Objects(Where(podsByNode.List(pods.Reader, "none"), running))).To(BeEmpty())
 	})
 	ginkgo.It("should return the store's own objects", func() {
@@ -106,7 +106,7 @@ var _ = ginkgo.Describe("Entry helpers", func() {
 		held, _ := pods.Get(key)
 		Expect(Objects(podsByNode.List(pods.Reader, "n2"))[0]).To(BeIdenticalTo(held.Object),
 			"Objects of a List, want the store's own object")
-		Expect(Objects(Where(pods.List(), func(e Entry[*corev1.Pod, struct{}]) bool { return e.Object.Name == "d" }))[0]).
+		Expect(Objects(Where(pods.List(), func(e Entry[*corev1.Pod, struct{}, struct{}]) bool { return e.Object.Name == "d" }))[0]).
 			To(BeIdenticalTo(held.Object), "Where of a List, want the store's own object")
 	})
 })
@@ -136,7 +136,7 @@ var _ = ginkgo.Describe("Source with mapTo", func() {
 	ginkgo.It("should enqueue the requests each of its source's requests maps to", func() {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
-		pvcs := NewStore[types.NamespacedName, string, struct{}]()
+		pvcs := NewStore[types.NamespacedName, string, struct{}, struct{}]()
 		pvcs.Feed(types.NamespacedName{Namespace: "default", Name: "data"}, "ebs")
 		pvcs.Feed(types.NamespacedName{Namespace: "default", Name: "unused"}, "ebs")
 		queue := newQueue()
@@ -150,7 +150,7 @@ var _ = ginkgo.Describe("Source with mapTo", func() {
 		Expect(drain(queue)).To(BeEmpty(), "want nothing for a request that maps to none")
 	})
 	ginkgo.It("should refuse to fold into a WakeSource, and take at most one mapTo", func() {
-		pvcs := NewStore[types.NamespacedName, string, struct{}]()
+		pvcs := NewStore[types.NamespacedName, string, struct{}, struct{}]()
 		Expect(func() { WakeSource(nil, pvcs.Source(nil, mountedBy)) }).To(PanicWith(ContainSubstring("isn't a store's unmapped Source")))
 		Expect(func() { pvcs.Source(nil, mountedBy, mountedBy) }).To(PanicWith(ContainSubstring("want at most one")))
 	})
@@ -158,7 +158,7 @@ var _ = ginkgo.Describe("Source with mapTo", func() {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		from := statetest.NewUnsyncedObjects()
-		pvcs := NewObjectStore[types.NamespacedName, *corev1.PersistentVolumeClaim, struct{}](from.Source(&corev1.PersistentVolumeClaim{}), NewGate())
+		pvcs := NewObjectStore[types.NamespacedName, *corev1.PersistentVolumeClaim, struct{}, struct{}](from.Source(&corev1.PersistentVolumeClaim{}), NewGate())
 		src := pvcs.Source(nil, mountedBy)
 		waitCtx, waitCancel := context.WithTimeout(ctx, 100*time.Millisecond)
 		defer waitCancel()

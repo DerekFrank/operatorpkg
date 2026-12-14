@@ -27,30 +27,32 @@ func (x Usage) Covers(Usage) bool {
 		x.CPU != 0
 }
 
-// Entry is an entry of the NodeClaim store: a *corev1.Node and its NodeClaimDerived.
-type Entry = state.Entry[*corev1.Node, NodeClaimDerived]
+// Entry is an entry of the NodeClaim store: a *corev1.Node, its NodeClaimDerived and its NodeClaimNotes.
+type Entry = state.Entry[*corev1.Node, NodeClaimDerived, NodeClaimNotes]
 
 // Reader reads the NodeClaim store.
-type Reader = state.Reader[string, *corev1.Node, NodeClaimDerived]
+type Reader = state.Reader[string, *corev1.Node, NodeClaimDerived, NodeClaimNotes]
 
 // Store is the NodeClaim store and its writes.
-type Store = state.Store[string, *corev1.Node, NodeClaimDerived]
+type Store = state.Store[string, *corev1.Node, NodeClaimDerived, NodeClaimNotes]
 
-// Fields are NodeClaimDerived's fields, by slot, in declaration order: a state.PermitField for one marked
-// +state:permits, which an Issuer issues permits on, a state.NoteField for one marked +state:notes, which a
-// Notetaker writes, and a state.DerivedField, which only Derivers write, for any other.
+// Fields are NodeClaimDerived's fields, by slot, in declaration order, and then NodeClaimNotes's: a state.PermitField for
+// one marked +state:permits, which an Issuer issues permits on, a state.DerivedField, which only
+// Derivers write, for any other of NodeClaimDerived's, and a state.NoteField, which a Notetaker writes, for each of NodeClaimNotes's.
 var Fields = struct {
-	Cost        state.DerivedField[string, *corev1.Node, NodeClaimDerived, float64]
-	Nominations state.NoteField[types.NamespacedName, string, *corev1.Node, NodeClaimDerived, Nominations]
-	Deleting    state.DerivedField[string, *corev1.Node, NodeClaimDerived, bool]
-	Usage       state.PermitField[string, string, *corev1.Node, NodeClaimDerived, Usage]
-	Phase       state.DerivedField[string, *corev1.Node, NodeClaimDerived, corev1.NodePhase]
+	Cost        state.DerivedField[string, *corev1.Node, NodeClaimDerived, NodeClaimNotes, float64]
+	Deleting    state.DerivedField[string, *corev1.Node, NodeClaimDerived, NodeClaimNotes, bool]
+	Usage       state.PermitField[string, string, *corev1.Node, NodeClaimDerived, NodeClaimNotes, Usage]
+	Phase       state.DerivedField[string, *corev1.Node, NodeClaimDerived, NodeClaimNotes, corev1.NodePhase]
+	Nominations state.NoteField[types.NamespacedName, string, *corev1.Node, NodeClaimDerived, NodeClaimNotes, Nominations]
+	Drift       state.NoteField[string, string, *corev1.Node, NodeClaimDerived, NodeClaimNotes, Nominations]
 }{
-	Cost:        state.DerivedFieldAt[string, *corev1.Node](0, "writers.NodeClaimDerived.Cost", func(d *NodeClaimDerived) *float64 { return &d.Cost }, func(a, b float64) bool { return a == b }),
-	Nominations: state.NoteFieldAt[types.NamespacedName, string, *corev1.Node, NodeClaimDerived](1, "writers.NodeClaimDerived.Nominations", func(d *NodeClaimDerived) *Nominations { return &d.Nominations }),
-	Deleting:    state.DerivedFieldAt[string, *corev1.Node](2, "writers.NodeClaimDerived.Deleting", func(d *NodeClaimDerived) *bool { return &d.Deleting }, func(a, b bool) bool { return a == b }),
-	Usage:       state.PermitFieldAt[string, string, *corev1.Node, NodeClaimDerived](3, "writers.NodeClaimDerived.Usage", func(d *NodeClaimDerived) *Usage { return &d.Usage }),
-	Phase:       state.DerivedFieldAt[string, *corev1.Node](4, "writers.NodeClaimDerived.Phase", func(d *NodeClaimDerived) *corev1.NodePhase { return &d.Phase }, func(a, b corev1.NodePhase) bool { return a == b }),
+	Cost:        state.DerivedFieldAt[string, *corev1.Node, NodeClaimNotes](0, "writers.NodeClaimDerived.Cost", func(d *NodeClaimDerived) *float64 { return &d.Cost }, func(a, b float64) bool { return a == b }),
+	Deleting:    state.DerivedFieldAt[string, *corev1.Node, NodeClaimNotes](1, "writers.NodeClaimDerived.Deleting", func(d *NodeClaimDerived) *bool { return &d.Deleting }, func(a, b bool) bool { return a == b }),
+	Usage:       state.PermitFieldAt[string, string, *corev1.Node, NodeClaimNotes](2, "writers.NodeClaimDerived.Usage", func(d *NodeClaimDerived) *Usage { return &d.Usage }),
+	Phase:       state.DerivedFieldAt[string, *corev1.Node, NodeClaimNotes](3, "writers.NodeClaimDerived.Phase", func(d *NodeClaimDerived) *corev1.NodePhase { return &d.Phase }, func(a, b corev1.NodePhase) bool { return a == b }),
+	Nominations: state.NoteFieldAt[types.NamespacedName, string, *corev1.Node, NodeClaimDerived](4, "writers.NodeClaimNotes.Nominations", func(n *NodeClaimNotes) *Nominations { return &n.Nominations }),
+	Drift:       state.NoteFieldAt[string, string, *corev1.Node, NodeClaimDerived](5, "writers.NodeClaimNotes.Drift", func(n *NodeClaimNotes) *Nominations { return &n.Drift }),
 }
 
 // Equal reports whether a and b are equal, field by field.

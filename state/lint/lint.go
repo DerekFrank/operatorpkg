@@ -20,8 +20,8 @@ limitations under the License.
 //   - readonly: what a store holds is written only by its owner. An object a store holds is its informer's: nothing
 //     assigns, increments, stores an element of, deletes from, clears or calls a Set* method of a part of one, passes
 //     it to a client write, which overwrites it with the server's response, or calls its StatusConditions() without
-//     options, which writes it. An entry's Derived is its Derivers': nothing assigns it or a part of it, even of a
-//     copy. Tests included.
+//     options, which writes it. An entry's Derived is its Derivers', and its Notes its Notetakers': nothing assigns
+//     either or a part of one, even of a copy. Tests included.
 //   - derived: a derived value is exactly a function of its source, and something reads it. A Deriver's key and
 //     value read no store, since nothing recomputes them on another store's change; a Subset's value compares by an
 //     Equal state-gen writes, from +state:equal, since a hand-written one that misses a field misses wakes; a
@@ -31,11 +31,11 @@ limitations under the License.
 //     Deriver's input, or is one of a field that has a reader, followed through any chain of them. A field's
 //     readers are in every package, so the analyzer's result, a FieldReads, is what UnreadFields joins of all of
 //     them, as Main does; UnreadFields says what it follows. Tests excluded but for the Contribution's own test.
-//   - writers: a field has one kind of writer, Derivers only; Derivers plus one Issuer; or one Notetaker, which the
-//     store's builder checks as it attaches each Issuer and Notetaker; and the receipts an Issuer issues aren't lost:
-//     every path from an Issue* that returns permits, such as an Issuer's Issue or IssueEach, surrenders them,
-//     returns them, stores them on a field or passes them on, such as to a write that surrenders them if it
-//     definitely fails, before it returns or loops back to the Issue*. The check is approximate; checkIssue says how.
+//   - writers: a Derived field is written by Derivers, or by Derivers plus one Issuer, and a Notes field by one
+//     Notetaker, which the store's builder checks as it attaches each Issuer and Notetaker; and the receipts an Issuer
+//     issues aren't lost: every path from an Issue* that returns permits, such as an Issuer's Issue or IssueEach,
+//     surrenders them, returns them, stores them on a field or passes them on, such as to a write that surrenders them
+//     if it definitely fails, before it returns or loops back to the Issue*. The check is approximate; checkIssue says how.
 //     Tests excluded.
 //   - wakes: a controller that reads stores wakes on their sources: in a package that depends on the state package, a
 //     RequeueAfter is a wall-clock deadline, on a line that says so with //statelint:deadline <reason>, or a poll of
@@ -168,9 +168,9 @@ type rule struct {
 const derivedRule = "derived"
 
 var rules = []rule{
-	{name: "readonly", doc: "reports a write of what a store holds: an object, which is its informer's, or an entry's Derived, which is its Derivers'", checks: []func(*checker){checkClientWrites, checkStatusConditions, checkHeldWrites, checkDerivedWrites}},
+	{name: "readonly", doc: "reports a write of what a store holds: an object, which is its informer's, an entry's Derived, which is its Derivers', or its Notes, which are its Notetakers'", checks: []func(*checker){checkClientWrites, checkStatusConditions, checkHeldWrites, checkDerivedWrites}},
 	{name: derivedRule, doc: "reports a derived value that isn't exactly a function of its source, or that nothing reads: a key or value that reads a store, a Subset value without a generated Equal, a Contribution without a law test, a store built WithDeriver read only as a source, and, through UnreadFields, a +state:derived field without a reader besides a source, a Deriver of one, or a test", facts: []analysis.Fact{new(equalMarked)}, checks: []func(*checker){checkPureValues, checkSubsetValues, checkContributions, checkWakeFilters}},
-	{name: "writers", doc: "reports an Issue* whose permits a path drops; a field's one kind of writer, Derivers only, Derivers plus one Issuer, or one Notetaker, is checked as its store is built", ssa: true, checks: []func(*checker){checkPermits}},
+	{name: "writers", doc: "reports an Issue* whose permits a path drops; a field's writers, Derivers or Derivers plus one Issuer for a Derived field and one Notetaker for a Notes field, are checked as its store is built", ssa: true, checks: []func(*checker){checkPermits}},
 	{name: "wakes", doc: "reports a RequeueAfter in a package that depends on the state package without a //statelint:deadline or //statelint:poll directive", checks: []func(*checker){checkRequeueAfter}},
 	{name: "gate", doc: "reports state wired around a Gate: a controller registered other than through it, a store added to a manager, a builder called outside a Register", facts: []analysis.Fact{new(builds)}, checks: []func(*checker){checkGateRegister, checkStoreAdds, checkBuilderCalls}},
 }

@@ -362,11 +362,11 @@ func (g gatedRunnable) NeedLeaderElection() bool {
 // gated is a store's core as a Deriver into another store reads it: the gate the store joined, or nil.
 type gated interface{ joined() *Gate }
 
-func (c *core[K, O, D]) joined() *Gate { return c.gate }
+func (c *core[K, O, D, N]) joined() *Gate { return c.gate }
 
 // joinGate makes the store s, built of opts' gate, or else the gate of a store a Deriver into it is from, join
 // that gate, if there's one, as name, or else as storeName names it.
-func joinGate[K comparable, O, D any](s *Store[K, O, D], explicit *Gate, name string) {
+func joinGate[K comparable, O, D, N any](s *Store[K, O, D, N], explicit *Gate, name string) {
 	c := s.s
 	g := explicit
 	if g == nil {
@@ -377,7 +377,7 @@ func joinGate[K comparable, O, D any](s *Store[K, O, D], explicit *Gate, name st
 	}
 	c.gate = g
 	if name == "" {
-		name = storeName[K, O, D]()
+		name = storeName[K, O, D, N]()
 	}
 	store := joinedStore{close: s.Close}
 	if c.objects != nil {
@@ -388,7 +388,7 @@ func joinGate[K comparable, O, D any](s *Store[K, O, D], explicit *Gate, name st
 
 // storeName names a store of K, O and D for the gate's log: its object's type, without a pointer, or, for a store of
 // keys alone, its Derived fields' type, or else its key's.
-func storeName[K comparable, O, D any]() string {
+func storeName[K comparable, O, D, N any]() string {
 	for _, t := range []reflect.Type{reflect.TypeFor[O](), reflect.TypeFor[D](), reflect.TypeFor[K]()} {
 		for t.Kind() == reflect.Pointer {
 			t = t.Elem()

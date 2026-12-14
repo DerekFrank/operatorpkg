@@ -19,22 +19,22 @@ func (a Quota) Equal(b Quota) bool {
 		slices.EqualFunc(a.Tiers, b.Tiers, func(x, y crossa.Limits) bool { return x.Equal(y) })
 }
 
-// Entry is an entry of the store of NodeDerived: a *corev1.Node and its NodeDerived.
-type Entry = state.Entry[*corev1.Node, NodeDerived]
+// Entry is an entry of the store of NodeDerived: a *corev1.Node, its NodeDerived and its NodeNotes.
+type Entry = state.Entry[*corev1.Node, NodeDerived, NodeNotes]
 
 // Reader reads the store of NodeDerived.
-type Reader = state.Reader[string, *corev1.Node, NodeDerived]
+type Reader = state.Reader[string, *corev1.Node, NodeDerived, NodeNotes]
 
 // Store is the store of NodeDerived and its writes.
-type Store = state.Store[string, *corev1.Node, NodeDerived]
+type Store = state.Store[string, *corev1.Node, NodeDerived, NodeNotes]
 
-// Fields are NodeDerived's fields, by slot, in declaration order: a state.PermitField for one marked
-// +state:permits, which an Issuer issues permits on, a state.NoteField for one marked +state:notes, which a
-// Notetaker writes, and a state.DerivedField, which only Derivers write, for any other.
+// Fields are NodeDerived's fields, by slot, in declaration order, and then NodeNotes's: a state.PermitField for
+// one marked +state:permits, which an Issuer issues permits on, a state.DerivedField, which only
+// Derivers write, for any other of NodeDerived's, and a state.NoteField, which a Notetaker writes, for each of NodeNotes's.
 var Fields = struct {
-	Cost  state.DerivedField[string, *corev1.Node, NodeDerived, float64]
-	Usage state.NoteField[string, string, *corev1.Node, NodeDerived, crossa.Usage]
+	Cost  state.DerivedField[string, *corev1.Node, NodeDerived, NodeNotes, float64]
+	Usage state.NoteField[string, string, *corev1.Node, NodeDerived, NodeNotes, crossa.Usage]
 }{
-	Cost:  state.DerivedFieldAt[string, *corev1.Node](0, "crossb.NodeDerived.Cost", func(d *NodeDerived) *float64 { return &d.Cost }, func(a, b float64) bool { return a == b }),
-	Usage: state.NoteFieldAt[string, string, *corev1.Node, NodeDerived](1, "crossb.NodeDerived.Usage", func(d *NodeDerived) *crossa.Usage { return &d.Usage }),
+	Cost:  state.DerivedFieldAt[string, *corev1.Node, NodeNotes](0, "crossb.NodeDerived.Cost", func(d *NodeDerived) *float64 { return &d.Cost }, func(a, b float64) bool { return a == b }),
+	Usage: state.NoteFieldAt[string, string, *corev1.Node, NodeDerived](1, "crossb.NodeNotes.Usage", func(n *NodeNotes) *crossa.Usage { return &n.Usage }),
 }

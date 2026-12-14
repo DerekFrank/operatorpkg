@@ -38,7 +38,7 @@ type testVolume struct {
 	Seen int64
 }
 
-type testVolumes = Store[types.NamespacedName, testVolume, struct{}]
+type testVolumes = Store[types.NamespacedName, testVolume, struct{}, struct{}]
 
 // podVolumes is what a pod's entry carries of the PVCs it mounts: the size of each, by its key, which a Deriver from the
 // PVCs contributes through a selector of the pods that mount it.
@@ -51,8 +51,8 @@ type volumeSize int64
 func (v volumeSize) Equal(o volumeSize) bool { return v == o }
 
 type (
-	mountingPods     = Store[types.NamespacedName, testPod, podVolumes]
-	mountingPodEntry = Entry[testPod, podVolumes]
+	mountingPods     = Store[types.NamespacedName, testPod, podVolumes, struct{}]
+	mountingPodEntry = Entry[testPod, podVolumes, struct{}]
 )
 
 // podSubset is a pod's subset: its node, the PVCs it mounts, as a set, and their sizes its entry carries, and nothing
@@ -84,8 +84,8 @@ type subsetVolumes struct {
 	pods       *mountingPods
 	volumes    *testVolumes
 	nodes      *pools
-	podSubsets *Subset[types.NamespacedName, testPod, podVolumes, podSubset]
-	d          *Deriver[types.NamespacedName, string, string, poolFields, launchUsage]
+	podSubsets *Subset[types.NamespacedName, testPod, podVolumes, struct{}, podSubset]
+	d          *Deriver[types.NamespacedName, string, string, poolFields, poolNotes, launchUsage]
 	subsets    sync.Map // types.NamespacedName -> *atomic.Int64: source subset runs, by pod
 	volRuns    sync.Map // types.NamespacedName -> *atomic.Int64: PVC contribution runs, by PVC
 	keys       sync.Map // types.NamespacedName -> *atomic.Int64
@@ -93,20 +93,20 @@ type subsetVolumes struct {
 }
 
 func newSubsetVolumes() *subsetVolumes {
-	v := &subsetVolumes{volumes: NewStore[types.NamespacedName, testVolume, struct{}]()}
+	v := &subsetVolumes{volumes: NewStore[types.NamespacedName, testVolume, struct{}, struct{}]()}
 	byMount := IndexOn(func(k types.NamespacedName, e mountingPodEntry) []types.NamespacedName {
 		return mountsOf(k, e.Object.PVCs)
 	})
-	v.pods = NewStore[types.NamespacedName, testPod, podVolumes](WithIndex(byMount), WithDeriver(DeriverOf[types.NamespacedName, testPod](
+	v.pods = NewStore[types.NamespacedName, testPod, podVolumes, struct{}](WithIndex(byMount), WithDeriver(DeriverOf[types.NamespacedName, testPod](
 		v.volumes.Reader,
-		func(k types.NamespacedName, _ Entry[testVolume, struct{}]) GenericSelector[types.NamespacedName] {
+		func(k types.NamespacedName, _ Entry[testVolume, struct{}, struct{}]) GenericSelector[types.NamespacedName] {
 			return Containing(byMount, k)
 		},
-		func(k types.NamespacedName, e Entry[testVolume, struct{}]) Keyed[types.NamespacedName, volumeSize] {
+		func(k types.NamespacedName, e Entry[testVolume, struct{}, struct{}]) Keyed[types.NamespacedName, volumeSize] {
 			tally(&v.volRuns, k)
 			return Keyed[types.NamespacedName, volumeSize]{Key: k, Value: volumeSize(e.Object.Size), Set: true}
 		},
-		FieldAt[types.NamespacedName, testPod](0, "podVolumes.Sizes", func(d *podVolumes) *Map[types.NamespacedName, volumeSize] { return &d.Sizes },
+		FieldAt[types.NamespacedName, testPod, struct{}](0, "podVolumes.Sizes", func(d *podVolumes) *Map[types.NamespacedName, volumeSize] { return &d.Sizes },
 			func(a, b Map[types.NamespacedName, volumeSize]) bool {
 				return a.Equal(b, func(x, y volumeSize) bool { return x == y })
 			}))))
@@ -156,7 +156,7 @@ func (v *subsetVolumes) work(k types.NamespacedName) [2]int64 {
 func changesOf(s *pools) func() []string {
 	var mu sync.Mutex
 	var keys []string
-	s.subscribe(func(c entryChange[string, string, poolFields]) {
+	s.subscribe(func(c entryChange[string, string, poolFields, poolNotes]) {
 		mu.Lock()
 		defer mu.Unlock()
 		keys = append(keys, c.Key)
@@ -246,10 +246,10 @@ var _ = ginkgo.Describe("DeriverOf", func() {
 		// An apply that reads a slot the Deriver's own subscription hasn't applied yet, as a retry or a dep's apply
 		// may: a subscriber ahead of the Deriver's applies it during the change's notify.
 		nodeClaims := newNodeClaims()
-		var d *builtField[types.NamespacedName, string, string, poolFields, launchUsage]
+		var d *builtField[types.NamespacedName, string, string, poolFields, poolNotes, launchUsage]
 		var p *pools
 		var seen []map[string]poolFields
-		nodeClaims.subscribe(func(c entryChange[types.NamespacedName, *corev1.Node, struct{}]) {
+		nodeClaims.subscribe(func(c entryChange[types.NamespacedName, *corev1.Node, struct{}, struct{}]) {
 			if d != nil {
 				d.apply(c.Key)
 				seen = append(seen, pooled(p))

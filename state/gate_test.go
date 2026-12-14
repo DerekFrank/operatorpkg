@@ -140,12 +140,12 @@ func (l *gateLogs) all() []string {
 }
 
 // podStore and nodeStore are a Pod and a Node object store over from, which join g.
-func podStore(from *statetest.Objects, g *Gate) *Store[types.NamespacedName, *corev1.Pod, struct{}] {
-	return objectStoreOf[types.NamespacedName, *corev1.Pod, struct{}](from, WithGate(g))
+func podStore(from *statetest.Objects, g *Gate) *Store[types.NamespacedName, *corev1.Pod, struct{}, struct{}] {
+	return objectStoreOf[types.NamespacedName, *corev1.Pod, struct{}, struct{}](from, WithGate(g))
 }
 
-func nodeStore(from *statetest.Objects, g *Gate, opts ...StoreOption) *Store[string, *corev1.Node, nodePods] {
-	return objectStoreOf[string, *corev1.Node, nodePods](from, append([]StoreOption{WithGate(g)}, opts...)...)
+func nodeStore(from *statetest.Objects, g *Gate, opts ...StoreOption) *Store[string, *corev1.Node, nodePods, struct{}] {
+	return objectStoreOf[string, *corev1.Node, nodePods, struct{}](from, append([]StoreOption{WithGate(g)}, opts...)...)
 }
 
 var _ = ginkgo.Describe("Gate", func() {
@@ -192,9 +192,9 @@ var _ = ginkgo.Describe("Gate", func() {
 	ginkgo.It("should hold an object store built with a Deriver from an unsynced store until that one syncs", func() {
 		unsynced := statetest.NewUnsyncedObjects()
 		pods := podStore(unsynced, g)
-		count := DeriverOf[string, *corev1.Node](pods.Reader, func(_ types.NamespacedName, e Entry[*corev1.Pod, struct{}]) string {
+		count := DeriverOf[string, *corev1.Node](pods.Reader, func(_ types.NamespacedName, e Entry[*corev1.Pod, struct{}, struct{}]) string {
 			return e.Object.Spec.NodeName
-		}, func(types.NamespacedName, Entry[*corev1.Pod, struct{}]) Sum[int] { return Sum[int]{N: 1} }, nodePodsFields.Pods)
+		}, func(types.NamespacedName, Entry[*corev1.Pod, struct{}, struct{}]) Sum[int] { return Sum[int]{N: 1} }, nodePodsFields.Pods)
 		// The Node store's own source has synced.
 		nodes := nodeStore(statetest.NewObjects(), g, WithDeriver(count))
 		Expect(nodes.Synced()).To(BeFalse())
@@ -204,12 +204,12 @@ var _ = ginkgo.Describe("Gate", func() {
 		Expect(names).To(Equal([]string{"Pod", "Node"}))
 	})
 	ginkgo.It("should name a store WithName", func() {
-		pods := objectStoreOf[types.NamespacedName, *corev1.Pod, struct{}](statetest.NewUnsyncedObjects(), WithGate(g), WithName("Workload"))
-		count := DeriverOf[string, *corev1.Node](pods.Reader, func(_ types.NamespacedName, e Entry[*corev1.Pod, struct{}]) string {
+		pods := objectStoreOf[types.NamespacedName, *corev1.Pod, struct{}, struct{}](statetest.NewUnsyncedObjects(), WithGate(g), WithName("Workload"))
+		count := DeriverOf[string, *corev1.Node](pods.Reader, func(_ types.NamespacedName, e Entry[*corev1.Pod, struct{}, struct{}]) string {
 			return e.Object.Spec.NodeName
-		}, func(types.NamespacedName, Entry[*corev1.Pod, struct{}]) Sum[int] { return Sum[int]{N: 1} }, nodePodsFields.Pods)
-		objectStoreOf[string, *corev1.Node, nodePods](statetest.NewObjects(), WithGate(g), WithDeriver(count), WithName("Host"))
-		NewStore[string, int, struct{}](WithGate(g), WithName("Count"))
+		}, func(types.NamespacedName, Entry[*corev1.Pod, struct{}, struct{}]) Sum[int] { return Sum[int]{N: 1} }, nodePodsFields.Pods)
+		objectStoreOf[string, *corev1.Node, nodePods, struct{}](statetest.NewObjects(), WithGate(g), WithDeriver(count), WithName("Host"))
+		NewStore[string, int, struct{}, struct{}](WithGate(g), WithName("Count"))
 		g.mu.Lock()
 		names := lo.Map(g.checks, func(c gateCheck, _ int) string { return c.name })
 		g.mu.Unlock()
@@ -298,7 +298,7 @@ var _ = ginkgo.Describe("Gate", func() {
 		Expect(warms).To(BeFalse())
 	})
 	ginkgo.It("should close every store that joined it", func() {
-		nodeClaims := objectStoreOf[types.NamespacedName, *corev1.Node, struct{}](statetest.NewObjects(), WithGate(g))
+		nodeClaims := objectStoreOf[types.NamespacedName, *corev1.Node, struct{}, struct{}](statetest.NewObjects(), WithGate(g))
 		// The pools join the gate as the store their Deriver is from did.
 		s := newPools(WithDeriver(DeriverOf(nodeClaims.Reader, poolOf, usageOf, usageField)))
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
@@ -311,7 +311,7 @@ var _ = ginkgo.Describe("Gate", func() {
 	})
 	ginkgo.It("should start a hydrator at once, without its warmup", func() {
 		pods := podStore(statetest.NewUnsyncedObjects(), g)
-		NewStore[string, int, struct{}](WithGate(g))
+		NewStore[string, int, struct{}, struct{}](WithGate(g))
 		Expect(g.RegisterHydrators(started, m, warmedController{c})).To(Succeed())
 		Expect(m.runnables).To(HaveLen(2), "the object store that joined, then the hydrator, and no poll")
 		Expect(m.runnables[0]).To(BeIdenticalTo(pods), "the object store, added as it is")
@@ -348,7 +348,7 @@ var _ = ginkgo.Describe("Gate", func() {
 		}
 		// newManager returns a manager electing on the lease name, whose client overlays Pods and Nodes, with warmup on,
 		// and the Pod and Node stores over it, which join g, added to it, and the Pod store's Reader.
-		newManager := func(lease string, cacheSyncTimeout time.Duration) (manager.Manager, Reader[types.NamespacedName, *corev1.Pod, struct{}]) {
+		newManager := func(lease string, cacheSyncTimeout time.Duration) (manager.Manager, Reader[types.NamespacedName, *corev1.Pod, struct{}, struct{}]) {
 			var overlaid *overlay.Client
 			mgr := lo.Must(manager.New(cfg, manager.Options{
 				Scheme:                  scheme.Scheme,
@@ -370,15 +370,15 @@ var _ = ginkgo.Describe("Gate", func() {
 					return overlaid, err
 				},
 			}))
-			pods := NewObjectStore[types.NamespacedName, *corev1.Pod, struct{}](lo.Must(overlaid.Source(&corev1.Pod{})), g)
-			NewObjectStore[string, *corev1.Node, struct{}](lo.Must(overlaid.Source(&corev1.Node{})), g)
+			pods := NewObjectStore[types.NamespacedName, *corev1.Pod, struct{}, struct{}](lo.Must(overlaid.Source(&corev1.Pod{})), g)
+			NewObjectStore[string, *corev1.Node, struct{}, struct{}](lo.Must(overlaid.Source(&corev1.Node{})), g)
 			ginkgo.DeferCleanup(g.Close)
 			// The gate adds the stores that joined it, each once however many times RegisterHydrators is called.
 			Expect(g.RegisterHydrators(started, mgr)).To(Succeed())
 			return mgr, pods.Reader
 		}
 		// watching is a controller-runtime controller, warmed up with the manager's warmup on, woken by the pod store.
-		watching := func(name string, pods Reader[types.NamespacedName, *corev1.Pod, struct{}]) registered {
+		watching := func(name string, pods Reader[types.NamespacedName, *corev1.Pod, struct{}, struct{}]) registered {
 			return func(_ context.Context, m manager.Manager) error {
 				return builder.ControllerManagedBy(m).Named(name).WatchesRawSource(pods.Source(nil)).
 					Complete(reconcile.Func(func(context.Context, reconcile.Request) (reconcile.Result, error) { return reconcile.Result{}, nil }))

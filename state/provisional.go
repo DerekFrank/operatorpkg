@@ -72,7 +72,7 @@ func (s sourceSlot[K2, C]) realWrite() write {
 }
 
 // storeSlotLocked stores k's slot, or drops it once it has neither a real record nor a hold.
-func (d *builtField[K1, K2, O2, D2, C]) storeSlotLocked(k K1, s sourceSlot[K2, C]) {
+func (d *builtField[K1, K2, O2, D2, N2, C]) storeSlotLocked(k K1, s sourceSlot[K2, C]) {
 	if !s.hasReal && s.held == nil {
 		delete(d.slots, k)
 		return
@@ -100,8 +100,8 @@ func (p *Permit) Surrender() {
 // lock, as Issuer.Issue says. keys are one key for a Deriver keyed by one, and a set for a Deriver keyed by a
 // set. A source whose real contribution already covers value is counted already, and an Issue of no keys is on none,
 // so either issues nothing and succeeds, with an empty Permit, ending a permit source had.
-func (d *builtField[K1, K2, O2, D2, C]) Issue(source K1, keys []K2, value func(real C, exists bool) C, ttl time.Duration,
-	replacing []K1, admit func(key K2, e Entry[O2, D2]) bool) (*Permit, K2, bool) {
+func (d *builtField[K1, K2, O2, D2, N2, C]) Issue(source K1, keys []K2, value func(real C, exists bool) C, ttl time.Duration,
+	replacing []K1, admit func(key K2, e Entry[O2, D2, N2]) bool) (*Permit, K2, bool) {
 	store := d.to
 	expires := d.expiresAt(ttl)
 	store.lock()
@@ -111,7 +111,7 @@ func (d *builtField[K1, K2, O2, D2, C]) Issue(source K1, keys []K2, value func(r
 
 // Jot writes value as source's note on every one of keys, all or none, under the target store's lock, as
 // Notetaker.Jot says.
-func (d *builtField[K1, K2, O2, D2, C]) Jot(source K1, keys []K2, value C, ttl time.Duration, admit func(key K2, e Entry[O2, D2]) bool) (K2, bool) {
+func (d *builtField[K1, K2, O2, D2, N2, C]) Jot(source K1, keys []K2, value C, ttl time.Duration, admit func(key K2, e Entry[O2, D2, N2]) bool) (K2, bool) {
 	store := d.to
 	expires := d.expiresAt(ttl)
 	store.lock()
@@ -122,8 +122,8 @@ func (d *builtField[K1, K2, O2, D2, C]) Jot(source K1, keys []K2, value C, ttl t
 
 // JotAt is Jot of a value the caller computed from the field as it read it, at version, as Notetaker.JotAt says: a
 // field whose version in the entry of any of keys has moved since rejects the write with a *conflict.
-func (d *builtField[K1, K2, O2, D2, C]) JotAt(version uint64, source K1, keys []K2, value C, ttl time.Duration,
-	admit func(key K2, e Entry[O2, D2]) bool) (K2, bool, error) {
+func (d *builtField[K1, K2, O2, D2, N2, C]) JotAt(version uint64, source K1, keys []K2, value C, ttl time.Duration,
+	admit func(key K2, e Entry[O2, D2, N2]) bool) (K2, bool, error) {
 	store := d.to
 	expires := d.expiresAt(ttl)
 	store.lock()
@@ -150,8 +150,8 @@ func (c *conflict) Error() string {
 
 // IssueEach issues a permit for value for each of sources in turn, as Issue does, under one hold of the target store's
 // lock, until one is refused, and returns the permits of those before it, as Issuer.IssueEach says.
-func (d *builtField[K1, K2, O2, D2, C]) IssueEach(sources iter.Seq[K1], keys []K2, value func(real C, exists bool) C, ttl time.Duration,
-	replacing []K1, admit func(key K2, e Entry[O2, D2]) bool) []*Permit {
+func (d *builtField[K1, K2, O2, D2, N2, C]) IssueEach(sources iter.Seq[K1], keys []K2, value func(real C, exists bool) C, ttl time.Duration,
+	replacing []K1, admit func(key K2, e Entry[O2, D2, N2]) bool) []*Permit {
 	store := d.to
 	expires := d.expiresAt(ttl)
 	store.lock()
@@ -168,7 +168,7 @@ func (d *builtField[K1, K2, O2, D2, C]) IssueEach(sources iter.Seq[K1], keys []K
 }
 
 // expiresAt returns when a provisional record written now for ttl expires, or the zero time, never, for a ttl that isn't positive.
-func (d *builtField[K1, K2, O2, D2, C]) expiresAt(ttl time.Duration) time.Time {
+func (d *builtField[K1, K2, O2, D2, N2, C]) expiresAt(ttl time.Duration) time.Time {
 	if ttl <= 0 {
 		return time.Time{}
 	}
@@ -178,8 +178,8 @@ func (d *builtField[K1, K2, O2, D2, C]) expiresAt(ttl time.Duration) time.Time {
 // reserveLocked counts value for source, as Issue and Jot do. A pinned record, a note, is bound to the source object as it is
 // now, or to its absence: it ends once another object, or any for a source that doesn't exist, takes the source's key.
 // An unpinned one, a permit, for a source that doesn't exist yet, binds to the first object that appears.
-func (d *builtField[K1, K2, O2, D2, C]) reserveLocked(source K1, keys []K2, value func(real C, exists bool) C, expires time.Time,
-	replacing []K1, pinned bool, admit func(key K2, e Entry[O2, D2]) bool) (*Permit, K2, bool) {
+func (d *builtField[K1, K2, O2, D2, N2, C]) reserveLocked(source K1, keys []K2, value func(real C, exists bool) C, expires time.Time,
+	replacing []K1, pinned bool, admit func(key K2, e Entry[O2, D2, N2]) bool) (*Permit, K2, bool) {
 	var none K2
 	if d.removed {
 		return nil, none, false
@@ -221,14 +221,14 @@ func (d *builtField[K1, K2, O2, D2, C]) reserveLocked(source K1, keys []K2, valu
 		e := d.to.entryLocked(key)
 		for _, c := range credited {
 			if c.has(key) {
-				d.remove(&e.Derived, c.value)
+				d.remove(&e.Derived, &e.Notes, c.value)
 			}
 		}
 		if had && before.has(key) {
-			d.update(&e.Derived, v, before.value)
+			d.update(&e.Derived, &e.Notes, v, before.value)
 		} else {
 			var zero C
-			d.update(&e.Derived, v, zero)
+			d.update(&e.Derived, &e.Notes, v, zero)
 		}
 		if !admit(key, e) {
 			return nil, key, false
@@ -257,7 +257,7 @@ func (d *builtField[K1, K2, O2, D2, C]) reserveLocked(source K1, keys []K2, valu
 
 // deadlineLocked schedules held to expire at expires, and returns its deadline, or nil for a hold that never expires:
 // one whose expires is the zero time, or any once the Deriver stopped.
-func (d *builtField[K1, K2, O2, D2, C]) deadlineLocked(source K1, held *provisional[K2, C], expires time.Time) *deadline {
+func (d *builtField[K1, K2, O2, D2, N2, C]) deadlineLocked(source K1, held *provisional[K2, C], expires time.Time) *deadline {
 	if d.stopped || expires.IsZero() {
 		return nil
 	}
@@ -265,7 +265,7 @@ func (d *builtField[K1, K2, O2, D2, C]) deadlineLocked(source K1, held *provisio
 }
 
 // sameRecord returns whether a and b hold one value to the same keys, so that holding b in place of a moves nothing.
-func (d *builtField[K1, K2, O2, D2, C]) sameRecord(a, b record[K2, C]) bool {
+func (d *builtField[K1, K2, O2, D2, N2, C]) sameRecord(a, b record[K2, C]) bool {
 	if a.len() != b.len() || !d.equal(a.value, b.value) {
 		return false
 	}
@@ -279,7 +279,7 @@ func (d *builtField[K1, K2, O2, D2, C]) sameRecord(a, b record[K2, C]) bool {
 
 // targetGoneLocked ends the hold on key of each hold there, once key's object went from the target store, moving the
 // field to what the source counts without it, and ends a hold left with no key.
-func (d *builtField[K1, K2, O2, D2, C]) targetGoneLocked(key K2) {
+func (d *builtField[K1, K2, O2, D2, N2, C]) targetGoneLocked(key K2) {
 	for source, s := range d.slots {
 		if s.held == nil || !s.held.record.has(key) {
 			continue
@@ -301,7 +301,7 @@ func (d *builtField[K1, K2, O2, D2, C]) targetGoneLocked(key K2) {
 
 // recordOf returns a provisional record of v for keys: a set for a Deriver keyed by a set, and the one key
 // otherwise.
-func (d *builtField[K1, K2, O2, D2, C]) recordOf(keys []K2, v C) record[K2, C] {
+func (d *builtField[K1, K2, O2, D2, N2, C]) recordOf(keys []K2, v C) record[K2, C] {
 	if d.set {
 		return record[K2, C]{keys: sliceKeys(unique(keys)), set: true, value: v}
 	}
@@ -317,7 +317,7 @@ func (d *builtField[K1, K2, O2, D2, C]) recordOf(keys []K2, v C) record[K2, C] {
 
 // endLocked drops s's provisional record, for its real contribution covering it, a Surrender or a Discard, its TTL,
 // or a Remove.
-func (d *builtField[K1, K2, O2, D2, C]) endLocked(s *sourceSlot[K2, C]) {
+func (d *builtField[K1, K2, O2, D2, N2, C]) endLocked(s *sourceSlot[K2, C]) {
 	s.held.done = true
 	d.to.unscheduleLocked(s.held.expiry)
 	s.held.expiry = nil
@@ -326,7 +326,7 @@ func (d *builtField[K1, K2, O2, D2, C]) endLocked(s *sourceSlot[K2, C]) {
 
 // Discard ends source's provisional record, a permit or a note, and moves the field back to source's real
 // contribution, as Notetaker.Discard says. Discard of a source without one does nothing.
-func (d *builtField[K1, K2, O2, D2, C]) Discard(source K1) {
+func (d *builtField[K1, K2, O2, D2, N2, C]) Discard(source K1) {
 	d.to.lock()
 	defer d.to.unlock()
 	if held := d.slots[source].held; held != nil {
@@ -335,13 +335,13 @@ func (d *builtField[K1, K2, O2, D2, C]) Discard(source K1) {
 }
 
 // release ends held, if it's still source's hold, and moves the field back to source's real contribution.
-func (d *builtField[K1, K2, O2, D2, C]) release(source K1, held *provisional[K2, C]) {
+func (d *builtField[K1, K2, O2, D2, N2, C]) release(source K1, held *provisional[K2, C]) {
 	d.to.lock()
 	defer d.to.unlock()
 	d.releaseLocked(source, held)
 }
 
-func (d *builtField[K1, K2, O2, D2, C]) releaseLocked(source K1, held *provisional[K2, C]) {
+func (d *builtField[K1, K2, O2, D2, N2, C]) releaseLocked(source K1, held *provisional[K2, C]) {
 	s := d.slots[source]
 	if held.done || s.held != held {
 		return
@@ -354,7 +354,7 @@ func (d *builtField[K1, K2, O2, D2, C]) releaseLocked(source K1, held *provision
 }
 
 // expireLocked ends a provisional record whose TTL passed, from the store's expiry heap.
-func (d *builtField[K1, K2, O2, D2, C]) expireLocked(source K1, held *provisional[K2, C]) {
+func (d *builtField[K1, K2, O2, D2, N2, C]) expireLocked(source K1, held *provisional[K2, C]) {
 	held.expiry = nil
 	if held.done {
 		return
@@ -371,9 +371,57 @@ type identity struct{ uid types.UID }
 // Equal reports whether the UIDs are the same.
 func (i identity) Equal(o identity) bool { return i == o }
 
-func identityOf[K comparable, O, D any](_ K, e Entry[O, D]) identity {
+func identityOf[K comparable, O, D, N any](_ K, e Entry[O, D, N]) identity {
 	if o, ok := any(e.Object).(metav1.Object); ok {
 		return identity{uid: o.GetUID()}
 	}
 	return identity{}
+}
+
+// noteSource is the store a Notetaker's notes' sources are in, From's, or the notes' own: the subset of each entry
+// that is its object's UID (identityOf), which binds each note to its source's object.
+type noteSource[KS comparable] interface {
+	uidOf(slot any) (types.UID, bool)
+	current(KS) any
+	synced() bool
+	core() any
+	watch(fn func(KS)) func()
+}
+
+// notesOf builds d, a Notetaker's state in to, writing field, a note field, from src: d holds only notes, no source's
+// real record, so each source's slot is its note alone, and a change of src that replaces or removes a source's object
+// ends its note.
+func notesOf[KS, K comparable, O, D, N any, F Contribution[F, F]](d *builtField[KS, K, O, D, N, F], src noteSource[KS],
+	to *Store[K, O, D, N], field Field[K, O, D, N, F]) {
+	d.uidOf = src.uidOf
+	d.current = src.current
+	d.fromSynced = src.synced
+	if src.core() == any(to.s) {
+		d.fromSynced = func() bool { return true }
+	}
+	d.update = func(_ *D, notes *N, next, prev F) {
+		f := field.at(nil, notes)
+		*f = next.Update(*f, prev)
+	}
+	d.equal = func(prev, next F) bool { return next.Equal(prev) }
+	d.to = to.s
+	d.slots = map[KS]sourceSlot[K, F]{}
+	// No real record covers a note.
+	d.covers = func(_, _ F) bool { return false }
+	d.set = true
+	d.applyFrom = func(k KS) {
+		d.to.lock()
+		defer d.to.unlock()
+		if d.removed || d.slots[k].held == nil {
+			return
+		}
+		// The commit of no real record ends the note if its source object went or another replaced it.
+		d.commitLocked(k, d.current(k), record[K, F]{set: true}, nil, false)
+	}
+	d.to.lock()
+	d.field = d.to.fieldLocked(newRegisteredField(field))
+	d.addToTargetLocked()
+	d.to.unlock()
+	d.unsubscribe = src.watch(d.apply)
+	d.swept.Store(true)
 }

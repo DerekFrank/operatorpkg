@@ -38,54 +38,54 @@ import (
 type StoreOption interface{ storeOption() }
 
 // storeIndex is an index WithIndex builds into a store of K, O and D: an Index or a LabelIndex.
-type storeIndex[K comparable, O, D any] interface {
-	bindLocked(c *core[K, O, D])
+type storeIndex[K comparable, O, D, N any] interface {
+	bindLocked(c *core[K, O, D, N])
 }
 
-type indexOption[K comparable, O, D any] struct{ index storeIndex[K, O, D] }
+type indexOption[K comparable, O, D, N any] struct{ index storeIndex[K, O, D, N] }
 
-func (indexOption[K, O, D]) storeOption() {}
+func (indexOption[K, O, D, N]) storeOption() {}
 
 // WithIndex builds idx, an IndexOn or a LabelIndexOn, into the store, which keeps it from
 // its first entry: an index is bound only as its store is built, so nothing backfills it. One index may be built into
 // any number of stores, into each once; a second WithIndex of it into one store panics.
-func WithIndex[K comparable, O, D any](idx storeIndex[K, O, D]) StoreOption {
-	return indexOption[K, O, D]{index: idx}
+func WithIndex[K comparable, O, D, N any](idx storeIndex[K, O, D, N]) StoreOption {
+	return indexOption[K, O, D, N]{index: idx}
 }
 
 // storeDerived is a Deriver WithDeriver builds into a store of K, O and D.
-type storeDerived[K comparable, O, D any] interface {
-	bind(s *Store[K, O, D])
+type storeDerived[K comparable, O, D, N any] interface {
+	bind(s *Store[K, O, D, N])
 }
 
-type derivedOption[K comparable, O, D any] struct{ derived storeDerived[K, O, D] }
+type derivedOption[K comparable, O, D, N any] struct{ derived storeDerived[K, O, D, N] }
 
-func (derivedOption[K, O, D]) storeOption() {}
+func (derivedOption[K, O, D, N]) storeOption() {}
 
 // WithDeriver builds df, an DeriverOf or a SelfDeriverOf, into the store: the store follows df's source from the
 // moment it's built, after its indexes, in the order of its options, so nothing attaches to a store once it's built.
 // One Deriver may be built into any number of stores, into each once; a second WithDeriver of it into one store
 // panics.
-func WithDeriver[K comparable, O, D any](df storeDerived[K, O, D]) StoreOption {
-	return derivedOption[K, O, D]{derived: df}
+func WithDeriver[K comparable, O, D, N any](df storeDerived[K, O, D, N]) StoreOption {
+	return derivedOption[K, O, D, N]{derived: df}
 }
 
 // bindings are the indexes and Derivers a store's options build into it.
-type bindings[K comparable, O, D any] struct {
-	indexes []storeIndex[K, O, D]
-	derived []storeDerived[K, O, D]
+type bindings[K comparable, O, D, N any] struct {
+	indexes []storeIndex[K, O, D, N]
+	derived []storeDerived[K, O, D, N]
 	// writers are the Issuers and Notetakers WithIssuer and WithNotetaker attach, after the Derivers.
-	writers []storeWriter[K, O, D]
+	writers []storeWriter[K, O, D, N]
 }
 
 // add adds opt to b, if it's an index or a Deriver of a store of K, O and D, and returns whether it is one.
-func (b *bindings[K, O, D]) add(opt StoreOption) bool {
+func (b *bindings[K, O, D, N]) add(opt StoreOption) bool {
 	switch o := opt.(type) {
-	case indexOption[K, O, D]:
+	case indexOption[K, O, D, N]:
 		b.indexes = append(b.indexes, o.index)
-	case derivedOption[K, O, D]:
+	case derivedOption[K, O, D, N]:
 		b.derived = append(b.derived, o.derived)
-	case writerOption[K, O, D]:
+	case writerOption[K, O, D, N]:
 		b.writers = append(b.writers, o.writer)
 	default:
 		return false
@@ -94,7 +94,7 @@ func (b *bindings[K, O, D]) add(opt StoreOption) bool {
 }
 
 // index builds b's indexes into c, which holds no entry yet.
-func (b *bindings[K, O, D]) index(c *core[K, O, D]) {
+func (b *bindings[K, O, D, N]) index(c *core[K, O, D, N]) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, idx := range b.indexes {
@@ -104,7 +104,7 @@ func (b *bindings[K, O, D]) index(c *core[K, O, D]) {
 
 // derive builds b's Derivers into s, in order, and then attaches its Issuers and Notetakers, each to the field it
 // writes, checking the field's wiring.
-func (b *bindings[K, O, D]) derive(s *Store[K, O, D]) {
+func (b *bindings[K, O, D, N]) derive(s *Store[K, O, D, N]) {
 	for _, df := range b.derived {
 		df.bind(s)
 	}
@@ -174,7 +174,7 @@ func keyOf[K comparable]() func(types.NamespacedName) K {
 // through g waits on; a nil g panics. It panics on an option that doesn't
 // configure an object store of S keyed by K, such as another store's, and as NewStore does on the indexes and
 // Derivers it builds in.
-func NewObjectStore[K comparable, S client.Object, D any](from *overlay.Source, g *Gate, opts ...StoreOption) *Store[K, S, D] {
+func NewObjectStore[K comparable, S client.Object, D, N any](from *overlay.Source, g *Gate, opts ...StoreOption) *Store[K, S, D, N] {
 	if g == nil {
 		panic(fmt.Sprintf("NewObjectStore of %T without a gate: every object store joins the gate its readers wait on", *new(S)))
 	}
@@ -182,7 +182,7 @@ func NewObjectStore[K comparable, S client.Object, D any](from *overlay.Source, 
 	in := func(S) bool { return true }
 	var clk clock.WithDelayedExecution = clock.RealClock{}
 	var name string
-	var b bindings[K, S, D]
+	var b bindings[K, S, D, N]
 	for _, opt := range opts {
 		if b.add(opt) {
 			continue
@@ -198,11 +198,11 @@ func NewObjectStore[K comparable, S client.Object, D any](from *overlay.Source, 
 			panic(fmt.Sprintf("%T doesn't configure a store of %T keyed by %T", opt, *new(S), *new(K)))
 		}
 	}
-	c := newCore[K, S, D](clk)
-	n := &objects[K, S, D]{core: c, from: from, key: key, in: in, unsubscribe: func() {}}
+	c := newCore[K, S, D, N](clk)
+	n := &objects[K, S, D, N]{core: c, from: from, key: key, in: in, unsubscribe: func() {}}
 	c.objects = n
 	b.index(c)
-	s := &Store[K, S, D]{Reader[K, S, D]{c}}
+	s := &Store[K, S, D, N]{Reader[K, S, D, N]{c}}
 	b.derive(s)
 	joinGate(s, g, name)
 	if from == nil {
@@ -219,7 +219,7 @@ func NewObjectStore[K comparable, S client.Object, D any](from *overlay.Source, 
 
 // Start waits for an object store's source to sync, then applies every object it holds, until ctx is done. It
 // implements manager.Runnable. A store from NewStore has no source, so Start of one panics.
-func (s *Store[K, O, D]) Start(ctx context.Context) error {
+func (s *Store[K, O, D, N]) Start(ctx context.Context) error {
 	if s.s.objects == nil {
 		panic("Start of a store from NewStore")
 	}
@@ -237,8 +237,8 @@ type feed interface {
 }
 
 // objects follows the overlay's Source of one kind into an object store.
-type objects[K comparable, S client.Object, D any] struct {
-	core *core[K, S, D]
+type objects[K comparable, S client.Object, D, N any] struct {
+	core *core[K, S, D, N]
 	// from is the Source the store follows, or nil for a kind the client doesn't overlay.
 	from *overlay.Source
 	// keyed is from's reads by an objkey.Name, whose informer key apply builds once for its several reads of an object.
@@ -250,13 +250,13 @@ type objects[K comparable, S client.Object, D any] struct {
 	unsubscribe func()
 }
 
-func (n *objects[K, S, D]) synced() bool {
+func (n *objects[K, S, D, N]) synced() bool {
 	return n.swept.Load() && (n.from == nil || n.from.HasSynced())
 }
 
 // start waits for from to sync, then applies every key it holds. Notifications meanwhile apply the newest version too,
 // which is idempotent.
-func (n *objects[K, S, D]) start(ctx context.Context) error {
+func (n *objects[K, S, D, N]) start(ctx context.Context) error {
 	if !n.swept.Load() && toolscache.WaitForCacheSync(ctx.Done(), n.from.HasSynced) {
 		n.sweep()
 	}
@@ -264,7 +264,7 @@ func (n *objects[K, S, D]) start(ctx context.Context) error {
 	return nil
 }
 
-func (n *objects[K, S, D]) stop() { n.unsubscribe() }
+func (n *objects[K, S, D, N]) stop() { n.unsubscribe() }
 
 // sweep applies every key from holds, then delivers each one's entry to the store's subscribers on its own goroutine
 // before it reports the store swept. A notification can commit a key on another goroutine before the sweep reads it,
@@ -272,7 +272,7 @@ func (n *objects[K, S, D]) stop() { n.unsubscribe() }
 // commits nothing, would otherwise let the store report synced before the Derivers from it have run for an object
 // the source held when it synced. Subscribers are level-based, so the extra delivery is a recompute that compares
 // equal.
-func (n *objects[K, S, D]) sweep() {
+func (n *objects[K, S, D, N]) sweep() {
 	for _, name := range n.from.Keys() {
 		n.apply(name)
 		n.core.touch(n.key(name))
@@ -284,7 +284,7 @@ func (n *objects[K, S, D]) sweep() {
 // it's newer than the entry's, so an older read loses to a newer one. A removal has no version, so a read from before a
 // removal can commit after it once from has dropped the object's UID; apply reads again after each commit, and repeats
 // while what it reads isn't what it committed, so the last commit is from a read after every earlier one.
-func (n *objects[K, S, D]) apply(name types.NamespacedName) {
+func (n *objects[K, S, D, N]) apply(name types.NamespacedName) {
 	k := n.key(name)
 	nk := objkey.Of(name)
 	obj, ok := n.read(nk)
@@ -299,7 +299,7 @@ func (n *objects[K, S, D]) apply(name types.NamespacedName) {
 }
 
 // read returns the newest version of the object named name that the store holds, if from holds one it accepts.
-func (n *objects[K, S, D]) read(name objkey.Name) (S, bool) {
+func (n *objects[K, S, D, N]) read(name objkey.Name) (S, bool) {
 	var obj S
 	o, ok := n.keyed.Get(name)
 	if ok {
@@ -314,7 +314,7 @@ func (n *objects[K, S, D]) read(name objkey.Name) (S, bool) {
 // version, such as the cache's copy of an overlay write. A removed object, and one another UID replaced, joins the
 // slot's gone set while from still holds its UID, so a stale read of it loses, and the next object under the name is a
 // new object, which ends the holds on the entry.
-func (n *objects[K, S, D]) commit(name objkey.Name, k K, obj S, ok bool) {
+func (n *objects[K, S, D, N]) commit(name objkey.Name, k K, obj S, ok bool) {
 	c := n.core
 	c.mu.Lock()
 	defer c.unlock()
@@ -341,7 +341,7 @@ func (n *objects[K, S, D]) commit(name objkey.Name, k K, obj S, ok bool) {
 }
 
 // serves returns whether from serves obj, by its UID, under name now, as an object the store accepts.
-func (n *objects[K, S, D]) serves(name objkey.Name, obj S) bool {
+func (n *objects[K, S, D, N]) serves(name objkey.Name, obj S) bool {
 	o, ok := n.read(name)
 	return ok && o.GetUID() == obj.GetUID()
 }
@@ -349,7 +349,7 @@ func (n *objects[K, S, D]) serves(name objkey.Name, obj S) bool {
 // buryLocked removes k's object, and records its UID as gone while from still holds it, so that a stale read of it is
 // dropped. Once from doesn't hold the UID no event of it can arrive, which is what pruneLocked drops a record on, so
 // recording one then would only be undone.
-func (n *objects[K, S, D]) buryLocked(name objkey.Name, k K, cur *slot[S, D]) {
+func (n *objects[K, S, D, N]) buryLocked(name objkey.Name, k K, cur *slot[S, D, N]) {
 	next := *cur
 	next.exists = false
 	var none S
@@ -363,7 +363,7 @@ func (n *objects[K, S, D]) buryLocked(name objkey.Name, k K, cur *slot[S, D]) {
 
 // pruneLocked drops the UIDs gone under k that from no longer holds: from has dropped them, so no read can return them
 // again.
-func (n *objects[K, S, D]) pruneLocked(name objkey.Name, k K) {
+func (n *objects[K, S, D, N]) pruneLocked(name objkey.Name, k K) {
 	cur, ok := n.core.load(k)
 	if !ok || len(cur.gone) == 0 {
 		return

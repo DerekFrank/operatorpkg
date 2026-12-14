@@ -11,33 +11,33 @@ import (
 )
 
 // Entry is an entry of the store of NodeDerived: a *corev1.Node and its NodeDerived.
-type Entry = state.Entry[*corev1.Node, NodeDerived]
+type Entry = state.Entry[*corev1.Node, NodeDerived, struct{}]
 
 // Reader reads the store of NodeDerived.
-type Reader = state.Reader[string, *corev1.Node, NodeDerived]
+type Reader = state.Reader[string, *corev1.Node, NodeDerived, struct{}]
 
 // Store is the store of NodeDerived and its writes.
-type Store = state.Store[string, *corev1.Node, NodeDerived]
+type Store = state.Store[string, *corev1.Node, NodeDerived, struct{}]
 
 // Fields are NodeDerived's fields, by slot, in declaration order: a state.PermitField for one marked
-// +state:permits, which an Issuer issues permits on, a state.NoteField for one marked +state:notes, which a
-// Notetaker writes, and a state.DerivedField, which only Derivers write, for any other.
+// +state:permits, which an Issuer issues permits on, and a state.DerivedField, which only Derivers
+// write, for any other.
 var Fields = struct {
-	Linked   state.DerivedField[string, *corev1.Node, NodeDerived, Linked]
-	Pods     state.DerivedField[string, *corev1.Node, NodeDerived, int]
-	Deleting state.DerivedField[string, *corev1.Node, NodeDerived, bool]
-	Capacity state.DerivedField[string, *corev1.Node, NodeDerived, corev1.ResourceList]
-	Usage    state.DerivedField[string, *corev1.Node, NodeDerived, *Usage]
-	Requests state.DerivedField[string, *corev1.Node, NodeDerived, map[string]int]
+	Linked   state.DerivedField[string, *corev1.Node, NodeDerived, struct{}, Linked]
+	Pods     state.DerivedField[string, *corev1.Node, NodeDerived, struct{}, int]
+	Deleting state.DerivedField[string, *corev1.Node, NodeDerived, struct{}, bool]
+	Capacity state.DerivedField[string, *corev1.Node, NodeDerived, struct{}, corev1.ResourceList]
+	Usage    state.DerivedField[string, *corev1.Node, NodeDerived, struct{}, *Usage]
+	Requests state.DerivedField[string, *corev1.Node, NodeDerived, struct{}, map[string]int]
 }{
-	Linked:   state.DerivedFieldAt[string, *corev1.Node](0, "single.NodeDerived.Linked", func(d *NodeDerived) *Linked { return &d.Linked }, func(a, b Linked) bool { return a == b }),
-	Pods:     state.DerivedFieldAt[string, *corev1.Node](1, "single.NodeDerived.Pods", func(d *NodeDerived) *int { return &d.Pods }, func(a, b int) bool { return a == b }),
-	Deleting: state.DerivedFieldAt[string, *corev1.Node](2, "single.NodeDerived.Deleting", func(d *NodeDerived) *bool { return &d.Deleting }, func(a, b bool) bool { return a == b }),
-	Capacity: state.DerivedFieldAt[string, *corev1.Node](3, "single.NodeDerived.Capacity", func(d *NodeDerived) *corev1.ResourceList { return &d.Capacity }, func(a, b corev1.ResourceList) bool {
+	Linked:   state.DerivedFieldAt[string, *corev1.Node, struct{}](0, "single.NodeDerived.Linked", func(d *NodeDerived) *Linked { return &d.Linked }, func(a, b Linked) bool { return a == b }),
+	Pods:     state.DerivedFieldAt[string, *corev1.Node, struct{}](1, "single.NodeDerived.Pods", func(d *NodeDerived) *int { return &d.Pods }, func(a, b int) bool { return a == b }),
+	Deleting: state.DerivedFieldAt[string, *corev1.Node, struct{}](2, "single.NodeDerived.Deleting", func(d *NodeDerived) *bool { return &d.Deleting }, func(a, b bool) bool { return a == b }),
+	Capacity: state.DerivedFieldAt[string, *corev1.Node, struct{}](3, "single.NodeDerived.Capacity", func(d *NodeDerived) *corev1.ResourceList { return &d.Capacity }, func(a, b corev1.ResourceList) bool {
 		return maps.EqualFunc(a, b, func(x, y resource.Quantity) bool { return x.Cmp(y) == 0 })
 	}),
-	Usage:    state.DerivedFieldAt[string, *corev1.Node](4, "single.NodeDerived.Usage", func(d *NodeDerived) **Usage { return &d.Usage }, func(a, b *Usage) bool { return a == b }),
-	Requests: state.DerivedFieldAt[string, *corev1.Node](5, "single.NodeDerived.Requests", func(d *NodeDerived) *map[string]int { return &d.Requests }, func(a, b map[string]int) bool { return maps.Equal(a, b) }),
+	Usage:    state.DerivedFieldAt[string, *corev1.Node, struct{}](4, "single.NodeDerived.Usage", func(d *NodeDerived) **Usage { return &d.Usage }, func(a, b *Usage) bool { return a == b }),
+	Requests: state.DerivedFieldAt[string, *corev1.Node, struct{}](5, "single.NodeDerived.Requests", func(d *NodeDerived) *map[string]int { return &d.Requests }, func(a, b map[string]int) bool { return maps.Equal(a, b) }),
 }
 
 // Equal reports whether a and b are equal, field by field.
