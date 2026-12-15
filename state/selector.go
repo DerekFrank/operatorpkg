@@ -430,8 +430,10 @@ func (d *builtField[K1, K2, O2, D2, N2, C]) moveHoldLocked(s *sourceSlot[K2, C],
 	next := prev
 	// A hold's keys are a slice of their own, which never aliases its real record's, which a touch moves in place.
 	next.keys = sliceKeys(slices.Clone(keys.slice()))
+	d.unmarkLocked(s.held)
 	d.moveLocked(prev, true, next, true, writeHeld)
 	s.held.record = next
+	d.markLocked(s.held)
 }
 
 // withKey returns keys with key in it or not, as in says: keys itself if it already is, or a new slice.

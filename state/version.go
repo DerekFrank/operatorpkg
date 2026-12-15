@@ -26,7 +26,7 @@ import (
 
 // A field's slot is its index among the fields of its type, a Derived or a Notes type: what its version is kept at. A
 // store's Derived fields and its note fields each number their own slots from 0, which its handles supply, and keep
-// their versions apart (Entry.versions, noteMeta.versions). Only a top-level field of a struct has one,
+// their versions apart (Entry.versions, entryMeta.versions). Only a top-level field of a struct has one,
 // or the whole Derived of a type that isn't a struct: a FieldAt of a field nested in
 // another, or of a promoted one, panics. Slots are per type, not per store, so a Field names its field in every store
 // of the type, and a generated handle supplies its slot. A field is told apart from the type's other fields by the

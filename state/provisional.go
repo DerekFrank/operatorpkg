@@ -38,8 +38,10 @@ type sourceSlot[K2 comparable, C any] struct {
 type provisional[K2 comparable, C any] struct {
 	record record[K2, C]
 	// expiry is the provisional record's deadline in the store's expiry heap, or nil for one that never expires, as
-	// once the Deriver stopped.
+	// once the Deriver stopped, and until is when: each entry it's on records it (markLocked), so that a read hides it
+	// once it's past, before the heap ends it.
 	expiry *deadline
+	until  time.Time
 	// uid is the UID of the source object the record is for, once bound: the source's at Issue, or, for a source that
 	// didn't exist yet, the first that appears. The record ends once the source no longer holds an object of it.
 	uid   types.UID
@@ -191,6 +193,7 @@ func (d *builtField[K1, K2, O2, D2, N2, C]) reserveLocked(source K1, keys []K2, 
 	if !same {
 		d.moveLocked(before, had, next, true, writeHeld)
 	}
+	d.markLocked(held)
 	d.storeSlotLocked(source, s)
 	return &Permit{surrender: func() { d.release(source, held) }}, none, true
 }
@@ -201,7 +204,36 @@ func (d *builtField[K1, K2, O2, D2, N2, C]) deadlineLocked(source K1, held *prov
 	if d.stopped || expires.IsZero() {
 		return nil
 	}
+	held.until = expires
 	return d.to.scheduleLocked(expires, func() { d.expireLocked(source, held) })
+}
+
+// markLocked records held's deadline on each entry it's on, with the end that takes its value out of the field, so
+// that a read hides it once it's past (core.visible), as it hides a note: its real contribution is the zero C while
+// it's held, so the field without it is the field with the zero C in its place. A hold that never expires records
+// nothing.
+func (d *builtField[K1, K2, O2, D2, N2, C]) markLocked(held *provisional[K2, C]) {
+	if held.expiry == nil {
+		return
+	}
+	value := held.record.value
+	end := func(f *D2) {
+		var zero C
+		d.update(f, zero, value)
+	}
+	for i := range held.record.len() {
+		d.to.holdLocked(held.record.at(i), held, held.until, end)
+	}
+}
+
+// unmarkLocked takes held's deadline off each entry it's on, once it ends, moves, or no longer expires.
+func (d *builtField[K1, K2, O2, D2, N2, C]) unmarkLocked(held *provisional[K2, C]) {
+	if held.until.IsZero() {
+		return
+	}
+	for i := range held.record.len() {
+		d.to.holdLocked(held.record.at(i), held, time.Time{}, nil)
+	}
 }
 
 // sameRecord returns whether a and b hold one value to the same keys, so that holding b in place of a moves nothing.
@@ -228,8 +260,10 @@ func (d *builtField[K1, K2, O2, D2, N2, C]) targetGoneLocked(key K2) {
 		if before.len() > 1 {
 			next := before
 			next.keys = sliceKeys(slices.DeleteFunc(slices.Clone(before.keys.few), func(k K2) bool { return k == key }))
+			d.unmarkLocked(s.held)
 			s.held.record = next
 			d.moveLocked(before, true, next, true, writeHeld)
+			d.markLocked(s.held)
 			continue
 		}
 		d.endLocked(&s)
@@ -257,6 +291,7 @@ func (d *builtField[K1, K2, O2, D2, N2, C]) recordOf(keys []K2, v C) record[K2, 
 
 // endLocked drops s's provisional record, for its real contribution covering it, a Surrender, its Until, or a Remove.
 func (d *builtField[K1, K2, O2, D2, N2, C]) endLocked(s *sourceSlot[K2, C]) {
+	d.unmarkLocked(s.held)
 	s.held.done = true
 	d.to.unscheduleLocked(s.held.expiry)
 	s.held.expiry = nil

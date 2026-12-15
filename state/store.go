@@ -38,7 +38,7 @@ type Entry[O, D, N any] struct {
 	Object O
 	// Derived are the fields computed from other stores, written only by Derivers, and the permits an Issuer issues
 	// on them: everything a rebuild of the store from its objects reproduces, and the permits the decisions in flight
-	// hold until their objects count.
+	// hold until their objects count. A read hides a permit whose Until passed, as its expiry will, as it hides a note.
 	Derived D
 	// Notes are the fields Notetakers write, one each: records about the object that no rebuild from the objects
 	// reproduces, such as a NodePool's drift back-off. A store without notes has a struct{}. A read hides a note
@@ -46,9 +46,9 @@ type Entry[O, D, N any] struct {
 	Notes N
 	// versions are the versions of the Derived fields commits changed, which a Field's VersionOf reads, by slot.
 	versions fieldVersions
-	// meta are the versions of the note fields Jots changed and the notes' deadlines, nil for an entry no Jot wrote.
-	// Shared and never changed, as Derived is.
-	meta *noteMeta[N]
+	// meta are the versions of the note fields Jots changed, and the deadlines of the notes and permits on the entry
+	// that expire, nil for an entry with none. Shared and never changed, as Derived is.
+	meta *entryMeta[D, N]
 	// objectVersion is the version the store gave Object when it applied it, from the counter its field versions take
 	// theirs from, so that two reads of an entry hold one object exactly when their objectVersions are equal.
 	objectVersion uint64
@@ -245,8 +245,8 @@ func NewStore[K comparable, O, D, N any](opts ...StoreOption) *Store[K, O, D, N]
 // Get returns key's entry, and whether it exists. An entry that doesn't exist can hold Derived contributions waiting
 // for its object, which Get returns. The object is the store's own, which every reader shares: a caller never changes
 // it, and changes a DeepCopy instead, such as one it writes through the client. Derived is shared too, and never
-// changes. With WithoutPermits, its fields leave out the permits on them, and keep the notes. A note past its Until
-// reads as ended, before its expiry runs, so Get reads the store's clock for an entry with a note that expires: never
+// changes. With WithoutPermits, its fields leave out the permits on them, and keep the notes. A note or a permit past
+// its Until reads as ended, before its expiry runs, so Get reads the store's clock for an entry with one that expires: never
 // call it under a lock the clock's AfterFunc takes, as a fake clock's does.
 func (r Reader[K, O, D, N]) Get(key K, opts ...ReadOption) (Entry[O, D, N], bool) {
 	if withoutPermitsIn(opts) {

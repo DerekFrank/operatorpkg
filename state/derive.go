@@ -238,8 +238,11 @@ func (d *builtField[K1, K2, O2, D2, N2, C]) stop() {
 	}
 	for _, s := range d.slots {
 		if s.held != nil {
+			// The hold no longer expires, so no read hides it.
+			d.unmarkLocked(s.held)
 			d.to.unscheduleLocked(s.held.expiry)
 			s.held.expiry = nil
+			s.held.until = time.Time{}
 		}
 	}
 }

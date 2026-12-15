@@ -96,8 +96,8 @@ type JotOption struct {
 func Since[O, D, N any](read Entry[O, D, N]) JotOption { return JotOption{since: read} }
 
 // Until is the option of a Jot, or of an Issue, that ends the note, or the permit, at deadline on the store's clock:
-// the store expires it then, notifying its entry, and a read of the entry hides a note past its deadline however late
-// the expiry runs. Without it, or with the zero time, a note or a permit never expires. A later Jot replaces the
+// the store expires it then, notifying its entry, and a read of the entry hides a note or a permit past its deadline
+// however late the expiry runs. Without it, or with the zero time, a note or a permit never expires. A later Jot replaces the
 // note's deadline with its own.
 func Until(deadline time.Time) JotOption { return JotOption{until: deadline} }
 
@@ -280,12 +280,15 @@ func (st *notesOf[K, O, D, N, F, C]) expireLocked(key K, w *noteWrite[C]) {
 // never reads it.
 func (st *notesOf[K, O, D, N, F, C]) goneLocked(key K) { st.endLocked(key) }
 
-// noteMeta are an entry's note versions and deadlines: what Jots changed, shared and never changed.
-type noteMeta[N any] struct {
+// entryMeta are an entry's note versions, and the deadlines of the notes and the permits on it that expire: what Jots
+// and Issues changed, shared and never changed.
+type entryMeta[D, N any] struct {
 	// versions are the versions of the note fields, by slot among N's, from the store's one counter.
 	versions fieldVersions
 	// ends are the deadlines of the notes that expire, one per field at most.
 	ends []noteEnd[N]
+	// holds are the deadlines of the permits on the entry that expire, one per permit.
+	holds []holdEnd[D]
 }
 
 // noteEnd is when a note expires, and the func that ends it in an N, which a read of the entry runs once it's past.
@@ -295,8 +298,28 @@ type noteEnd[N any] struct {
 	end   func(*N)
 }
 
+// holdEnd is when a permit on the entry expires, and the func that ends it in a D, which a read of the entry runs once
+// it's past, as it runs a note's end: the permit, by its record (provisional), takes its value out of its field.
+type holdEnd[D any] struct {
+	id    any
+	until time.Time
+	end   func(*D)
+}
+
+// with returns m with what's left of it once ends and holds replace its own, nil for none, sharing versions.
+func (m *entryMeta[D, N]) with(ends []noteEnd[N], holds []holdEnd[D]) *entryMeta[D, N] {
+	next := &entryMeta[D, N]{ends: ends, holds: holds}
+	if m != nil {
+		next.versions = m.versions
+	}
+	if len(next.versions) == 0 && len(ends) == 0 && len(holds) == 0 {
+		return nil
+	}
+	return next
+}
+
 // endsWith returns m's ends with the note at slot ending at until, or none for the zero time, and whether they moved.
-func (m *noteMeta[N]) endsWith(slot int, until time.Time, end func(*N)) ([]noteEnd[N], bool) {
+func (m *entryMeta[D, N]) endsWith(slot int, until time.Time, end func(*N)) ([]noteEnd[N], bool) {
 	var ends []noteEnd[N]
 	if m != nil {
 		ends = m.ends
@@ -318,6 +341,49 @@ func (m *noteMeta[N]) endsWith(slot int, until time.Time, end func(*N)) ([]noteE
 	return next, true
 }
 
+// holdsWith returns m's holds with the permit id ending at until, or without it for the zero time, and whether they
+// moved.
+func (m *entryMeta[D, N]) holdsWith(id any, until time.Time, end func(*D)) ([]holdEnd[D], bool) {
+	var holds []holdEnd[D]
+	if m != nil {
+		holds = m.holds
+	}
+	i := slices.IndexFunc(holds, func(h holdEnd[D]) bool { return h.id == id })
+	if i < 0 && until.IsZero() {
+		return holds, false
+	}
+	next := slices.DeleteFunc(slices.Clone(holds), func(h holdEnd[D]) bool { return h.id == id })
+	if !until.IsZero() {
+		next = append(next, holdEnd[D]{id: id, until: until, end: end})
+	}
+	if len(next) == 0 {
+		next = nil
+	}
+	return next, true
+}
+
+// holdLocked records, on key's entry, that the permit id on it expires at until, with end, which takes it out of a D,
+// or, for the zero time, that it no longer does: the deadline a read hides the permit past (visible). It changes no
+// field and no version, and notifies nothing, as a note's deadline alone moving doesn't. A key without a slot has no
+// entry to record it on.
+func (c *core[K, O, D, N]) holdLocked(key K, id any, until time.Time, end func(*D)) {
+	cur, ok := c.load(key)
+	if !ok {
+		return
+	}
+	holds, moved := cur.entry.meta.holdsWith(id, until, end)
+	if !moved {
+		return
+	}
+	next := *cur
+	var ends []noteEnd[N]
+	if cur.entry.meta != nil {
+		ends = cur.entry.meta.ends
+	}
+	next.entry.meta = cur.entry.meta.with(ends, holds)
+	c.slots.Store(key, &next)
+}
+
 // noteLocked writes key's note at slot with write, ending at until, the zero time never, with end, in a copy of its
 // slot: the field takes a new version if it changed, by changed, which notifies the entry. A write that moves only the
 // note's deadline stores the slot and notifies nothing. A key without a slot has no note to write.
@@ -333,7 +399,11 @@ func (c *core[K, O, D, N]) noteLocked(key K, slot int, changed func(a, b *N) boo
 	if !moved && !endsMoved {
 		return
 	}
-	meta := &noteMeta[N]{ends: ends}
+	var holds []holdEnd[D]
+	if cur.entry.meta != nil {
+		holds = cur.entry.meta.holds
+	}
+	meta := &entryMeta[D, N]{ends: ends, holds: holds}
 	if cur.entry.meta != nil {
 		meta.versions = cur.entry.meta.versions
 	}
@@ -349,16 +419,21 @@ func (c *core[K, O, D, N]) noteLocked(key K, slot int, changed func(a, b *N) boo
 	c.storeLocked(key, cur, &next)
 }
 
-// visible returns e as a read sees it: with each note past its deadline ended, as its expiry, which may run late, will
-// end it. It reads the clock only for an entry with a note that expires.
+// visible returns e as a read sees it: with each note and each permit past its deadline ended, as its expiry, which
+// may run late, will end it. It reads the clock only for an entry with a note or a permit that expires.
 func (c *core[K, O, D, N]) visible(e Entry[O, D, N]) Entry[O, D, N] {
-	if e.meta == nil || len(e.meta.ends) == 0 {
+	if e.meta == nil || len(e.meta.ends) == 0 && len(e.meta.holds) == 0 {
 		return e
 	}
 	now := c.clock.Now()
 	for _, end := range e.meta.ends {
 		if !now.Before(end.until) {
 			end.end(&e.Notes)
+		}
+	}
+	for _, h := range e.meta.holds {
+		if !now.Before(h.until) {
+			h.end(&e.Derived)
 		}
 	}
 	return e

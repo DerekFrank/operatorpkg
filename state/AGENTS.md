@@ -803,13 +803,14 @@ under the target store's one lock.
   the store's clock: the caller computes it, `clk.Now().Add(d)`. Without it,
   neither expires. A later `Jot` or `Issue` moves it. A note past its deadline
   ends at its expiry, which notifies its entry, and a `Get` or `List` reads it
-  as ended from its deadline on, before the expiry runs; a permit is counted
-  until its expiry runs.
+  as ended from its deadline on, before the expiry runs; a permit alike: a read
+  leaves it out of its field from its deadline on, by the same mechanism, and
+  `WithoutPermits` never counts it.
 - **A store expires permits and notes on its clock** (`state.WithClock`): one
   timer per store fires at the head of its expiry heap. An expiry ends the
   permit or note and notifies the entry. One that ends or is replaced drops its
   deadline, and `Close` stops the timer. `Get` and `List` read the clock, to
-  hide a note past its deadline, so never read a store under a lock a fake
+  hide a note or a permit past its deadline, so never read a store under a lock a fake
   clock's `AfterFunc` takes, such as in an `admit`.
 - **A suite steps its fake clock to expire them.** The timer fires through the
   clock's `AfterFunc`, which a fake clock runs in the `Step` that passes it, so
