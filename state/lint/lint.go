@@ -107,6 +107,8 @@ var builders = map[string]builderArgs{
 	"NewObjectStore": storeBuilder,
 	// NewStore(opts...)
 	"NewStore": storeBuilder,
+	// NewSourceStore(src, gate, opts...)
+	"NewSourceStore": storeBuilder,
 	// DeriverOf(source, key, contribution, field, opts...)
 	"DeriverOf": {key: 1, value: 2},
 	// SelfDeriverOf(subset, key, contribution, field, opts...)

@@ -40,7 +40,7 @@ only.
 ## Layout
 
 - **`state`** holds the primitives: `Entry`, `Store` and `Reader`
-  (`NewObjectStore`, `NewStore` and their options), the `Deriver`s
+  (`NewObjectStore`, `NewSourceStore` of a `Source`, `NewStore` and their options), the `Deriver`s
   (`DeriverOf`, `SelfDeriverOf`, `Contribution`) of a `Subset`
   (`SubsetOf`, `ObjectSubset`, or the source's `Reader` for the whole entry),
   the field
@@ -77,6 +77,7 @@ There are two kinds of store. They differ only in where the object comes from:
 | Store | Made with | Object | Written by |
 |---|---|---|---|
 | object store | `NewObjectStore[K, S, D, N](from, g, opts...)`, joining the gate `g` (nil panics), with `WithFilter(func(S) bool)`, `WithClock(clk)`, `WithIndex(idx)`, `WithDeriver(df)`, `WithIssuer(iss)` and `WithNotetaker(n)` | the newest version of each object of kind `S` that `from` holds, keyed by its name for a `string` `K`, and by its namespaced name for a `types.NamespacedName` `K`; any other `K` panics | `from`: the overlay client's `*overlay.Source` for the kind, or nil for a kind the client doesn't overlay, which holds nothing and is synced; in a spec or a benchmark, `statetest.Objects`' |
+| source store | `NewSourceStore[K, O, D, N](src, g, opts...)`, joining the gate `g` (nil panics), with `WithClock(clk)`, `WithEqual(func(a, b O) bool)`, `WithIndex(idx)`, `WithDeriver(df)`, `WithIssuer(iss)` and `WithNotetaker(n)` | the newest version of each object a `Source[K, O]` holds, such as a cloud provider's catalog, applied on the notifying goroutine; an `O` that's a `client.Object` panics | `src` alone: `Get`, `Keys`, `Subscribe`, `HasSynced`, read until it first syncs. `*overlay.Source` is a `Source[types.NamespacedName, client.Object]`, but an API object's store is an object store, which orders its versions by UID and resourceVersion |
 | store | `NewStore[K, O, D, N](opts...)`, with `WithClock(clk)`, `WithEqual(func(a, b O) bool)`, `WithIndex(idx)`, `WithDeriver(df)`, `WithIssuer(iss)` and `WithNotetaker(n)` | a Go type a feed reports, or the zero `O` for an entry that exists only by its contributions | `Feed`, and the `Deriver`s, `Issuer`s and `Notetaker`s built into it, whose contributions, permits and notes among them, keep an entry |
 
 - **A store is complete once built.** Its indexes (`WithIndex`),
@@ -131,8 +132,17 @@ There are two kinds of store. They differ only in where the object comes from:
   filter, or whose objects cost memory to hold, measured first.
 - **An object store is a manager runnable.** `Start` waits for its source to
   sync, then applies every key the source holds. A store whose source has
-  synced when it's built applies them then. `Start` of a `NewStore` store
-  panics: it has no source.
+  synced when it's built applies them then. A source store is one too, the
+  same way. `Start` of a `NewStore` store panics: it has no source.
+- **A source store applies a `Source`'s newest version of a key on the
+  goroutine that notified it,** as an object store does, reading `Get`
+  without its lock and again after each commit until what it read is what it
+  committed, so of two concurrent applies of one key the last commit is from
+  the newest read. A write that returns once its source has notified it
+  returns once the store holds it, and every `Deriver` from the store has run:
+  read-your-writes for the goroutine that wrote the source. An object equal to
+  the one held, by `WithEqual` or `reflect.DeepEqual`, keeps the held one and
+  notifies no one. `Feed` of a source store panics: its source feeds it.
 - **A feed upserts one entry with `Feed(key, obj)`.** `Feed` with the zero
   object drops the object, and the entry with it unless something contributes
   to it. An object equal to the one held, by `WithEqual`'s func or else
@@ -142,7 +152,7 @@ There are two kinds of store. They differ only in where the object comes from:
 - **`Reader`** is a store's read-only handle: `Get`, `List`, `Synced` and
   `Source`, a controller's one way to follow a store. A consumer exports
   Readers. See [Reading](#reading) and [Reacting](#reacting).
-- **`Synced`** is true once an object store's source has synced and it has
+- **`Synced`** is true once an object or source store's source has synced and it has
   applied every key the source held then, and every `Deriver` built into a
   store has applied its source. A `NewStore` store no `Deriver` writes is
   synced from the start.
@@ -977,7 +987,7 @@ controllerruntime.NewControllerManagedBy(m).
    order they were built, so there's no list of stores to keep. It names a
    store after its type, or `WithName(kind)` for a type that doesn't say its
    kind, such as an interface or a type named `Object`.
-2. **`g.RegisterHydrators` adds each object store that joined to the
+2. **`g.RegisterHydrators` adds each object or source store that joined to the
    manager, once,** as a runnable, so there's no list of stores to add.
 3. **What fills the state from outside the stores' sources joins the gate
    with a hook,** `g.Await(name, pending)`, where `pending` returns what of
@@ -1171,8 +1181,10 @@ and who may write them, are the consumer's own lint.
 
 ## Adding state
 
-1. Find the source: an API object (an object store), a Go type a feed reports
-   or a key alone (a `NewStore` store), or another store's entries (a
+1. Find the source: an API object (an object store), a keyed set held
+   outside the stores, such as a cloud provider's catalog, behind a `Source`
+   (a source store), a Go type a feed reports or a key alone (a `NewStore`
+   store), or another store's entries (a
    `Deriver` onto an entry).
 2. Put the fields on the entry of the object they describe, and comment each
    with what it holds, which store feeds it, and when a source stops counting.

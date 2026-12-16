@@ -217,8 +217,9 @@ func NewObjectStore[K comparable, S client.Object, D, N any](from *overlay.Sourc
 	return s
 }
 
-// Start waits for an object store's source to sync, then applies every object it holds, until ctx is done. It
-// implements manager.Runnable. A store from NewStore has no source, so Start of one panics.
+// Start waits for the source of an object store, or of a store from NewSourceStore, to sync, then applies every object
+// it holds, until ctx is done. It implements manager.Runnable. A store from NewStore has no source, so Start of one
+// panics.
 func (s *Store[K, O, D, N]) Start(ctx context.Context) error {
 	if s.s.objects == nil {
 		panic("Start of a store from NewStore")
@@ -226,7 +227,7 @@ func (s *Store[K, O, D, N]) Start(ctx context.Context) error {
 	return s.s.objects.start(ctx)
 }
 
-// feed keeps an object store current: it follows the store's source.
+// feed keeps an object store, or a store from NewSourceStore, current: it follows the store's source.
 type feed interface {
 	// start waits for the source to sync, then applies every key it holds, until ctx is done.
 	start(ctx context.Context) error

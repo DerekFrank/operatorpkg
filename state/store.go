@@ -129,7 +129,8 @@ type core[K comparable, O, D, N any] struct {
 	// writing is one more than the index in pending of the change of the write whose terms the selector Derivers
 	// re-resolve (touchedLocked), or 0: what they contribute to the written key in the same commit merges into it.
 	writing int
-	// objects follows an object store's source, the overlay's Source of its kind; it's nil in a store from NewStore.
+	// objects follows the source of an object store, the overlay's Source of its kind, or of a store from
+	// NewSourceStore; it's nil in a store from NewStore.
 	objects feed
 	// sources are the Derivers into the store, by Deriver; it's synced once they are.
 	sources map[any]func() bool
@@ -406,11 +407,11 @@ func (s *Store[K, O, D, N]) Close() {
 }
 
 // Feed sets key's object in a store from NewStore, or removes it with the zero object, which drops the entry unless
-// something still contributes to it. An object store's source feeds it, so Feed of one panics.
+// something still contributes to it. An object store's or a source store's source feeds it, so Feed of one panics.
 func (s *Store[K, O, D, N]) Feed(key K, obj O) {
 	c := s.s
 	if c.objects != nil {
-		panic("Feed of an object store")
+		panic("Feed of an object store or a source store")
 	}
 	c.mu.Lock()
 	c.feedLocked(key, obj, !reflect.ValueOf(&obj).Elem().IsZero())

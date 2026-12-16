@@ -55,8 +55,8 @@ const (
 //
 // The gate opens once, and stays open: a store or hook joining after it's open doesn't hold it.
 //
-// The gate also records each store that joins it: RegisterHydrators adds each object store among them to the manager,
-// and Close closes them all, so a consumer keeps no list of its stores.
+// The gate also records each store that joins it: RegisterHydrators adds each object or source store among them to
+// the manager, and Close closes them all, so a consumer keeps no list of its stores.
 //
 //	g := state.NewGate()
 //	pods := state.NewObjectStore[types.NamespacedName, *corev1.Pod, PodFields](podSource, g)
@@ -97,7 +97,8 @@ type gateCheck struct {
 // joinedStore is a store that joined the gate.
 type joinedStore struct {
 	close func()
-	// runnable is an object store, which follows its source once a manager starts it, or nil for a store from NewStore.
+	// runnable is an object store or a source store, which follows its source once a manager starts it, or nil for a
+	// store from NewStore.
 	runnable manager.Runnable
 }
 
@@ -244,11 +245,11 @@ func (g *Gate) Register(ctx context.Context, m manager.Manager, controllers ...c
 	return register(ctx, gatedManager{Manager: m, done: g.done}, controllers)
 }
 
-// RegisterHydrators adds each object store that joined the gate to m, as a runnable that applies what its source holds
-// once m's caches sync, each once however many times it's called, and registers hydrators with m: what fills the state
-// from outside the stores' sources, such as a feed into a NewStore store, whose hooks the gate waits on. Neither is
-// held by the gate, which it would hold in turn; a hydrator waits only on the stores it reads, through its sources, and
-// loses its warmup, as Register's controllers do, since its sources are stores too.
+// RegisterHydrators adds each object or source store that joined the gate to m, as a runnable that applies what its
+// source holds once m's caches sync, each once however many times it's called, and registers hydrators with m: what
+// fills the state from outside the stores' sources, such as a feed into a NewStore store, whose hooks the gate waits
+// on. Neither is held by the gate, which it would hold in turn; a hydrator waits only on the stores it reads, through
+// its sources, and loses its warmup, as Register's controllers do, since its sources are stores too.
 func (g *Gate) RegisterHydrators(ctx context.Context, m manager.Manager, hydrators ...controller.Controller) error {
 	g.mu.Lock()
 	stores := g.stores[g.added:]
