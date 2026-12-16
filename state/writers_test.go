@@ -182,18 +182,6 @@ var _ = ginkgo.Describe("Issuer", func() {
 		clk.Step(24 * time.Hour)
 		Expect(fields(s, "y").Backoff).To(Equal(backoff{Level: 2}), "a permit without Until, held")
 	})
-	ginkgo.It("should issue each of a set of sources until the one Until", func() {
-		clk := clocktesting.NewFakeClock(time.Now())
-		iss := IssuerOf(backoffPermit)
-		s := newPools(WithClock(clk), WithDeriver(driftedBackoff()), WithIssuer(iss))
-		s.Feed("x", "pool x")
-		permits := iss.IssueEach(func(yield func(string) bool) { yield("x") }, []string{"x"},
-			func(backoff, bool) backoff { return backoff{Level: 3} }, nil, admitAll, Until(clk.Now().Add(time.Minute)))
-		Expect(permits).To(HaveLen(1))
-		Expect(fields(s, "x").Backoff).To(Equal(backoff{Level: 3}))
-		clk.Step(time.Minute)
-		Eventually(func() backoff { return fields(s, "x").Backoff }).Should(Equal(backoff{}))
-	})
 	ginkgo.It("should panic on an Issue Since a read, which only a Jot takes", func() {
 		iss := IssuerOf(backoffPermit)
 		s := newPools(WithDeriver(driftedBackoff()), WithIssuer(iss))

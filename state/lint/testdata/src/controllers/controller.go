@@ -67,7 +67,7 @@ type Controller struct {
 }
 
 // active is the handle of Counts' Active.
-var active state.Field[Counts, struct{}, int]
+var active state.DerivedField[Counts, struct{}, int]
 
 // activePermits is the permit field active writes.
 var activePermits state.PermitField[string, string, string, Counts, struct{}, int]

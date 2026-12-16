@@ -25,6 +25,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	"github.com/awslabs/operatorpkg/state"
+	"github.com/awslabs/operatorpkg/state/internal/gatehook"
 	impl "github.com/awslabs/operatorpkg/state/internal/statetest"
 )
 
@@ -92,3 +93,8 @@ func DerivedOf[K comparable, O, D, N any](r state.Reader[K, O, D, N], key K) D {
 	e, _ := r.Get(key)
 	return e.Derived
 }
+
+// Pending returns the first check of g, in the order they joined, that isn't hydrated: its name, the store's or the
+// hook's, and what it says it waits on, which is the name for a store. It returns "", "" once every check is hydrated.
+// Unlike g.Hydrated, it doesn't open the gate.
+func Pending(g *state.Gate) (name, detail string) { return gatehook.Pending(g) }

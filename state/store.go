@@ -44,7 +44,7 @@ type Entry[O, D, N any] struct {
 	// reproduces, such as a NodePool's drift back-off. A store without notes has a struct{}. A read hides a note
 	// whose Until passed, as its expiry will.
 	Notes N
-	// versions are the versions of the Derived fields commits changed, which a Field's VersionOf reads, by slot.
+	// versions are the versions of the Derived fields commits changed, which a handle's VersionOf reads, by slot.
 	versions fieldVersions
 	// meta are the versions of the note fields Jots changed, and the deadlines of the notes and permits on the entry
 	// that expire, nil for an entry with none. Shared and never changed, as Derived is.
@@ -249,15 +249,15 @@ func NewStore[K comparable, O, D, N any](opts ...StoreOption) *Store[K, O, D, N]
 // changes. With WithoutPermits, its fields leave out the permits on them, and keep the notes. A note or a permit past
 // its Until reads as ended, before its expiry runs, so Get reads the store's clock for an entry with one that expires: never
 // call it under a lock the clock's AfterFunc takes, as a fake clock's does.
-func (r Reader[K, O, D, N]) Get(key K, opts ...ReadOption) (Entry[O, D, N], bool) {
+func (r Reader[K, O, D, N]) Get(key K, opts ...readOption) (Entry[O, D, N], bool) {
 	if withoutPermitsIn(opts) {
 		return r.unheld(key)
 	}
 	return r.get(key)
 }
 
-// ReadOption is an option of a read: a Reader's Get or List, or an Index's List. WithoutPermits is the one there is.
-type ReadOption struct {
+// readOption is an option of a read: a Reader's Get or List, or an Index's List. WithoutPermits is the one there is.
+type readOption struct {
 	withoutPermits bool
 }
 
@@ -266,10 +266,10 @@ type ReadOption struct {
 // permit were, and its Notes as they are, since nothing real replaces a note. Each entry keeps them beside
 // its Derived fields while a permit sets them apart, so such a read takes no lock, and is of the same moment as the
 // entry.
-func WithoutPermits() ReadOption { return ReadOption{withoutPermits: true} }
+func WithoutPermits() readOption { return readOption{withoutPermits: true} }
 
 // withoutPermitsIn returns whether opts has WithoutPermits.
-func withoutPermitsIn(opts []ReadOption) bool {
+func withoutPermitsIn(opts []readOption) bool {
 	for _, o := range opts {
 		if o.withoutPermits {
 			return true
@@ -297,7 +297,7 @@ func (r Reader[K, O, D, N]) get(key K) (Entry[O, D, N], bool) {
 // moments. Each object is the store's own, as Get's is, its notes are as Get reads them, and its fields leave out the
 // permits WithoutPermits. Listing the
 // entries that return a value, such as the pods bound to a Node, is an Index's List.
-func (r Reader[K, O, D, N]) List(opts ...ReadOption) iter.Seq2[K, Entry[O, D, N]] {
+func (r Reader[K, O, D, N]) List(opts ...readOption) iter.Seq2[K, Entry[O, D, N]] {
 	if !withoutPermitsIn(opts) {
 		return r.list()
 	}
@@ -506,7 +506,7 @@ func (c *core[K, O, D, N]) committedLocked(f *registeredField[D], key K, cur, ne
 }
 
 // apartLocked returns unheld, the fields without holds of an entry whose Derived fields are derived, or nil once every
-// field the store's Derivers write is the same in both, by its FieldAt's equal.
+// field the store's Derivers write is the same in both, by its handle's equal.
 func (c *core[K, O, D, N]) apartLocked(derived, unheld *D) *D {
 	for _, f := range c.fields {
 		if f.permits && f.changed(derived, unheld) {

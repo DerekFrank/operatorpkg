@@ -122,7 +122,7 @@ func termOf[K comparable, O, D, N any, V comparable](idx *Index[K, O, D, N, V], 
 // not tolerate.
 func (x *Index[K, O, D, N, V]) anyTerm() term { return term{Index: x, Value: anyValue{}} }
 
-// anyTermer is an *Index, of whatever key, object, fields and value, as a LabelFilter's Reads name it.
+// anyTermer is an *Index, of whatever key, object, fields and value, as a labelFilter's Reads name it.
 type anyTermer interface{ anyTerm() term }
 
 func (x *indexState[K, O, D, N, V]) postingsLocked(value any) iter.Seq[K] {

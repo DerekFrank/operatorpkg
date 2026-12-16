@@ -97,7 +97,7 @@ func (c *catalog) set(key string, price int, ok bool) {
 // totalFields is the sum of every price of a catalog, under one key.
 type totalFields struct{ Total int }
 
-var totalField = FieldAt[string, string, struct{}](0, "totalFields.Total", func(f *totalFields) *int { return &f.Total }, func(a, b int) bool { return a == b })
+var totalField = fieldAt[string, string, struct{}](0, "totalFields.Total", func(f *totalFields) *int { return &f.Total }, func(a, b int) bool { return a == b })
 
 var _ = ginkgo.Describe("NewSourceStore", func() {
 	var src *catalog

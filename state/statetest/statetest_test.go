@@ -33,7 +33,7 @@ import (
 // nodePods counts the pods bound to a Node.
 type nodePods struct{ Pods int }
 
-var podsField = state.FieldAt[string, *corev1.Node, struct{}](0, "nodePods.Pods", func(f *nodePods) *int { return &f.Pods }, func(a, b int) bool { return a == b })
+var podsField = state.DerivedFieldAt[string, *corev1.Node, struct{}](0, "nodePods.Pods", func(f *nodePods) *int { return &f.Pods }, func(a, b int) bool { return a == b })
 
 func boundPod(name, node string) *corev1.Pod {
 	return &corev1.Pod{
@@ -71,4 +71,21 @@ func TestKeysAndDerivedOf(t *testing.T) {
 		Should(Equal(nodePods{Pods: 2}), "want what counts toward a Node the store hasn't seen yet")
 	_, ok := nodes.Get("n1")
 	g.Expect(ok).To(BeFalse(), "want the Node's entry missing until its object arrives")
+}
+
+func TestPending(t *testing.T) {
+	g := NewWithT(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	objects := statetest.NewUnsyncedObjects()
+	gate := state.NewGate()
+	pods := state.NewObjectStore[types.NamespacedName, *corev1.Pod, struct{}, struct{}](objects.Source(&corev1.Pod{}), gate, state.WithName("Pod"))
+	defer pods.Close()
+	go func() { _ = pods.Start(ctx) }()
+
+	name, detail := statetest.Pending(gate)
+	g.Expect([]string{name, detail}).To(Equal([]string{"Pod", "Pod"}), "want the unsynced store")
+	objects.SetSynced()
+	g.Eventually(func() string { name, _ := statetest.Pending(gate); return name }).WithTimeout(5*time.Second).Should(BeEmpty(), "want nothing once the store syncs")
+	g.Expect(gate.Hydrated()).To(BeTrue())
 }

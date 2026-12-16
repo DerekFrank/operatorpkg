@@ -100,7 +100,7 @@ func (x *indexState[K, O, D, N, V]) descriptor() any { return x.index }
 //
 // Each object is the store's own, as Reader.List's are, and its fields leave out what's held WithoutPermits. It panics
 // if WithIndex didn't build the index into store.
-func (x *Index[K, O, D, N, V]) List(store Reader[K, O, D, N], v V, opts ...ReadOption) iter.Seq2[K, Entry[O, D, N]] {
+func (x *Index[K, O, D, N, V]) List(store Reader[K, O, D, N], v V, opts ...readOption) iter.Seq2[K, Entry[O, D, N]] {
 	unheld := withoutPermitsIn(opts)
 	r := Reader[K, O, D, N]{store.s}
 	ks, _ := x.in(store.s).keys.Load(v)

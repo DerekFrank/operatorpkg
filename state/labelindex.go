@@ -257,12 +257,12 @@ func (x *labelState[K, O, D, N]) holdsLocked(value any, key K) bool {
 	}
 }
 
-// LabelFilter is a label selector's post-filter, for what labels can't say, such as whether a DaemonSet tolerates a
+// labelFilter is a label selector's post-filter, for what labels can't say, such as whether a DaemonSet tolerates a
 // Node's taints: Matches reads one entry; Reads are the indexes of the store, each an *Index built into it, whose
 // values Matches reads, so that a write that moves an entry's value in any of them re-checks the entry; and Equal
 // compares it with another, so that a selector of an equal filter resolves nothing anew. Reads of anything but an
 // *Index panics.
-type LabelFilter[K comparable, O, D, N any, F any] interface {
+type labelFilter[K comparable, O, D, N any, F any] interface {
 	Equaler[F]
 	Matches(K, Entry[O, D, N]) bool
 	Reads() []any
@@ -271,7 +271,7 @@ type LabelFilter[K comparable, O, D, N any, F any] interface {
 // labelSelector is the selector of the entries whose labels match any of selectors, and that filter keeps. Its
 // alternatives are first, then rest, n in all, so that the selector of one, the common one, is one allocation, its
 // own, and a pointer to it is a GenericSelector without another.
-type labelSelector[K comparable, O, D, N any, F LabelFilter[K, O, D, N, F]] struct {
+type labelSelector[K comparable, O, D, N any, F labelFilter[K, O, D, N, F]] struct {
 	idx    *LabelIndex[K, O, D, N]
 	filter F
 	n      int
@@ -302,7 +302,12 @@ type labelAlt struct {
 // entry for an alternative that an entry without its keys may match, and every value of each index filter Reads. A write
 // re-checks the entry it wrote alone. No selectors selects nothing; labels.Everything() selects every entry. Resolving
 // it through a store WithIndex didn't build idx into panics.
-func MatchingLabels[K comparable, O, D, N any, F LabelFilter[K, O, D, N, F]](idx *LabelIndex[K, O, D, N], filter F, selectors ...labels.Selector) GenericSelector[K] {
+//
+// filter is a post-filter for what labels can't say, such as whether a DaemonSet tolerates a Node's taints: its
+// Matches(key, entry) reads one entry; its Reads() are the *Index values of the store that Matches reads, so that a
+// write that moves an entry's value in any of them re-checks the entry, any other panicking; and its Equal compares it
+// with another, so that a selector of an equal filter resolves nothing anew.
+func MatchingLabels[K comparable, O, D, N any, F labelFilter[K, O, D, N, F]](idx *LabelIndex[K, O, D, N], filter F, selectors ...labels.Selector) GenericSelector[K] {
 	s := &labelSelector[K, O, D, N, F]{idx: idx, filter: filter, n: len(selectors)}
 	if len(selectors) > 1 {
 		s.rest = make([]labelAlt, len(selectors)-1)
@@ -414,11 +419,11 @@ func (s *labelSelector[K, O, D, N, F]) terms() []term {
 	return terms
 }
 
-// readTerm returns the term of every value of idx, an index a LabelFilter Reads.
+// readTerm returns the term of every value of idx, an index a labelFilter Reads.
 func readTerm(idx any) term {
 	x, ok := idx.(anyTermer)
 	if !ok {
-		panic(fmt.Sprintf("a LabelFilter Reads %T, which isn't an *Index", idx))
+		panic(fmt.Sprintf("a labelFilter Reads %T, which isn't an *Index", idx))
 	}
 	return x.anyTerm()
 }

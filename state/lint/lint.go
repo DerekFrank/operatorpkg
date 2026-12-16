@@ -34,7 +34,7 @@ limitations under the License.
 //     them, as Main does; UnreadFields says what it follows. Tests excluded but for the Contribution's own test.
 //   - writers: a Derived field is written by Derivers, or by Derivers plus one Issuer, and a Notes field by one
 //     Notetaker, which the store's builder checks as it attaches each Issuer and Notetaker; and the receipts an Issuer
-//     issues aren't lost: every path from an Issue* that returns permits, such as an Issuer's Issue or IssueEach,
+//     issues aren't lost: every path from an Issue* that returns permits, such as an Issuer's Issue,
 //     surrenders them, returns them, stores them on a field or passes them on, such as to a write that surrenders them
 //     if it definitely fails, before it returns or loops back to the Issue*. The check is approximate; checkIssue says how.
 //     A note field has one NotetakerOf in its package, and a Jot passes Since exactly when its Notetaker was built

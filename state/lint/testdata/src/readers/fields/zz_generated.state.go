@@ -7,7 +7,7 @@ import "github.com/awslabs/operatorpkg/state"
 type Entry = state.Entry[int, Derived, struct{}]
 
 var Fields = struct {
-	Input, Output, First, Second, Looped, Cycled state.Field[Derived, struct{}, int]
+	Input, Output, First, Second, Looped, Cycled state.DerivedField[Derived, struct{}, int]
 }{}
 
 // Equal reads every field, which, generated, is no reader of any.

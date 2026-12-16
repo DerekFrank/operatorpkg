@@ -19,7 +19,6 @@ package state
 import (
 	"context"
 	"fmt"
-	"iter"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -61,16 +60,16 @@ func (b backoff) Equal(o backoff) bool            { return b == o }
 // poolHandles are poolFields' handles, by slot in declaration order, as state-gen generates them: each field compared
 // with its equal, so a write that leaves it equal moves no version.
 var poolHandles = struct {
-	Usage    Field[string, string, poolFields, poolNotes, poolUsage]
-	Reserved Field[string, string, poolFields, poolNotes, int]
-	Claims   Field[string, string, poolFields, poolNotes, int]
-	Backoff  Field[string, string, poolFields, poolNotes, backoff]
+	Usage    baseField[string, string, poolFields, poolNotes, poolUsage]
+	Reserved baseField[string, string, poolFields, poolNotes, int]
+	Claims   baseField[string, string, poolFields, poolNotes, int]
+	Backoff  baseField[string, string, poolFields, poolNotes, backoff]
 	Noted    NoteField[string, string, poolFields, poolNotes, backoff, backoff]
 }{
-	Usage:    FieldAt[string, string, poolNotes](0, "poolFields.poolUsage", func(f *poolFields) *poolUsage { return &f.poolUsage }, func(a, b poolUsage) bool { return a == b }),
-	Reserved: FieldAt[string, string, poolNotes](1, "poolFields.Reserved", func(f *poolFields) *int { return &f.Reserved }, func(a, b int) bool { return a == b }),
-	Claims:   FieldAt[string, string, poolNotes](2, "poolFields.Claims", func(f *poolFields) *int { return &f.Claims }, func(a, b int) bool { return a == b }),
-	Backoff:  FieldAt[string, string, poolNotes](3, "poolFields.Backoff", func(f *poolFields) *backoff { return &f.Backoff }, func(a, b backoff) bool { return a == b }),
+	Usage:    fieldAt[string, string, poolNotes](0, "poolFields.poolUsage", func(f *poolFields) *poolUsage { return &f.poolUsage }, func(a, b poolUsage) bool { return a == b }),
+	Reserved: fieldAt[string, string, poolNotes](1, "poolFields.Reserved", func(f *poolFields) *int { return &f.Reserved }, func(a, b int) bool { return a == b }),
+	Claims:   fieldAt[string, string, poolNotes](2, "poolFields.Claims", func(f *poolFields) *int { return &f.Claims }, func(a, b int) bool { return a == b }),
+	Backoff:  fieldAt[string, string, poolNotes](3, "poolFields.Backoff", func(f *poolFields) *backoff { return &f.Backoff }, func(a, b backoff) bool { return a == b }),
 	Noted:    NoteFieldAt[string, string, poolFields, backoff](0, "poolNotes.Backoff", func(n *poolNotes) *backoff { return &n.Backoff }, func(a, b backoff) bool { return a == b }),
 }
 
@@ -103,8 +102,8 @@ var usageField = poolHandles.Usage
 
 // usageOn is usageField of a store of Node objects keyed by K: a Field names its store's key and object, so each kind
 // of store whose Derived fields are a poolFields has its own handle on them.
-func usageOn[K comparable]() Field[K, *corev1.Node, poolFields, poolNotes, poolUsage] {
-	return FieldAt[K, *corev1.Node, poolNotes](0, "poolFields.poolUsage", func(f *poolFields) *poolUsage { return &f.poolUsage }, func(a, b poolUsage) bool { return a == b })
+func usageOn[K comparable]() baseField[K, *corev1.Node, poolFields, poolNotes, poolUsage] {
+	return fieldAt[K, *corev1.Node, poolNotes](0, "poolFields.poolUsage", func(f *poolFields) *poolUsage { return &f.poolUsage }, func(a, b poolUsage) bool { return a == b })
 }
 
 type (
@@ -195,7 +194,7 @@ func (c poolCPU) Update(f int64, prev poolCPU) int64 {
 
 func (c poolCPU) Equal(o poolCPU) bool { return c == o }
 
-var cpuField = FieldAt[string, string, struct{}](0, "clusterFields.CPU", func(f *clusterFields) *int64 { return &f.CPU }, func(a, b int64) bool { return a == b })
+var cpuField = fieldAt[string, string, struct{}](0, "clusterFields.CPU", func(f *clusterFields) *int64 { return &f.CPU }, func(a, b int64) bool { return a == b })
 
 // counted counts its Update calls, those on the zero counted that remove a source apart, to check how a Deriver
 // dispatches.
@@ -209,7 +208,7 @@ type dispatches struct{ Updates, Removes, CPU int64 }
 // dispatchFields holds the dispatches a Deriver counts, the one field its counted contributions write.
 type dispatchFields struct{ dispatches }
 
-var dispatchesField = FieldAt[string, string, struct{}](0, "dispatchFields.dispatches", func(f *dispatchFields) *dispatches { return &f.dispatches },
+var dispatchesField = fieldAt[string, string, struct{}](0, "dispatchFields.dispatches", func(f *dispatchFields) *dispatches { return &f.dispatches },
 	func(a, b dispatches) bool { return a == b })
 
 func (c counted) Update(f dispatches, prev counted) dispatches {
@@ -234,7 +233,7 @@ var _ = ginkgo.Describe("Join", func() {
 			return e.Object.OwnerReferences[0].Name
 		}, func(name string, _ Entry[*corev1.Node, struct{}, struct{}]) Value[string] {
 			return Value[string]{V: name}
-		}, FieldAt[string, *corev1.Node, struct{}](0, "linked.Node", func(f *linked) *string { return &f.Node }, func(a, b string) bool { return a == b }))))
+		}, fieldAt[string, *corev1.Node, struct{}](0, "linked.Node", func(f *linked) *string { return &f.Node }, func(a, b string) bool { return a == b }))))
 		put(nodeClaims, nodeClaim("a", "x", 1, "2"))
 		node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node-a", UID: "node-a", ResourceVersion: "3"}}
 		put(nodes, node)
@@ -252,7 +251,7 @@ var _ = ginkgo.Describe("Join", func() {
 type linked struct{ Node string }
 
 // linkedField is the field a Node contributes its name to.
-var linkedField = FieldAt[string, string, struct{}](0, "linked.Node", func(f *linked) *string { return &f.Node }, func(a, b string) bool { return a == b })
+var linkedField = fieldAt[string, string, struct{}](0, "linked.Node", func(f *linked) *string { return &f.Node }, func(a, b string) bool { return a == b })
 
 var _ = ginkgo.Describe("Store", func() {
 	ginkgo.It("should drop a key once nothing contributes", func() {
@@ -687,12 +686,6 @@ var _ = ginkgo.Describe("NewStore WithEqual", func() {
 func (d *builtField[K1, K2, O2, D2, N2, C]) issue(source K1, keys []K2, value func(real C, exists bool) C, ttl time.Duration,
 	replacing []K1, admit func(key K2, e Entry[O2, D2, N2]) bool) (*Permit, K2, bool) {
 	return d.Issue(source, keys, value, d.untilAfter(ttl), replacing, admit)
-}
-
-// issueEach is IssueEach of permits that end ttl from now, as issue is.
-func (d *builtField[K1, K2, O2, D2, N2, C]) issueEach(sources iter.Seq[K1], keys []K2, value func(real C, exists bool) C, ttl time.Duration,
-	replacing []K1, admit func(key K2, e Entry[O2, D2, N2]) bool) []*Permit {
-	return d.IssueEach(sources, keys, value, d.untilAfter(ttl), replacing, admit)
 }
 
 func (d *builtField[K1, K2, O2, D2, N2, C]) untilAfter(ttl time.Duration) time.Time {

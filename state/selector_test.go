@@ -51,7 +51,7 @@ type (
 // targetUsage and targetClaims are the targets' handles on the usage and claims of their poolFields.
 var (
 	targetUsage  = usageOn[string]()
-	targetClaims = FieldAt[string, *corev1.Node, poolNotes](2, "poolFields.Claims", func(f *poolFields) *int { return &f.Claims }, func(a, b int) bool { return a == b })
+	targetClaims = fieldAt[string, *corev1.Node, poolNotes](2, "poolFields.Claims", func(f *poolFields) *int { return &f.Claims }, func(a, b int) bool { return a == b })
 )
 
 // target is a Node named name, at rv, of labels "k=v,k=v".
@@ -123,21 +123,21 @@ func (s selectingValue) Equal(o selectingValue) bool {
 	return slices.Equal(s.Selectors, o.Selectors) && s.Name == o.Name && s.CPU == o.CPU
 }
 
-// builtFrom is a LabelFilter that keeps every entry, and holds the value its selector was built from.
+// builtFrom is a labelFilter that keeps every entry, and holds the value its selector was built from.
 type builtFrom struct{ built *selecting }
 
 func (builtFrom) Equal(builtFrom) bool             { return true }
 func (builtFrom) Matches(string, targetEntry) bool { return true }
 func (builtFrom) Reads() []any                     { return nil }
 
-// everyNode is the LabelFilter that keeps every target.
+// everyNode is the labelFilter that keeps every target.
 type everyNode struct{}
 
 func (everyNode) Equal(everyNode) bool             { return true }
 func (everyNode) Matches(string, targetEntry) bool { return true }
 func (everyNode) Reads() []any                     { return nil }
 
-// unblocked is a LabelFilter that keeps the targets not annotated blocked, which it reads through blocked, an index of
+// unblocked is a labelFilter that keeps the targets not annotated blocked, which it reads through blocked, an index of
 // the annotation's value, as a DaemonSet's filter reads a Node's taints.
 type unblocked struct {
 	blocked *Index[string, *corev1.Node, poolFields, poolNotes, string]
@@ -149,7 +149,7 @@ func (unblocked) Matches(_ string, e targetEntry) bool {
 }
 func (f unblocked) Reads() []any { return []any{f.blocked} }
 
-// readsOther is a LabelFilter whose Reads names something other than an *Index.
+// readsOther is a labelFilter whose Reads names something other than an *Index.
 type readsOther struct{}
 
 func (readsOther) Equal(readsOther) bool            { return true }

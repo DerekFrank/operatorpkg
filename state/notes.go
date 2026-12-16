@@ -36,7 +36,7 @@ import (
 // or resets it, as its Update defines. Update is pure and cheap: it reads no store and no clock, and calls no writer,
 // since it runs under the store's lock.
 //
-// It isn't a FieldHandle: no Deriver writes it. Its slot is among the Notes' own, apart from the Derived fields'. Make
+// It isn't a DerivedField or a PermitField: no Deriver writes it. Its slot is among the Notes' own, apart from the Derived fields'. Make
 // one with NoteFieldAt, as a generated handle of a field of a kind's Notes struct is. Its one Notetaker is NotetakerOf
 // it.
 type NoteField[K comparable, O, D, N, F any, C Contribution[F, C]] struct {
@@ -49,8 +49,8 @@ type NoteField[K comparable, O, D, N, F any, C Contribution[F, C]] struct {
 }
 
 // NoteFieldAt returns the NoteField of the field ptr picks out of an N, named name, at slot among N's fields, which a
-// Jot compares with equal to tell whether it changed the field, as FieldAt does of a D. K, O and D are the store's,
-// and C the field's contribution, which the caller names. It panics as FieldAt does.
+// Jot compares with equal to tell whether it changed the field, as DerivedFieldAt does of a D. K, O and D are the store's,
+// and C the field's contribution, which the caller names. It panics as DerivedFieldAt does.
 func NoteFieldAt[K comparable, O, D any, C Contribution[F, C], N, F any](slot int, name string, ptr func(*N) *F, equal func(a, b F) bool) NoteField[K, O, D, N, F, C] {
 	return NoteField[K, O, D, N, F, C]{slot: slot, name: name, set: true, offset: slotAt(slot, name, ptr, equal)}
 }
@@ -68,8 +68,8 @@ func (f NoteField[K, O, D, N, F, C]) describe() string {
 	return fmt.Sprintf("the note field of %s at slot %d", reflect.TypeFor[N](), f.slot)
 }
 
-// NotetakerOption configures a Notetaker: InvalidatedBy.
-type NotetakerOption struct {
+// notetakerOption configures a Notetaker: InvalidatedBy.
+type notetakerOption struct {
 	// moved is InvalidatedBy's func(read, current Entry[O, D, N]) bool: whether the subset moved since read.
 	moved any
 }
@@ -78,8 +78,8 @@ type NotetakerOption struct {
 // UID and whether it's deleting for a nomination of its node: each Jot names the read it computed its contribution
 // from with Since, and is refused if sub of the current entry no longer Equals sub of the read. sub is pure and cheap,
 // as a Subset's func is: it reads no store and no clock, and runs under the store's lock.
-func InvalidatedBy[T Equaler[T], O, D, N any](sub func(Entry[O, D, N]) T) NotetakerOption {
-	return NotetakerOption{moved: func(read, cur Entry[O, D, N]) bool { return !sub(read).Equal(sub(cur)) }}
+func InvalidatedBy[T Equaler[T], O, D, N any](sub func(Entry[O, D, N]) T) notetakerOption {
+	return notetakerOption{moved: func(read, cur Entry[O, D, N]) bool { return !sub(read).Equal(sub(cur)) }}
 }
 
 // JotOption is an option of a Jot, or of an Issue: Since, or Until.
@@ -126,7 +126,7 @@ type Notetaker[K comparable, O, D, N, F any, C Contribution[F, C]] struct {
 
 // NotetakerOf returns the Notetaker of f, for WithNotetaker to attach to f's store. It panics on the zero NoteField,
 // on an InvalidatedBy of another store's entries, and on a second InvalidatedBy.
-func NotetakerOf[K comparable, O, D, N, F any, C Contribution[F, C]](f NoteField[K, O, D, N, F, C], opts ...NotetakerOption) *Notetaker[K, O, D, N, F, C] {
+func NotetakerOf[K comparable, O, D, N, F any, C Contribution[F, C]](f NoteField[K, O, D, N, F, C], opts ...notetakerOption) *Notetaker[K, O, D, N, F, C] {
 	if !f.set {
 		panic(fmt.Sprintf("a Notetaker of the zero NoteField of %s: name the field by its handle in the generated Fields", reflect.TypeFor[N]()))
 	}

@@ -5,7 +5,7 @@ import (
 )
 
 // usageField is the handle of Counts' Usage.
-var usageField state.Field[Counts, struct{}, Usage]
+var usageField state.DerivedField[Counts, struct{}, Usage]
 
 // otherByName is an index of the other store.
 var otherByName = state.IndexOn(func(string, state.Entry[int, struct{}, struct{}]) []string { return nil })

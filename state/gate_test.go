@@ -175,7 +175,7 @@ var _ = ginkgo.Describe("Gate", func() {
 		go func() { _ = pods.Start(started) }()
 
 		Consistently(c.started, "300ms").ShouldNot(BeClosed(), "started before the pod store synced")
-		name, _ := g.Pending()
+		name, _, _ := g.pending()
 		Expect(name).To(Equal("Pod"))
 		Expect(g.Hydrated()).To(BeFalse())
 		unsynced.SetSynced()
@@ -186,7 +186,7 @@ var _ = ginkgo.Describe("Gate", func() {
 	ginkgo.It("should wait on the stores in the order they were built", func() {
 		podStore(statetest.NewUnsyncedObjects(), g)
 		nodeStore(statetest.NewUnsyncedObjects(), g)
-		name, _ := g.Pending()
+		name, _, _ := g.pending()
 		Expect(name).To(Equal("Pod"))
 	})
 	ginkgo.It("should hold an object store built with a Deriver from an unsynced store until that one syncs", func() {
@@ -214,7 +214,7 @@ var _ = ginkgo.Describe("Gate", func() {
 		names := lo.Map(g.checks, func(c gateCheck, _ int) string { return c.name })
 		g.mu.Unlock()
 		Expect(names).To(Equal([]string{"Workload", "Host", "Count"}))
-		name, _ := g.Pending()
+		name, _, _ := g.pending()
 		Expect(name).To(Equal("Workload"))
 	})
 	ginkgo.It("should start no controller until a hook says it's hydrated", func() {
@@ -226,7 +226,7 @@ var _ = ginkgo.Describe("Gate", func() {
 		gate := m.gate(started)
 
 		Consistently(c.started, "300ms").ShouldNot(BeClosed(), "started before the PVC drivers were listed")
-		name, detail := g.Pending()
+		name, detail, _ := g.pending()
 		Expect(name).To(Equal("PVC drivers"))
 		Expect(detail).To(Equal("PVC drivers"))
 		listed.Store(true)

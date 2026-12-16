@@ -15,7 +15,7 @@ type Entry[O, D, N any] struct {
 | | Object | Derived | Notes |
 |---|---|---|---|
 | What | an API object, or a Go type the consumer defines | values computed from other stores, such as the pod requests on a Node; and the permits of decisions still in flight on them, such as a node marked for deletion | records about the object that no rebuild from the objects reproduces, such as a NodePool's drift back-off |
-| Written by | the informer and the overlay; a feed; nothing, for an entry of a key alone | the `Deriver`s built into the store, and the permits its `Issuer`s issue (`Issue`, `IssueEach`) | the notes its `Notetaker`s write (`Jot`), one `Notetaker` a field |
+| Written by | the informer and the overlay; a feed; nothing, for an entry of a key alone | the `Deriver`s built into the store, and the permits its `Issuer`s issue (`Issue`) | the notes its `Notetaker`s write (`Jot`), one `Notetaker` a field |
 | Consistency | an entry reads as one version | each field may lag the object and other stores, and converges; each has a version that moves when a commit changes it | each field is as its last `Jot` left it, until its `Until` passes or the entry's object goes |
 
 A decision that completes with one write, such as a taint, is a fact: it's
@@ -44,8 +44,8 @@ only.
   (`DeriverOf`, `SelfDeriverOf`, `Contribution`) of a `Subset`
   (`SubsetOf`, `ObjectSubset`, or the source's `Reader` for the whole entry),
   the field
-  handles and versions (`DerivedField` and `PermitField`, the `Field` each
-  embeds, and its `VersionOf`; and `NoteField`, which is no `Field`), the shared contributions `Sum`, `Value`, `Resources` and `Keyed`
+  handles and versions (`DerivedField` and `PermitField`, and the `VersionOf`
+  each has; and `NoteField`, which has none), the shared contributions `Sum`, `Value`, `Resources` and `Keyed`
   (of a persistent `Map`), the index descriptors (`IndexOn`, `LabelIndexOn`),
   the selectors (`GenericSelector`), the writers of permits and notes
   (`Issuer`, `Permit`, `Notetaker`, and their options `OnExpire`,
@@ -258,8 +258,8 @@ contributes `contribution(k, t)`, of its subset `t`, to `field` in the
 `Derived` fields of each key `key(k, t)` returns in the store
 `state.WithDeriver(df)` builds it into, whose key and object types `field`
 names. `field` is the field's generated handle, a `state.DerivedField` or a
-`state.PermitField` (each a `state.FieldHandle[K, O, D, N, F]`):
-`Fields.Pods`. A `state.NoteField` is no `FieldHandle`, so no `DeriverOf`
+`state.PermitField`:
+`Fields.Pods`. A `state.NoteField` is neither, so no `DeriverOf`
 takes one: a note field is its `Notetaker`'s alone. `source` is the part of the
 source entry the key and contribution read (see [Subsets](#subsets)):
 `state.ObjectSubset(store)` for the object alone, a `SubsetOf` for less, and
@@ -292,7 +292,7 @@ Both are required, and that's all a contribution is. A permit field's
 contribution keeps one more rule: a source contributes the zero `C` until it
 counts what its permit stood in for. See [Permits and notes](#permits-and-notes).
 
-**`key` returns one key or a set of keys** (`state.KeysOf`): a `func(K1, T)
+**`key` returns one key or a set of keys**: a `func(K1, T)
 K2`, a `func(K1, T) []K2`, whose keys count once each however often it returns
 them, or a `func(K1, T) GenericSelector[K2]` (see
 [GenericSelector](#genericselector)). A single key is a set of one, and the
@@ -363,7 +363,7 @@ nodes := state.NewObjectStore[string, *corev1.Node, NodeDerived](from, g, state.
 ```
 
 - **`key(k, subset)` and `contribution(k, subset)` see only the source
-  subset**: `key` is a `state.KeysOf`, one key, a set or a `GenericSelector`.
+  subset**: `key` returns one key, a set or a `GenericSelector`.
   Everything the `Deriver` commits follows from the subset.
 - **A subset that reads a `Derived` field reads it as it is**, `e.Derived.X`,
   which a `+state:equal` struct compares by the field's own rule: a persistent
@@ -420,7 +420,7 @@ the state package reads: a `Jot` or a note's end moves its field's, and a
   `Equal` to the one before writes nothing, so it moves nothing; a commit that
   writes a field moves it only if the field's `equal` says it
   changed. A write of the entry's object, or of its other fields, leaves it. A
-  `FieldAt` of a nested or promoted field panics: a field that needs a version
+  handle of a nested or promoted field panics: a field that needs a version
   is top-level.
 - **A version never repeats within its store**, even across the entry going
   and coming back: the store's one counter gives each object it applies, and
@@ -437,14 +437,14 @@ the state package reads: a `Jot` or a note's end moves its field's, and a
   (`NoteFieldAt[K, O, D, C](slot, name, ptr, equal)`, whose `ptr` picks the
   field out of an `N`) for a `+state:notes` field of the kind's Notes struct,
   whose `Jot`s take a `C`. Each constructor names the store's types its `ptr`
-  doesn't infer. A `DerivedField` and a `PermitField` embed a
-  `state.Field[K, O, D, N, F]` (`FieldAt`), the base a reader of any kind
-  names; a `NoteField` is no `Field`, and has no `VersionOf`. It's the one way to name a field: a `DeriverOf` or `SelfDeriverOf`
+  doesn't infer. A `DerivedField` and a `PermitField` embed an unexported
+  base, which gives each its `VersionOf`; a `NoteField` embeds none, and has
+  no `VersionOf`. It's the one way to name a field: a `DeriverOf` or `SelfDeriverOf`
   takes a `DerivedField` or a `PermitField`, `IssuerOf` a `PermitField` and
   `NotetakerOf` a `NoteField`. Read a Derived field from `e.Derived`, and a note
   field from `e.Notes`.
-- **Read a version with `Fields.X.VersionOf(e)`**, the method of the `Field`
-  the handle embeds, which allocates nothing.
+- **Read a version with `Fields.X.VersionOf(e)`**, the method the handle's
+  base promotes, which allocates nothing.
 - **The versions live beside `Derived` and `Notes`, in the entry**, an
   unexported slice indexed by each field's slot, shared and never changed as
   `Derived` is, so a read of one is an index, and a commit that changes one
@@ -484,7 +484,7 @@ a key set stays the fast path, with no registry.
 - **Constructors:** `Containing(idx, v)` (the reverse lookup: entries
   whose values in idx include v) and `MatchingLabels(labelIndex, filter,
   selectors...)` (ORed `labels.Selector`s through a `LabelIndex`'s postings,
-  post-filtered by a `LabelFilter`: `Matches(key, entry)`, such as tolerations
+  post-filtered by `filter`, of a type with `Matches(key, entry)`, such as tolerations
   against taints, `Reads() []any`, the `*Index`es of the store whose values
   `Matches` reads, and `Equal`).
 - **A `LabelIndexOn` index** keeps postings only for the label keys a
@@ -730,8 +730,8 @@ under the target store's one lock.
   `state.WithNotetaker(n)`, after its `Deriver`s, and hands them to the
   controllers that write through them. Each is attached to one store: a second
   store panics, and an `Issuer` or `Notetaker` used before it's attached panics
-  naming `WithIssuer` or `WithNotetaker`. `OnExpire(fn)` is the one
-  `IssuerOption`, and `InvalidatedBy(sub)` the one `NotetakerOption`.
+  naming `WithIssuer` or `WithNotetaker`. `OnExpire(fn)` is the one option of
+  an `Issuer`, and `InvalidatedBy(sub)` the one of a `Notetaker`.
 - **A Derived field is written by Derivers, or by Derivers plus one Issuer;
   a Notes field by one Notetaker.** The store checks it as it's built, and
   panics on a second `Issuer` or `Notetaker` of a field. A permit field needs a
@@ -750,10 +750,9 @@ under the target store's one lock.
   and `value` put in. A refusal issues nothing, leaves a permit the source had
   as it was, and returns the key that refused. `admit` reads the entry's object
   too, under the lock; it's pure, cheap and never blocks. `opts` is at most an
-  `Until(deadline)`; `Since` panics. `IssueEach(sources, keys, value,
-  replacing, admit, opts...)` issues for each source an iterator yields, under
-  one hold of the lock, until one is refused, for a decision for several
-  objects at once. There is no revoke by source: a permit ends by its receipt,
+  `Until(deadline)`; `Since` panics. A decision for several objects at once
+  issues each in turn, until one is refused: each `admit` sees the permits
+  issued before it. There is no revoke by source: a permit ends by its receipt,
   its real contribution, its `Until` or its object.
 - **A source is named before its object exists.** Choose the name on the
   client, in the shape `generateName` gives, so the permit is for the source it
@@ -1005,7 +1004,8 @@ controllerruntime.NewControllerManagedBy(m).
    once the state hasn't hydrated within it, so a replica that can't hydrate
    fails its rollout. Meanwhile it logs `waiting-on` and `elapsed` whenever
    what it waits on changes, and every 10s, and `stores-synced-after` once it
-   opens. `g.Hydrated()` is the one-way signal a metric reads.
+   opens. `g.Hydrated()` is the one-way signal a metric reads. A spec reads
+   what the gate waits on with `statetest.Pending(g)`, which doesn't open it.
 5. **A controller's `Register`** declares its sources, each a store's `Source`
    or a `WakeSource` of them, takes the `Issuer`s and `Notetaker`s of the fields
    it writes from where the consumer built its stores, building its handle over
@@ -1129,7 +1129,7 @@ follow in `readonly` too.
   each `Issuer` and `Notetaker`; and, outside tests, the permits an `Issue*`
   call returns aren't lost: an `Issue*` call returning permits (a
   `*state.Permit`, a slice of them, or a struct holding one), such as an
-  `Issuer`'s `Issue` or `IssueEach`, from which a path reaches a return, or the
+  `Issuer`'s `Issue`, from which a path reaches a return, or the
   call again around a loop, without the permits being surrendered, returned,
   stored on a field or passed on, is reported. It's a flow check on the
   function's SSA, and approximate: the permits are followed through locals,

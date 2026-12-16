@@ -19,7 +19,6 @@ package state
 import (
 	"context"
 	"fmt"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -490,14 +489,20 @@ var _ = ginkgo.Describe("Permit", func() {
 		second.Surrender()
 		Expect(clk.HasWaiters()).To(BeFalse(), "kept a timer once no hold can expire")
 	})
-	ginkgo.It("should permit each of several sources in turn under one lock until one is refused", func() {
+	ginkgo.It("should admit each of several sources in turn with the permits issued before it counted", func() {
 		put(nodeClaims, nodeClaim("a", "x", 1, "16"))
 		var seen []int64
-		holds := d.issueEach(slices.Values([]types.NamespacedName{key("h0"), key("h1"), key("h2"), key("h3")}), []string{"x"}, cpu(10), time.Minute, nil,
-			func(k string, e Entry[string, poolFields, poolNotes]) bool {
+		var holds []*Permit
+		for _, source := range []types.NamespacedName{key("h0"), key("h1"), key("h2"), key("h3")} {
+			hold, _, ok := d.issue(source, []string{"x"}, cpu(10), time.Minute, nil, func(k string, e Entry[string, poolFields, poolNotes]) bool {
 				seen = append(seen, e.Derived.CPU)
 				return fitsHold(k, e)
 			})
+			if !ok {
+				break
+			}
+			holds = append(holds, hold)
+		}
 		Expect(holds).To(HaveLen(2))
 		Expect(seen).To(Equal([]int64{26, 36, 46}), "admit didn't see the holds granted before it")
 		Expect(fields(s, "x")).To(cpuAndCount(36, 3))

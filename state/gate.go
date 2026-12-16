@@ -30,6 +30,7 @@ import (
 
 	"github.com/awslabs/operatorpkg/controller"
 	"github.com/awslabs/operatorpkg/serrors"
+	"github.com/awslabs/operatorpkg/state/internal/gatehook"
 )
 
 const (
@@ -170,15 +171,16 @@ func (g *Gate) join(c gateCheck) {
 	g.checks = append(g.checks, c)
 }
 
-// Pending returns the first check, in the order they joined, that isn't hydrated: its name, the store's or the hook's,
-// and what it says it waits on, which is the name for a store. It returns "", "" once every check is
-// hydrated.
-func (g *Gate) Pending() (name, detail string) {
-	name, detail, _ = g.pending()
-	return name, detail
+func init() {
+	gatehook.Pending = func(g any) (name, detail string) {
+		name, detail, _ = g.(*Gate).pending()
+		return name, detail
+	}
 }
 
-// pending returns Pending's name and detail, and whether every store that joined has synced. Past the first pending
+// pending returns the first check, in the order they joined, that isn't hydrated: its name, the store's or the hook's,
+// and what it says it waits on, which is the name for a store, or "", "" once every check is hydrated; and whether
+// every store that joined has synced. statetest.Pending returns its name and detail. Past the first pending
 // check it checks only stores, until one hasn't synced.
 func (g *Gate) pending() (name, detail string, storesSynced bool) {
 	g.mu.Lock()
@@ -209,7 +211,7 @@ func (g *Gate) Hydrated() bool {
 	if g.opened.Load() {
 		return true
 	}
-	if name, _ := g.Pending(); name != "" {
+	if name, _, _ := g.pending(); name != "" {
 		return false
 	}
 	g.openGate()

@@ -18,26 +18,27 @@ package state
 
 import (
 	"fmt"
-	"iter"
 	"reflect"
 	"sync"
 )
 
-// DerivedField is a Field of the Derived fields of a store of K, O, D and N that only Derivers write, with no
+// DerivedField is a handle on a field of the Derived fields of a store of K, O, D and N that only Derivers write, with no
 // permits: a field marked +state:derived alone, such as a NodePool's NodeClaims' cost. A Deriver's value is a function
 // of the stores' facts: rebuilding the store from its objects gives the same value. A value that fails this is a
 // permit or a note. Make one with DerivedFieldAt, as a generated handle is.
 type DerivedField[K comparable, O, D, N, F any] struct {
-	Field[K, O, D, N, F]
+	baseField[K, O, D, N, F]
 }
 
-// DerivedFieldAt returns the DerivedField of the field ptr picks out of a D, named name, at slot, compared with equal,
-// as FieldAt does. K, O and N are the store's, which the caller names.
+// DerivedFieldAt returns the DerivedField of the top-level field ptr picks out of a D, named name, at slot, which a
+// commit compares with equal to tell whether a write changed it, and so moves its version: equal is pure and cheap, and
+// a false unequal costs only a version. K, O and N are the store's, which the caller names. It panics if the field has
+// another slot, slot another field, or the field isn't a top-level field of D.
 func DerivedFieldAt[K comparable, O, N, D, F any](slot int, name string, ptr func(*D) *F, equal func(a, b F) bool) DerivedField[K, O, D, N, F] {
-	return DerivedField[K, O, D, N, F]{Field: FieldAt[K, O, N](slot, name, ptr, equal)}
+	return DerivedField[K, O, D, N, F]{baseField: fieldAt[K, O, N](slot, name, ptr, equal)}
 }
 
-// PermitField is a Field of the Derived fields of a store of K, O, D and N that permits are issued on: one whose type
+// PermitField is a handle on a field of the Derived fields of a store of K, O, D and N that permits are issued on: one whose type
 // is its own Contribution, so that what a permit counts for a source is the field's own value, which the source's real
 // contribution replaces once it isn't the zero F. So a permit field's source contributes the zero F until it counts
 // what its permit stood in for, such as a NodeClaim's usage of its NodePool's limits until it has launched, whatever
@@ -46,18 +47,18 @@ func DerivedFieldAt[K comparable, O, N, D, F any](slot int, name string, ptr fun
 // PermitFieldAt, as a generated handle of a field marked +state:permits is, with source=KS for a source of another key
 // type. Its one Issuer is IssuerOf it.
 type PermitField[KS, K comparable, O, D, N any, F Contribution[F, F]] struct {
-	Field[K, O, D, N, F]
+	baseField[K, O, D, N, F]
 }
 
-// PermitFieldAt returns the PermitField of the field ptr picks out of a D, named name, at slot, as FieldAt does,
-// compared with F's own Equal. KS is its permits' source key type, and K, O and N are the store's, which the caller
+// PermitFieldAt returns the PermitField of the field ptr picks out of a D, named name, at slot, as DerivedFieldAt
+// does, compared with F's own Equal. KS is its permits' source key type, and K, O and N are the store's, which the caller
 // names.
 func PermitFieldAt[KS, K comparable, O, N, D any, F Contribution[F, F]](slot int, name string, ptr func(*D) *F) PermitField[KS, K, O, D, N, F] {
-	return PermitField[KS, K, O, D, N, F]{Field: FieldAt[K, O, N](slot, name, ptr, func(a, b F) bool { return a.Equal(b) })}
+	return PermitField[KS, K, O, D, N, F]{baseField: fieldAt[K, O, N](slot, name, ptr, func(a, b F) bool { return a.Equal(b) })}
 }
 
 // describe names the field, by its name, or its type and slot for a field without one.
-func (f Field[K, O, D, N, F]) describe() string {
+func (f baseField[K, O, D, N, F]) describe() string {
 	if f.name != "" {
 		return f.name
 	}
@@ -119,7 +120,7 @@ func (a *attachment[T]) field(what, field string) *T {
 
 // claimLocked marks f's slot written by an Issuer in c, unless one writes it already, and returns whether it did: a
 // Derived field is written by Derivers only, or by Derivers plus one Issuer.
-func claimLocked[K comparable, O, D, N, F any](c *core[K, O, D, N], f Field[K, O, D, N, F]) bool {
+func claimLocked[K comparable, O, D, N, F any](c *core[K, O, D, N], f baseField[K, O, D, N, F]) bool {
 	if c.written[f.slot] {
 		return false
 	}
@@ -138,8 +139,8 @@ func deriverLocked[KS, K comparable, O, D, N any, F Contribution[F, F]](c *core[
 	return nil, false
 }
 
-// IssuerOption configures an Issuer: OnExpire.
-type IssuerOption interface{ issuerOption() }
+// issuerOption configures an Issuer: OnExpire.
+type issuerOption interface{ issuerOption() }
 
 type onExpire struct{ fn func() }
 
@@ -147,7 +148,7 @@ func (onExpire) issuerOption() {}
 
 // OnExpire is the option of an Issuer that calls fn for each of its permits that expires, under the store's lock, such
 // as to count permits whose caller never said what became of the object they were for. fn must not block.
-func OnExpire(fn func()) IssuerOption { return onExpire{fn: fn} }
+func OnExpire(fn func()) issuerOption { return onExpire{fn: fn} }
 
 // Issuer issues the permits on one PermitField of a store's entries: provisional contributions of its sources, keyed
 // by KS, each counted in place of the source's real contribution until the real one replaces it,
@@ -162,7 +163,7 @@ type Issuer[KS, K comparable, O, D, N any, F Contribution[F, F]] struct {
 // IssuerOf returns the Issuer of f, for WithIssuer to attach to f's store. A source's real contribution replaces its
 // permit once it isn't the zero F, whatever it counts, as PermitField says. It panics if an opt doesn't configure an
 // Issuer of f.
-func IssuerOf[KS, K comparable, O, D, N any, F Contribution[F, F]](f PermitField[KS, K, O, D, N, F], opts ...IssuerOption) *Issuer[KS, K, O, D, N, F] {
+func IssuerOf[KS, K comparable, O, D, N any, F Contribution[F, F]](f PermitField[KS, K, O, D, N, F], opts ...issuerOption) *Issuer[KS, K, O, D, N, F] {
 	iss := &Issuer[KS, K, O, D, N, F]{field: f}
 	for _, opt := range opts {
 		switch o := opt.(type) {
@@ -179,7 +180,7 @@ func IssuerOf[KS, K comparable, O, D, N any, F Contribution[F, F]](f PermitField
 // a source keyed by KS, whose real contributions cover the permits.
 func (iss *Issuer[KS, K, O, D, N, F]) attach(s *Store[K, O, D, N]) {
 	c := s.s
-	f := iss.field.Field
+	f := iss.field.baseField
 	c.mu.Lock()
 	d, ok := deriverLocked[KS, K, O, D, N, F](c, f.slot)
 	if !ok {
@@ -222,14 +223,4 @@ func (iss *Issuer[KS, K, O, D, N, F]) attach(s *Store[K, O, D, N]) {
 func (iss *Issuer[KS, K, O, D, N, F]) Issue(source KS, keys []K, value func(real F, exists bool) F, replacing []KS,
 	admit func(key K, e Entry[O, D, N]) bool, opts ...JotOption) (*Permit, K, bool) {
 	return iss.at.field("an Issuer", iss.field.describe()).Issue(source, keys, value, untilOf("an Issue", opts), replacing, admit)
-}
-
-// IssueEach issues a permit for value for each of sources in turn, as Issue does, under one hold of the store's lock,
-// until one is refused, and returns the permits of those before it, so sources may yield names as they're asked for,
-// under the lock, cheaply and without blocking: a decision for several objects at once, such as the pods a controller
-// creates together, that no other admission interleaves with. admit sees the entries with the permits issued before
-// each counted. Each permit holds until the one Until of opts.
-func (iss *Issuer[KS, K, O, D, N, F]) IssueEach(sources iter.Seq[KS], keys []K, value func(real F, exists bool) F, replacing []KS,
-	admit func(key K, e Entry[O, D, N]) bool, opts ...JotOption) []*Permit {
-	return iss.at.field("an Issuer", iss.field.describe()).IssueEach(sources, keys, value, untilOf("an IssueEach", opts), replacing, admit)
 }

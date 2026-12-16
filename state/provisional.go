@@ -17,7 +17,6 @@ limitations under the License.
 package state
 
 import (
-	"iter"
 	"slices"
 	"time"
 
@@ -101,24 +100,6 @@ func (d *builtField[K1, K2, O2, D2, N2, C]) Issue(source K1, keys []K2, value fu
 	store.lock()
 	defer store.unlock()
 	return d.reserveLocked(source, keys, value, expires, replacing, admit)
-}
-
-// IssueEach issues a permit for value for each of sources in turn, as Issue does, under one hold of the target store's
-// lock, until one is refused, and returns the permits of those before it, as Issuer.IssueEach says.
-func (d *builtField[K1, K2, O2, D2, N2, C]) IssueEach(sources iter.Seq[K1], keys []K2, value func(real C, exists bool) C, expires time.Time,
-	replacing []K1, admit func(key K2, e Entry[O2, D2, N2]) bool) []*Permit {
-	store := d.to
-	store.lock()
-	defer store.unlock()
-	var permits []*Permit
-	for source := range sources {
-		permit, _, ok := d.reserveLocked(source, keys, value, expires, replacing, admit)
-		if !ok {
-			break
-		}
-		permits = append(permits, permit)
-	}
-	return permits
 }
 
 // reserveLocked counts value for source, as Issue does. A permit for a source that doesn't exist yet binds to the first

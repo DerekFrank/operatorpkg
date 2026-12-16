@@ -18,7 +18,6 @@ package controllers
 
 import (
 	"errors"
-	"slices"
 
 	"github.com/awslabs/operatorpkg/state"
 )
@@ -88,7 +87,7 @@ func (r *permitter) surrendered(fail bool) error {
 
 // leaked returns early without surrendering what it was issued.
 func (r *permitter) leaked(fail bool) error {
-	permits := r.pools.IssueNodes("a", 3, 2) // want `the permits IssueNodes returns are dropped on a path to the return at line 93: surrender them, return them, store them or pass them on, on every path`
+	permits := r.pools.IssueNodes("a", 3, 2) // want `the permits IssueNodes returns are dropped on a path to the return at line 92: surrender them, return them, store them or pass them on, on every path`
 	if fail {
 		return errors.New("failed")
 	}
@@ -100,15 +99,10 @@ func (r *permitter) discarded() {
 	r.pools.IssueNodes("a", 3, 2) // want `the permits IssueNodes returns are dropped on a path to the end of the function`
 }
 
-// discardedEach never looks at the permits an Issuer's IssueEach issued.
-func (r *permitter) discardedEach(names []string) {
-	r.pools.nodes.IssueEach(slices.Values(names), []string{"pool"}, one, nil, nil) // want `the permits IssueEach returns are dropped on a path to the end of the function`
-}
-
 // discardedPermit drops the permit an Issuer's Issue issued, but for its key, and a permit of a package-level Issuer.
 func (r *permitter) discardedPermit() string {
-	_, key, _ := r.pools.nodes.Issue("a", []string{"pool"}, one, nil, nil) // want `the permits Issue returns are dropped on a path to the return at line 112`
-	activeIssuer.Issue("b", nil, one, nil, nil)                            // want `the permits Issue returns are dropped on a path to the return at line 112`
+	_, key, _ := r.pools.nodes.Issue("a", []string{"pool"}, one, nil, nil) // want `the permits Issue returns are dropped on a path to the return at line 106`
+	activeIssuer.Issue("b", nil, one, nil, nil)                            // want `the permits Issue returns are dropped on a path to the return at line 106`
 	return key
 }
 

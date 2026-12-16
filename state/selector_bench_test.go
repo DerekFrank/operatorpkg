@@ -23,7 +23,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 )
 
-// viewFilter is a LabelFilter of a value, as a Deriver's key builds one of the source entry it reads, such as the
+// viewFilter is a labelFilter of a value, as a Deriver's key builds one of the source entry it reads, such as the
 // quotas whose enforced quota selects a node's view.
 type viewFilter struct {
 	view   *corev1.Node
@@ -41,7 +41,7 @@ var benchSelector GenericSelector[string]
 // MatchingLabels into its caller's frame.
 //
 //go:noinline
-func matchingOne[F LabelFilter[string, *corev1.Node, poolFields, poolNotes, F]](idx *LabelIndex[string, *corev1.Node, poolFields, poolNotes], f F) GenericSelector[string] {
+func matchingOne[F labelFilter[string, *corev1.Node, poolFields, poolNotes, F]](idx *LabelIndex[string, *corev1.Node, poolFields, poolNotes], f F) GenericSelector[string] {
 	return MatchingLabels(idx, f, labels.Everything())
 }
 

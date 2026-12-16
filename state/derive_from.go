@@ -21,9 +21,9 @@ import (
 	"reflect"
 )
 
-// KeysOf is an DeriverOf's key, of the source subset: the one key in to that a source contributes to, the zero key
+// keysOf is a DeriverOf's key, of the source subset: the one key in to that a source contributes to, the zero key
 // for none, the set of keys it contributes to, each once, empty for none, or a GenericSelector of them.
-type KeysOf[K1 comparable, T any, K2 comparable] interface {
+type keysOf[K1 comparable, T any, K2 comparable] interface {
 	func(K1, T) K2 | func(K1, T) []K2 | func(K1, T) GenericSelector[K2]
 }
 
@@ -75,11 +75,11 @@ type KeysOf[K1 comparable, T any, K2 comparable] interface {
 // sources, which their real ones cover. A Deriver's value is a function of the stores' facts: rebuilding the store from
 // its objects gives the same value. A value that fails this is a permit or a note.
 //
-// It panics if field is the zero Field. A NoteField isn't a FieldHandle, so a Deriver of one doesn't compile: its
+// It panics if field is the zero handle. A NoteField isn't a DerivedField or a PermitField, so a Deriver of one doesn't compile: its
 // Notetaker alone writes it. Building it into a store panics
 // if it's built into that store already.
-func DeriverOf[K2 comparable, O2 any, K1 comparable, O1, D1, N1 any, T Equaler[T], D2, N2, F any, C Contribution[F, C], KS KeysOf[K1, T, K2]](
-	source sourceOf[K1, O1, D1, N1, T], key KS, contribution func(K1, T) C, field FieldHandle[K2, O2, D2, N2, F]) *Deriver[K1, K2, O2, D2, N2, C] {
+func DeriverOf[K2 comparable, O2 any, K1 comparable, O1, D1, N1 any, T Equaler[T], D2, N2, F any, C Contribution[F, C], KS keysOf[K1, T, K2]](
+	source sourceOf[K1, O1, D1, N1, T], key KS, contribution func(K1, T) C, field fieldHandle[K2, O2, D2, N2, F]) *Deriver[K1, K2, O2, D2, N2, C] {
 	f := handleOf(field)
 	keyOf, selOf, set := recordKeys[K1, T, K2, C](any(key))
 	src := source.sourceSubset()
@@ -100,8 +100,8 @@ func DeriverOf[K2 comparable, O2 any, K1 comparable, O1, D1, N1 any, T Equaler[T
 // key and contribution run under no store's lock, as DeriverOf's do, so they may block and may read or write any
 // store, this one included; subset may run under this store's lock, as DeriverOf's subset may under its target's,
 // and field does, so they're pure and cheap and never block. It panics as DeriverOf does.
-func SelfDeriverOf[K comparable, O, D, N any, T Equaler[T], F any, C Contribution[F, C], KS KeysOf[K, T, K]](
-	subset func(K, Entry[O, D, N]) T, key KS, contribution func(K, T) C, field FieldHandle[K, O, D, N, F]) *Deriver[K, K, O, D, N, C] {
+func SelfDeriverOf[K comparable, O, D, N any, T Equaler[T], F any, C Contribution[F, C], KS keysOf[K, T, K]](
+	subset func(K, Entry[O, D, N]) T, key KS, contribution func(K, T) C, field fieldHandle[K, O, D, N, F]) *Deriver[K, K, O, D, N, C] {
 	f := handleOf(field)
 	keyOf, selOf, set := recordKeys[K, T, K, C](any(key))
 	return &Deriver[K, K, O, D, N, C]{build: func(to *Store[K, O, D, N]) *builtField[K, K, O, D, N, C] {
@@ -161,7 +161,7 @@ func (d *Deriver[K1, K2, O2, D2, N2, C]) bind(to *Store[K2, O2, D2, N2]) {
 // contribution is the record's value. how is how it compares subsets.
 func derive[K1, K2 comparable, O1, D1, N1 any, T Equaler[T], O2, D2, N2, F any, C Contribution[F, C]](d *builtField[K1, K2, O2, D2, N2, C],
 	src *Subset[K1, O1, D1, N1, T], how comparing, to *Store[K2, O2, D2, N2], keyOf func(K1, T) record[K2, C],
-	selOf func(K1, T) GenericSelector[K2], set bool, contribution func(K1, T) C, field Field[K2, O2, D2, N2, F]) {
+	selOf func(K1, T) GenericSelector[K2], set bool, contribution func(K1, T) C, field baseField[K2, O2, D2, N2, F]) {
 	compares := how == compared
 	d.uidOf = src.uidOf
 	d.update = func(fields *D2, next, prev C) {
